@@ -17,6 +17,14 @@ A separate rendering problem can look similar. The Host can deliver a history pa
 5. A successful repair installs a new baseline and replaces the old patch stream. Reject a late read or regressing Host revision. A healthy idle stream needs no periodic transcript reads. Transient read failures have two automatic retries after 3 and 9 seconds. A refused read waits for explicit action or new evidence. A matching preview cannot restore a closed stream.
 6. Only a confirmed, visible Mono tail can consume a read marker. Check route focus, drawer state, scroll position and preview. Android leaves a reader in history when another device starts a turn. A local send or a tap on the jump control brings the reply back into view.
 
+## Android keyboard and transcript visibility
+
+The keyboard controller drives animation. On resume, window focus or geometry changes, a new scene and the end of a transition, the active frame verifies its position against [Android IME insets](https://developer.android.com/develop/ui/views/layout/sw-keyboard). A delayed check at animation start also covers an interrupted close. Read the current focused view's ID and the edge-to-edge bottom inset on the main thread. A keyboard that covers no bottom area needs no translation. Older native builds can omit this sample.
+
+Ignore readings overtaken by another route, a blur or fresh motion. The transcript reserves the composer's growth once. Only restore the end after a keyboard transition if the reader was already there and did not drag. A read receipt must wait for the measurement and exclude the keyboard's additional cover as well as the composer.
+
+When reproducing an interruption, use synthetic chats. Record an anonymous per-mount counter, lifecycle and geometry events, focused view tag, IME visibility and bottom inset, composer translation and last reply bounds. Compare open, Back, Home and resume, rotation and history reading. Never include typed content, pairing links or workspace paths in a trace.
+
 ## Actions during a turn
 
 `conversation.read` and live watch frames can include `followUp` for the current `runId`. A direct Host reports `wait`. GPUI can report `queue`, `steer` (try steering, with a queue fallback) or `switch` (a pending Mono Agent change can interrupt the turn). A mode-only update retains the transcript baseline. Never carry a mode from one run to another. Older owners may omit this field.
