@@ -8,6 +8,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { androidTargets, checkPageAlignment } from "./android-link.mjs";
 import { dirname, resolve, join } from "node:path";
 
 const mobile = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -117,30 +119,29 @@ if (platform === "ios") {
     (sdk && join(sdk, "ndk", readdirSync(join(sdk, "ndk")).sort().at(-1)));
   if (!ndkRoot || !existsSync(ndkRoot))
     throw new Error("Set ANDROID_NDK_HOME to an installed Android NDK.");
-  const host = process.platform === "darwin" ? "darwin-x86_64" : "linux-x86_64";
-  const bin = join(ndkRoot, "toolchains/llvm/prebuilt", host, "bin");
-  for (const [target, abi, clang] of [
-    ["aarch64-linux-android", "arm64-v8a", "aarch64-linux-android"],
-    ["armv7-linux-androideabi", "armeabi-v7a", "armv7a-linux-androideabi"],
-    ["x86_64-linux-android", "x86_64", "x86_64-linux-android"],
-    ["i686-linux-android", "x86", "i686-linux-android"],
-  ]) {
-    const linker = join(bin, `${clang}24-clang`);
-    build(target, {
-      [`CARGO_TARGET_${target.toUpperCase().replaceAll("-", "_")}_LINKER`]:
-        linker,
-      CC: linker,
-      AR: join(bin, "llvm-ar"),
-    });
+  const { values } = parseArgs({
+    args: process.argv.slice(3),
+    options: { abi: { type: "string" } },
+  });
+  const targetDir = resolve(root, process.env.CARGO_TARGET_DIR || "target");
+  const targets = androidTargets(ndkRoot, process.platform, values.abi);
+  for (const { target, abi, env, readelf } of targets) {
+    build(target, env);
+    const library = join(targetDir, target, "release/libnatsu_mobile_link.so");
+    if (readelf) {
+      const headers = execFileSync(
+        readelf,
+        ["--program-headers", "--wide", library],
+        { encoding: "utf8" },
+      );
+      checkPageAlignment(library, headers);
+    }
     const destination = join(
       mobile,
       "modules/natsu-link/android/src/main/jniLibs",
       abi,
     );
     mkdirSync(destination, { recursive: true });
-    copyFileSync(
-      join(root, "target", target, "release/libnatsu_mobile_link.so"),
-      join(destination, "libnatsu_mobile_link.so"),
-    );
+    copyFileSync(library, join(destination, "libnatsu_mobile_link.so"));
   }
 } else throw new Error("Choose ios or android.");

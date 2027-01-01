@@ -130,6 +130,13 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("By-the-way conversations", "旁支对话"),
     ("Finish a supported conversation turn before asking a side question.", "请先完成一轮受支持的对话，再提出旁支提问。"),
     ("Yesterday", "昨天"),
+    ("Drafts ({count})", "草稿（{count}）"),
+    ("Update Natsu Host to keep multiple drafts or send another message without losing this draft.", "请更新 Natsu Host，以保存多条草稿或在保留此草稿的同时发送其他消息。"),
+    ("Finish or clear the current command before restoring a draft.", "请完成或清空当前命令后再恢复草稿。"),
+    ("Restore draft", "恢复到输入框"),
+    ("The composer changed. Try again to save the current input.", "输入框内容已变化，请重试以保存当前内容。"),
+    ("Restore this draft to edit it before sending.", "请先将此草稿恢复到输入框，再发送。"),
+    ("Edit draft", "编辑草稿"),
     ("Remove draft", "移除草稿"),
     ("Send draft", "发送草稿"),
     ("Pushing…", "正在推送…"),
@@ -221,6 +228,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Show source", "显示源代码"),
     ("Diagram", "图表"),
     ("Copy code", "复制代码"),
+    ("Right-click to copy TeX source", "右键复制 TeX 源码"),
     ("Diagram style command exceeds the parser budget.", "图表样式命令超出解析预算。"),
     ("Diagram exceeds the parser expansion budget.", "图表超出解析展开预算。"),
     ("Diagram contains an unsupported or unsafe style value.", "图表包含不受支持或不安全的样式值。"),
@@ -530,4 +538,34 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Organized the project", "已整理项目"),
     ("Using the app", "正在使用应用"),
     ("Used the app", "已使用应用"),
+    ("Fork session", "分叉会话"),
+    (
+        "Branch into a new session from this point",
+        "从当前位置分叉出独立子会话",
+    ),
+    ("Fork from here", "从此处分叉"),
+    ("Conversation is still loading.", "会话仍在加载中。"),
+    (
+        "Wait for the current turn to finish before forking.",
+        "请等待当前回合完成后再分叉会话。",
+    ),
+    (
+        "Clear queued messages before forking.",
+        "请先清空待发送队列中的消息再分叉会话。",
+    ),
+    (
+        "Finish or cancel the current message edit before forking.",
+        "请先完成或取消当前消息编辑再分叉会话。",
+    ),
+    (
+        "Resolve pending approvals or questions before forking.",
+        "请先处理待确认的审批或提问再分叉会话。",
+    ),
+    ("Forking is not available in this session.", "当前会话不支持分叉。"),
+    (
+        "Send a message before forking this conversation.",
+        "请先发送一条消息再分叉此会话。",
+    ),
+    ("Forking session…", "正在分叉会话…"),
+
 ];

@@ -40,6 +40,7 @@ actions!(
         Redo,
         Indent,
         Outdent,
+        ToggleTabMovesFocus,
         Backspace,
         Delete,
         Left,
@@ -139,6 +140,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", DismissCompletion, Some("CodeEditor")),
         KeyBinding::new("tab", Indent, Some("CodeEditor")),
         KeyBinding::new("shift-tab", Outdent, Some("CodeEditor")),
+        KeyBinding::new(
+            crate::keyboard_focus::tab_moves_focus_keybinding(),
+            ToggleTabMovesFocus,
+            Some("CodeEditor"),
+        ),
     ]);
     cx.bind_keys([
         KeyBinding::new(&format!("{modifier}-a"), SelectAll, Some("Composer")),
@@ -237,6 +243,9 @@ pub struct Input {
     single_line: bool,
     read_only: bool,
     secret: bool,
+    /// When enabled in a `CodeEditor`, `Tab` and `Shift+Tab` propagate to
+    /// workspace focus traversal instead of indenting or accepting completion.
+    tab_moves_focus: bool,
     max_chars: Option<usize>,
     centered: bool,
     placeholder: LocalizedText,
@@ -287,16 +296,40 @@ impl Input {
     pub(crate) fn set_secret(&mut self, secret: bool) {
         self.secret = secret;
     }
+    pub(crate) fn tab_moves_focus(&self) -> bool {
+        self.tab_moves_focus
+    }
+    #[cfg(test)]
+    pub(crate) fn set_tab_moves_focus(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.tab_moves_focus != enabled {
+            self.tab_moves_focus = enabled;
+            cx.notify();
+        }
+    }
+    fn toggle_tab_moves_focus(
+        &mut self,
+        _: &ToggleTabMovesFocus,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.code.is_none() {
+            cx.propagate();
+            return;
+        }
+        self.tab_moves_focus = !self.tab_moves_focus;
+        cx.notify();
+    }
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             context_menu: None,
             code: None,
             history: None,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             height: MIN_HEIGHT,
             single_line: false,
             read_only: false,
             secret: false,
+            tab_moves_focus: false,
             max_chars: None,
             centered: false,
             placeholder: LocalizedText::Key("Ask, build, or describe a change…"),
@@ -1989,6 +2022,12 @@ impl Render for Input {
                 Role::MultilineTextInput
             })
             .aria_label(self.label())
+            .when(self.code.is_some(), |d| {
+                d.aria_description(crate::keyboard_focus::code_editor_aria_description(
+                    self.tab_moves_focus,
+                    cx,
+                ))
+            })
             .aria_value(if self.secret {
                 "*".repeat(self.content.chars().count()).into()
             } else {
@@ -2021,6 +2060,7 @@ impl Render for Input {
             .on_action(cx.listener(Self::redo))
             .on_action(cx.listener(Self::indent))
             .on_action(cx.listener(Self::outdent))
+            .on_action(cx.listener(Self::toggle_tab_moves_focus))
             .on_scroll_wheel(cx.listener(Self::scroll))
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))
@@ -2840,5 +2880,175 @@ mod native_input_tests {
             input.mono_composer("Natsu", cx);
             assert!(input.secondary_submit());
         });
+    }
+
+    #[gpui::test]
+    fn code_editor_tab_moves_focus_toggles_and_updates_aria_description(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::{Element, Focusable, Render, Window};
+
+        struct EditorFocusHost {
+            editor: Entity<Input>,
+            after: FocusHandle,
+        }
+        impl Render for EditorFocusHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .id("editor-focus-host")
+                    .key_context("Workspace")
+                    .on_action(|_: &crate::shell::FocusNext, w, cx| w.focus_next(cx))
+                    .on_action(|_: &crate::shell::FocusPrevious, w, cx| w.focus_prev(cx))
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(self.editor.clone())
+                    .child(
+                        div()
+                            .id("after-editor")
+                            .track_focus(&self.after)
+                            .tab_index(0)
+                            .child("After"),
+                    )
+            }
+        }
+
+        cx.update(|cx| {
+            bind(cx);
+            crate::shell::bind_keys(cx);
+        });
+        let editor = cx.new(Input::editor);
+        let after = cx.update(|cx| cx.focus_handle().tab_stop(true));
+        let after_clone = after.clone();
+        let editor_clone = editor.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), move |_, cx| {
+                cx.new(|_| EditorFocusHost {
+                    editor: editor_clone,
+                    after: after_clone,
+                })
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+
+        // Verify initial CodeEditor ARIA description and default Tab indentation.
+        window
+            .update(cx, |_, w, cx| {
+                editor.update(cx, |input, cx| {
+                    assert!(!input.tab_moves_focus());
+                    let rendered = input.render(w, cx);
+                    let mut node = gpui::accesskit::Node::new(Role::MultilineTextInput);
+                    rendered.into_element().write_a11y_info(&mut node);
+                    let desc = node.description().expect("CodeEditor aria_description");
+                    assert!(desc.contains(&crate::settings::shortcut_label(
+                        crate::keyboard_focus::tab_moves_focus_keybinding()
+                    )));
+                    assert!(desc.contains("F6"));
+                    w.focus(&input.focus_handle(cx), cx);
+                });
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes(window.into(), "tab");
+        cx.run_until_parked();
+        window
+            .update(cx, |_, w, cx| {
+                assert_eq!(editor.read(cx).content.as_ref(), "  ");
+                assert!(editor.focus_handle(cx).is_focused(w));
+            })
+            .unwrap();
+
+        // Toggle Tab-moves-focus mode via platform shortcut.
+        cx.simulate_keystrokes(
+            window.into(),
+            crate::keyboard_focus::tab_moves_focus_keybinding(),
+        );
+        cx.run_until_parked();
+        window
+            .update(cx, |_, w, cx| {
+                editor.update(cx, |input, cx| {
+                    assert!(input.tab_moves_focus());
+                    let rendered = input.render(w, cx);
+                    let mut node = gpui::accesskit::Node::new(Role::MultilineTextInput);
+                    rendered.into_element().write_a11y_info(&mut node);
+                    let desc = node.description().expect("CodeEditor aria_description");
+                    assert!(desc.contains("Tab moves focus"));
+                });
+            })
+            .unwrap();
+
+        // With Tab-moves-focus enabled, Tab moves focus out of CodeEditor without modifying text.
+        cx.simulate_keystrokes(window.into(), "tab");
+        cx.run_until_parked();
+        window
+            .update(cx, |_, w, cx| {
+                assert_eq!(editor.read(cx).content.as_ref(), "  ");
+                assert!(!editor.focus_handle(cx).is_focused(w));
+                assert!(after.is_focused(w));
+            })
+            .unwrap();
+
+        // Return focus, toggle back off, and confirm Tab indents again.
+        window
+            .update(cx, |_, w, cx| {
+                w.focus(&editor.focus_handle(cx), cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.simulate_keystrokes(
+            window.into(),
+            crate::keyboard_focus::tab_moves_focus_keybinding(),
+        );
+        cx.run_until_parked();
+        cx.simulate_keystrokes(window.into(), "tab");
+        cx.run_until_parked();
+        window
+            .update(cx, |_, w, cx| {
+                assert!(!editor.read(cx).tab_moves_focus());
+                assert_eq!(editor.read(cx).content.as_ref(), "    ");
+                assert!(editor.focus_handle(cx).is_focused(w));
+            })
+            .unwrap();
+
+        cx.simulate_keystrokes(window.into(), "shift-tab");
+        cx.run_until_parked();
+        cx.update(|cx| assert!(editor.read(cx).content.is_empty()));
+        let mut prefs = crate::settings::Preferences::default();
+        for binding in [Some("ctrl-shift-f9".to_string()), None] {
+            prefs
+                .keybindings
+                .insert("Editor: Toggle Tab Moves Focus".into(), binding.clone());
+            cx.update(|cx| {
+                crate::settings::apply_keybindings(&prefs, cx);
+                assert_eq!(
+                    crate::keyboard_focus::code_editor_status_hint(false, cx).contains("F9"),
+                    binding.is_some()
+                );
+            });
+            cx.simulate_keystrokes(
+                window.into(),
+                crate::keyboard_focus::tab_moves_focus_keybinding(),
+            );
+            cx.run_until_parked();
+            cx.update(|cx| assert!(!editor.read(cx).tab_moves_focus()));
+            cx.simulate_keystrokes(window.into(), "ctrl-shift-f9");
+            cx.run_until_parked();
+            cx.update(|cx| assert_eq!(editor.read(cx).tab_moves_focus(), binding.is_some()));
+            if binding.is_some() {
+                cx.simulate_keystrokes(window.into(), "shift-tab");
+                cx.run_until_parked();
+                window
+                    .update(cx, |_, w, cx| {
+                        assert!(after.is_focused(w));
+                        w.focus(&editor.focus_handle(cx), cx);
+                    })
+                    .unwrap();
+                cx.simulate_keystrokes(window.into(), "ctrl-shift-f9");
+                cx.run_until_parked();
+            }
+        }
     }
 }

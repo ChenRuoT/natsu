@@ -138,6 +138,7 @@ async function legacyChanges(
     return { relative, status, additions, deletions, staged, unstaged, lines };
   });
   return {
+    repository: index.repository,
     branch: index.branch ?? "",
     files,
     ...(worktreePath !== undefined ? { worktreePath } : {}),
@@ -163,6 +164,7 @@ async function changes(root: string, worktreePath: unknown, onDemand: boolean) {
     };
   });
   return {
+    repository: index.repository,
     branch,
     revision: changesRevision(branch, echoedWorktree, files),
     files,

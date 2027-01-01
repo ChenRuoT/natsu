@@ -11,6 +11,7 @@ pub(super) struct ActionDialog {
     command: Entity<input::Input>,
     icon: &'static str,
     error: Option<SharedString>,
+    focus: FocusHandle,
     _events: Vec<Subscription>,
 }
 
@@ -300,6 +301,7 @@ impl Shell {
             name,
             command,
             error: None,
+            focus: cx.focus_handle(),
             _events: events,
         });
         cx.notify();
@@ -451,10 +453,7 @@ impl Shell {
                                 weak.update(cx, |this, cx| this.close_action_dialog(window, cx));
                         })
                         .child(
-                            div()
-                                .id("action-dialog")
-                                .role(Role::Dialog)
-                                .aria_label(title)
+                            crate::modal::dialog_shell("action-dialog", title, &dialog.focus)
                                 .p_4()
                                 .flex()
                                 .flex_col()

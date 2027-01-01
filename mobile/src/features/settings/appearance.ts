@@ -1,4 +1,5 @@
 import Storage from "expo-sqlite/kv-store";
+import { persistPreference } from "./preferenceWrites";
 import { useSyncExternalStore } from "react";
 import { Appearance } from "react-native";
 
@@ -44,7 +45,7 @@ export function useAppearancePreference() {
   const set = (next: AppearancePreference) => {
     current = next;
     apply(next);
-    void Storage.setItem(STORAGE_KEY, next);
+    persistPreference(STORAGE_KEY, next, { label: "app.appearance.colorSchemeHeading" });
     listeners.forEach((listener) => listener());
   };
   return [preference, set] as const;

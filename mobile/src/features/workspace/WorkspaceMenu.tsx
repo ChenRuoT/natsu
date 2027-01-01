@@ -86,6 +86,7 @@ export function WorkspaceMenu({
   files: ChangedFile[];
   /** The picked working copy's branch and changes are still being read. */
   loading: boolean;
+  status: import("@/features/connection/useProjectChanges").ChangeStatus;
   onOpenChanges: () => void;
 }) {
   const t = useT();
@@ -428,6 +429,7 @@ export function WorkspaceLine(props: {
   current: boolean;
   branch: string;
   files: ChangedFile[];
+  status: import("@/features/connection/useProjectChanges").ChangeStatus;
 }) {
   return <BranchLine {...props} />;
 }

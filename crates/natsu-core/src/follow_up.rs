@@ -71,10 +71,34 @@ pub struct State {
     pub revision: u64,
     pub messages: Vec<Message>,
     pub paused: bool,
+    /// The latest draft remains the single-draft projection used by the transcript and Mono.
     pub draft: Option<Message>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub older_drafts: Vec<Message>,
 }
 
 impl State {
+    pub fn drafts(&self) -> impl DoubleEndedIterator<Item = &Message> {
+        self.older_drafts.iter().chain(self.draft.iter())
+    }
+
+    pub fn push_draft(&mut self, message: Message) {
+        if let Some(previous) = self.draft.replace(message) {
+            self.older_drafts.push(previous);
+        }
+    }
+
+    pub fn take_draft(&mut self, id: &str) -> Option<Message> {
+        if self.draft.as_ref().is_some_and(|d| d.id == id) {
+            self.draft
+                .take()
+                .inspect(|_| self.draft = self.older_drafts.pop())
+        } else {
+            let index = self.older_drafts.iter().position(|d| d.id == id)?;
+            Some(self.older_drafts.remove(index))
+        }
+    }
+
     /// Snapshot picked files just once, as React persists queued attachment
     /// bytes. A later rename, edit or deletion of the original must not change
     /// the message the user already saved.
@@ -87,7 +111,12 @@ impl State {
         let Some(directory) = directory else {
             return Ok(());
         };
-        for message in self.messages.iter_mut().chain(self.draft.iter_mut()) {
+        for message in self
+            .messages
+            .iter_mut()
+            .chain(self.older_drafts.iter_mut())
+            .chain(self.draft.iter_mut())
+        {
             let mut hash = std::collections::hash_map::DefaultHasher::new();
             message.id.hash(&mut hash);
             let root = directory
@@ -149,9 +178,10 @@ impl crate::store::Store {
             }
         }
         state.messages = remaining;
-        if let Some(draft) = &state.draft {
-            if delivered(&draft.id)? {
-                state.draft = None;
+        let drafts = std::mem::take(&mut state.older_drafts);
+        for draft in drafts.into_iter().chain(state.draft.take()) {
+            if !delivered(&draft.id)? {
+                state.push_draft(draft);
             }
         }
         // Recovery is always explicit, as in React's deserializeSession.
@@ -169,6 +199,18 @@ impl crate::store::Store {
         };
         self.finish_follow_ups(session, state)
     }
+    /// Background queue writes can safely skip superseded snapshots. A draft
+    /// exchange must instead refuse a stale write before clearing the editor.
+    pub fn save_draft_change(&self, session: i64, state: &State) -> Result<(), String> {
+        if let Some(raw) = self.setting(&format!("follow-up:{session}"))? {
+            let previous: State = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+            if previous.revision >= state.revision {
+                return Err("This conversation changed. Reopen it before saving.".into());
+            }
+        }
+        self.save_follow_ups(session, state)
+    }
+
     pub fn save_follow_ups(&self, session: i64, state: &State) -> Result<(), String> {
         if self.uses_natsu_schema() && session >= 0 {
             return self.shared_save_follow_ups(session, state);
@@ -259,6 +301,25 @@ mod tests {
             .unwrap();
         assert!(store.follow_ups(session.id).unwrap().messages.is_empty());
         assert!(store.follow_ups(session.id).unwrap().draft.is_some());
+    }
+
+    #[test]
+    fn draft_snapshot_failure_keeps_original_files_and_legacy_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("note.txt");
+        std::fs::write(&source, "original").unwrap();
+        let mut state: State =
+            serde_json::from_str(r#"{"draft":{"id":"one","text":"old"}}"#).unwrap();
+        state.push_draft(Message {
+            id: "two".into(),
+            attachments: vec![source.clone(), dir.path().join("missing")],
+            ..Default::default()
+        });
+        let mut staged = state.clone();
+        assert!(staged.retain_attachments(11, Some(dir.path())).is_err());
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "original");
+        assert_eq!(state.take_draft("two").unwrap().attachments[0], source);
+        assert_eq!(state.draft.unwrap().text, "old");
     }
 
     #[test]

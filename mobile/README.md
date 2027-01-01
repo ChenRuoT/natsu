@@ -39,6 +39,10 @@ Workspace lists refresh while the phone is active. Opening a conversation reads 
 
 The transport is an Expo local native module in `modules/natsu-link`, built by `scripts/build-native-link.mjs`. **Expo Go cannot load it**; rebuild the development app after changing native code. `npm run native:ios` and `npm run native:android` build the library separately. Generated native libraries and platform folders are ignored by Git.
 
+For a single device ABI, use `npm run native:android -- --abi arm64-v8a` or `npm run native:android -- --abi x86_64` in `mobile/`. Omit the option to build all four ABIs. Set `ANDROID_NDK_HOME` to the installed NDK directory if you need to pin it. The script selects the Windows, macOS or Linux NDK tools and checks 16 KiB alignment of the 64-bit Rust library before copying it into `jniLibs`. A single-ABI run leaves the other ABI directories alone. Match the Gradle architectures to the libraries you built.
+
+For a release candidate, check [all packaged libraries and the APK](https://developer.android.com/guide/practices/page-sizes). A successful `zipalign -c -P 16 4 app-release.apk` checks the ZIP layout. Inspect the ELF load segments of every 64-bit library too. Install on an Android 15 or newer emulator that reports `16384` for `adb shell getconf PAGE_SIZE` and pair a disposable peer to exercise the JNI bridge. Repeat on a 4 KiB device.
+
 ## Switch provider accounts
 
 Tap the model in the composer, then **Account**, to choose a Claude Code or Codex profile saved on your desktop. Each provider keeps its own selection. Choosing another account from an existing chat opens a new conversation with the same model and permissions; the original stays in history. Add accounts and complete sign-in in desktop **Settings → Accounts**.

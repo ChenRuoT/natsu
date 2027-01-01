@@ -115,6 +115,7 @@ pub fn rewind_turn(request: Request, target: RewindTarget<'_>) -> Result<String,
     process::isolate(&mut command);
     let mut wire = parked::Wire::spawn(&mut command, &request)?;
     let mut rpc = Rpc {
+        fork: false,
         wire: &mut wire,
         serial: 100,
         pi: request.kind.is_pi(),
@@ -193,7 +194,7 @@ fn fork_entries(data: &Value) -> Vec<String> {
         .map(str::to_owned)
         .collect()
 }
-fn pi_binding(state: &Value) -> Option<String> {
+pub(super) fn pi_binding(state: &Value) -> Option<String> {
     let id = state["sessionId"]
         .as_str()
         .or_else(|| state["session_id"].as_str())?
@@ -204,14 +205,20 @@ fn pi_binding(state: &Value) -> Option<String> {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
     .then(|| id.to_owned())
 }
-struct Rpc<'a> {
-    wire: &'a mut parked::Wire,
-    serial: u64,
-    pi: bool,
+pub(super) struct Rpc<'a> {
+    pub(super) wire: &'a mut parked::Wire,
+    pub(super) serial: u64,
+    pub(super) fork: bool,
+    pub(super) pi: bool,
 }
 impl Rpc<'_> {
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, RewindError> {
+    pub(super) fn call(&mut self, method: &str, params: Value) -> Result<Value, RewindError> {
         let mutating = method == "thread/revert";
+        let rejected = if self.fork {
+            "Provider rejected fork"
+        } else {
+            "Provider rejected rewind"
+        };
         self.serial += 1;
         let id = if self.pi {
             json!(format!("native-edit-{}", self.serial))
@@ -230,9 +237,12 @@ impl Rpc<'_> {
             .map_err(|error| transport_error(error, mutating))?;
         let started = Instant::now();
         loop {
-            let timeout = self
-                .pi
-                .then(|| Duration::from_secs(if method == "get_state" { 45 } else { 15 }));
+            let timeout = if self.fork {
+                Some(Duration::from_secs(60))
+            } else {
+                self.pi
+                    .then(|| Duration::from_secs(if method == "get_state" { 45 } else { 15 }))
+            };
             if timeout.is_some_and(|timeout| started.elapsed() > timeout) {
                 return Err(transport_error(
                     format!("Provider did not confirm {method}; local history was preserved"),
@@ -261,17 +271,14 @@ impl Rpc<'_> {
                         .get("error")
                         .filter(|error| !self.pi && !error.is_null())
                     {
-                        return Err(codex_error(error, "Provider rejected rewind").into());
+                        return Err(codex_error(error, rejected).into());
                     }
                     if self.pi {
                         if value["type"] != "response" {
                             continue;
                         }
                         if value["success"] != true {
-                            return Err(value["error"]
-                                .as_str()
-                                .unwrap_or("Provider rejected rewind")
-                                .into());
+                            return Err(value["error"].as_str().unwrap_or(rejected).into());
                         }
                         return Ok(value["data"].clone());
                     }

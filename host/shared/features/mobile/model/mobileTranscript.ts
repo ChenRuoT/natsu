@@ -45,12 +45,21 @@ import { TranscriptTurnCache } from "../../sessions/model/transcriptTurnCache";
 // The phone renders what AgentTranscript would, from turns the desktop has
 // already grouped and folded, so both follow one set of rules.
 
-export type MobileStep = { id: string; label: string; failed?: boolean };
+type ToolIssue = "failed" | "cancelled" | "rejected";
+export type MobileStep = {
+  id: string;
+  label: string;
+  failed?: boolean;
+  issue?: ToolIssue;
+};
 export type MobilePhase = {
   id: string;
   kind: ActivityPhaseKind;
   title: string;
   steps: MobileStep[];
+  /** Exceptional outcomes across the full phase, including omitted rows. */
+  issues?: ToolIssue[];
+  omittedSteps?: number;
 };
 /** A session a Mono started, as its card in the Mono's chat. */
 export type MobileLaunchedSession = {
@@ -119,11 +128,62 @@ export type MobileTurn = {
 const MAX_TURNS = 30;
 const MAX_STEPS = 40;
 
+/**
+ * Session-scoped incremental cache for mobile transcript rendering.
+ * Reuses grouped `Block[]` turns from `TranscriptTurnCache` and caches built
+ * `MobileTurn` objects by `Block[]` reference and render context key so
+ * unchanged historical turns keep object identity across streaming flushes.
+ */
+export class MobileTranscriptCache {
+  readonly turnCache = new TranscriptTurnCache();
+  private turnMeta = new WeakMap<
+    Block[][],
+    { ids: string[]; activeTurnIndex: number }
+  >();
+  private turns = new WeakMap<Block[], Map<string, MobileTurn>>();
+
+  group(blocks: Block[], inlineWork: boolean): Block[][] {
+    return this.turnCache.group(blocks, false, inlineWork);
+  }
+
+  meta(turns: Block[][]): { ids: string[]; activeTurnIndex: number } {
+    const cached = this.turnMeta.get(turns);
+    if (cached) return cached;
+    const ids: string[] = new Array(turns.length);
+    let activeTurnIndex = -1;
+    for (let i = 0; i < turns.length; i++) {
+      const first = turns[i][0];
+      ids[i] = first.id;
+      if (!first.monoHabit && first.role !== "handoff") activeTurnIndex = i;
+    }
+    const entry = { ids, activeTurnIndex };
+    this.turnMeta.set(turns, entry);
+    return entry;
+  }
+
+  getTurn(turn: Block[], key: string): MobileTurn | undefined {
+    return this.turns.get(turn)?.get(key);
+  }
+
+  setTurn(turn: Block[], key: string, value: MobileTurn): void {
+    let variants = this.turns.get(turn);
+    if (!variants) {
+      variants = new Map();
+      this.turns.set(turn, variants);
+    }
+    variants.set(key, value);
+  }
+}
+
 type Options = {
   busy: boolean;
   mono?: { name: string };
   pendingQuestion?: boolean;
   backgroundTasks?: string[];
+  /** Precomputed pending-approval flag to avoid rescanning `session.blocks`. */
+  hasPendingApproval?: boolean;
+  /** Optional session-level cache to reuse grouped turns and MobileTurn references. */
+  cache?: MobileTranscriptCache;
   /** A Mono's launched session as its card shows it: where it runs, and how it stands. */
   launch?: (launch: MonoSpawnedSession) => MobileLaunchedSession;
   /**
@@ -142,25 +202,53 @@ export function mobileTranscript(
   const blocks = inlineWork
     ? monoReactionBlocks(session.blocks)
     : session.blocks;
-  const cache = new TranscriptTurnCache();
-  const turns = cache.group(blocks, false, inlineWork);
-  const activeTurnIndex = turns.reduce(
-    (latest, turn, index) =>
-      turn[0].monoHabit || turn[0].role === "handoff" ? latest : index,
-    -1,
-  );
+  const transcriptCache = options.cache;
+  const cache = transcriptCache?.turnCache ?? new TranscriptTurnCache();
+  const turns = transcriptCache
+    ? transcriptCache.group(blocks, inlineWork)
+    : cache.group(blocks, false, inlineWork);
+  const meta = transcriptCache?.meta(turns);
+  const activeTurnIndex =
+    meta?.activeTurnIndex ??
+    turns.reduce(
+      (latest, turn, index) =>
+        turn[0].monoHabit || turn[0].role === "handoff" ? latest : index,
+      -1,
+    );
   const model = resolveModel(session.harness, session.model).name;
-  const waiting = hasPendingApproval(blocks)
+  const hasApproval = options.hasPendingApproval ?? hasPendingApproval(blocks);
+  const waiting = hasApproval
     ? tNow("mobile.transcript.waitingApproval")
     : options.pendingQuestion
       ? tNow("mobile.transcript.waitingAnswers")
       : undefined;
-  const [first, end] = options.range?.(turns.map((turn) => turn[0].id)) ?? [
+  const turnIds = meta?.ids ?? turns.map((turn) => turn[0].id);
+  const [first, end] = options.range?.(turnIds) ?? [
     Math.max(0, turns.length - MAX_TURNS),
     turns.length,
   ];
+  const canCacheTurns = Boolean(transcriptCache && !options.launch);
+  const locale =
+    typeof navigator !== "undefined" &&
+    navigator.language?.toLowerCase().startsWith("zh")
+      ? "zh"
+      : "en";
+  const agentName = options.mono?.name;
+  const settledBaseKey = canCacheTurns
+    ? `${locale}\0${inlineWork ? "1" : "0"}\0${agentName ?? ""}\0${session.harness}\0${session.cwd}`
+    : "";
+  const bgTaskCount = options.backgroundTasks?.length ?? 0;
+
   return turns.slice(first, end).map((turn, offset) => {
     const index = first + offset;
+    if (
+      canCacheTurns &&
+      !inlineWork &&
+      (!options.busy || index !== activeTurnIndex)
+    ) {
+      const cached = transcriptCache!.getTurn(turn, settledBaseKey);
+      if (cached) return cached;
+    }
     const runs = inlineWork ? monoTurnRuns(turn) : [turn];
     const userBlock = inlineWork
       ? monoTurnUserBlock(runs[0])
@@ -168,7 +256,6 @@ export function mobileTranscript(
     const lastRun =
       runs.length > 1 ? monoTurnUserBlock(runs[runs.length - 1]) : userBlock;
     const habit = turn[0].monoHabit;
-    const agentName = options.mono?.name;
     const standaloneReply =
       !userBlock && !!(agentName || habit) && turn.some(isProseBlock);
     const durationMs =
@@ -180,7 +267,6 @@ export function mobileTranscript(
       !standaloneReply &&
       index === activeTurnIndex
     );
-    const items = cache.turnItems(turn, settled, { inlineWork });
     const startedAt = userBlock?.startedAt ?? habit?.at ?? turn[0].startedAt;
     const previous = turns[index - 1];
     const previousAt = !previous
@@ -194,6 +280,24 @@ export function mobileTranscript(
       inlineWork && startedAt != null && opensNewStretch(startedAt, previousAt)
         ? startedAt
         : undefined;
+    const turnKey = canCacheTurns
+      ? settled && !inlineWork
+        ? settledBaseKey
+        : `${settledBaseKey}\0${settled ? "1" : "0"}\0${stampAt ?? ""}\0${
+            settled
+              ? ""
+              : `${model}\0${waiting ?? ""}\0${
+                  inlineWork
+                    ? `${options.pendingQuestion ? "1" : "0"}\0${bgTaskCount}`
+                    : ""
+                }`
+          }`
+      : "";
+    if (canCacheTurns) {
+      const cached = transcriptCache!.getTurn(turn, turnKey);
+      if (cached) return cached;
+    }
+    const items = cache.turnItems(turn, settled, { inlineWork });
     const live = !settled;
     const reactedOnly =
       inlineWork &&
@@ -360,7 +464,7 @@ export function mobileTranscript(
         : startedAt != null
           ? startedAt + (durationMs ?? 0)
           : undefined);
-    return {
+    const built: MobileTurn = {
       id: turn[0].id,
       ...(stampAt != null ? { stampAt } : {}),
       items: out,
@@ -382,6 +486,8 @@ export function mobileTranscript(
           }
         : {}),
     };
+    if (canCacheTurns) transcriptCache!.setTurn(turn, turnKey, built);
+    return built;
   });
 }
 
@@ -456,25 +562,47 @@ function blockItem(block: Block, cwd: string): MobileTurnItem | null {
   return null;
 }
 
+function toolIssue(block: Block): ToolIssue | undefined {
+  const status = block.tool?.status?.toLowerCase();
+  if (
+    block.approval?.decided === "deny" ||
+    status === "rejected" ||
+    status === "denied"
+  )
+    return "rejected";
+  if (
+    status === "cancelled" ||
+    status === "canceled" ||
+    block.approval?.decided === "cancelled"
+  )
+    return "cancelled";
+  return toolCallState(block) === "rejected" ? "failed" : undefined;
+}
+
 function phasesOf(blocks: Block[], cwd: string, live = false): MobilePhase[] {
   const phases = buildActivityPhases(blocks);
   let budget = MAX_STEPS;
   return phases.map((phase, index) => {
     const active = live && index === phases.length - 1;
-    const steps = phase.steps.slice(-Math.max(0, budget));
-    budget -= steps.length;
-    const rows = steps.map((step) => ({
-      id: step.id,
-      label: isToolBlock(step)
-        ? toolCallLabel(step, cwd)
-        : proseSummary(step.text) || tNow("mobile.transcript.thinking"),
-      ...(isToolBlock(step) && toolCallState(step) === "rejected"
-        ? { failed: true }
-        : {}),
-    }));
+    const omittedSteps = Math.max(0, phase.steps.length - budget);
+    const issues = new Set<ToolIssue>();
+    const rows: MobileStep[] = [];
+    phase.steps.forEach((step, at) => {
+      const issue = isToolBlock(step) ? toolIssue(step) : undefined;
+      if (issue) issues.add(issue);
+      if (at < omittedSteps) return;
+      rows.push({
+        id: step.id,
+        label: isToolBlock(step)
+          ? toolCallLabel(step, cwd)
+          : proseSummary(step.text) || tNow("mobile.transcript.thinking"),
+        ...(issue ? { failed: true, issue } : {}),
+      });
+    });
+    budget -= rows.length;
     // As ActivityPhaseGroup: a lone call the agent never introduced is not a
     // group, just its own row.
-    if (!phase.headline && rows.length === 1)
+    if (!phase.headline && !omittedSteps && rows.length === 1 && !issues.size)
       return {
         id: phase.id,
         kind: phase.kind,
@@ -486,6 +614,8 @@ function phasesOf(blocks: Block[], cwd: string, live = false): MobilePhase[] {
       kind: phase.kind,
       title: activityPhaseTitle(phase, active),
       steps: rows,
+      ...(issues.size ? { issues: [...issues] } : {}),
+      ...(omittedSteps ? { omittedSteps } : {}),
     };
   });
 }

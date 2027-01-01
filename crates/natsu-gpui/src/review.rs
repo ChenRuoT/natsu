@@ -32,6 +32,7 @@ use std::{
 };
 
 const CONCURRENCY: usize = 4;
+const DIFF_BATCH_SIZE: usize = 32;
 const MAX_CACHED_SOURCES: usize = 8;
 const MAX_CACHED_TEXT_BYTES: usize = 32 * 1024 * 1024;
 
@@ -156,6 +157,48 @@ struct Loaded {
     additions: u32,
     deletions: u32,
     error: Option<String>,
+}
+
+fn build_loaded_diff(
+    diff: Result<FileDiff, String>,
+    previous: Option<Arc<Loaded>>,
+    version: Option<FileDiffVersion>,
+) -> Arc<Loaded> {
+    match diff {
+        Ok(diff) => {
+            if let Some(prev) = previous.filter(|p| {
+                p.error.is_none()
+                    && p.diff.original == diff.original
+                    && p.diff.current == diff.current
+                    && p.diff.binary == diff.binary
+                    && p.diff.too_large == diff.too_large
+            }) {
+                return Arc::new(Loaded {
+                    version,
+                    ..prev.as_ref().clone()
+                });
+            }
+            let unified = (!diff.binary && !diff.too_large).then(|| {
+                diff::build_unified_file(&diff.original, &diff.current, diff::CONTEXT_DEFAULT)
+            });
+            Arc::new(Loaded {
+                version,
+                additions: unified.as_ref().map_or(0, |u| u.additions),
+                deletions: unified.as_ref().map_or(0, |u| u.deletions),
+                unified: unified.map(|u| Arc::new(u.blocks)),
+                diff: Arc::new(diff),
+                error: None,
+            })
+        }
+        Err(error) => Arc::new(Loaded {
+            version: None,
+            diff: Arc::new(FileDiff::default()),
+            unified: None,
+            additions: 0,
+            deletions: 0,
+            error: Some(error),
+        }),
+    }
 }
 
 /// One tab's files and diffs.
@@ -786,7 +829,6 @@ impl ReviewPane {
         })
         .detach();
     }
-    #[cfg(test)]
     pub(crate) fn active_editor(&self) -> Option<Entity<FileEditor>> {
         self.sources
             .get(self.state.active)
@@ -1134,126 +1176,229 @@ impl ReviewPane {
             let Ok(Some((order, versions))) = order else {
                 return;
             };
-            let queue = Arc::new(std::sync::Mutex::new(order.into_iter()));
-            let versions = Arc::new(versions);
-            let mut workers = Vec::new();
-            for _ in 0..CONCURRENCY {
-                let queue = queue.clone();
-                let versions = versions.clone();
-                let counter = counter.clone();
-                let tab = tab.clone();
-                let this = this.clone();
-                let mut cx = cx.clone();
-                workers.push(async move {
-                    loop {
+            if matches!(tab, ReviewTab::Changes { .. } | ReviewTab::Commit { .. }) {
+                struct PendingDiff {
+                    id: String,
+                    staged: Option<bool>,
+                    file: ChangedFile,
+                    previous: Option<Arc<Loaded>>,
+                    version: Option<FileDiffVersion>,
+                }
+
+                let first_id = order.first().map(|e| e.0.clone());
+                let pending: Vec<PendingDiff> = this
+                    .update(cx, |this, _| {
+                        let source = this
+                            .sources
+                            .iter()
+                            .find(|s| Arc::ptr_eq(&s.generation, &counter));
+                        order
+                            .into_iter()
+                            .filter_map(|(id, staged, file)| {
+                                let previous = source.and_then(|s| s.loaded.get(&id).cloned());
+                                let version = versions.as_ref().and_then(|v| v.get(&id)).cloned();
+                                if previous.as_ref().is_some_and(|p| {
+                                    p.error.is_none()
+                                        && (matches!(tab, ReviewTab::Commit { .. })
+                                            || (version.is_some() && p.version == version))
+                                }) {
+                                    None
+                                } else {
+                                    Some(PendingDiff {
+                                        id,
+                                        staged,
+                                        file,
+                                        previous,
+                                        version,
+                                    })
+                                }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let first_is_focused = matches!(&tab, ReviewTab::Changes { path: Some(_), .. })
+                    && pending.len() > 1
+                    && pending.first().map(|p| &p.id) == first_id.as_ref();
+                let mut chunks: Vec<Vec<PendingDiff>> = Vec::new();
+                let mut iter = pending.into_iter();
+                if first_is_focused && let Some(focused) = iter.next() {
+                    chunks.push(vec![focused]);
+                }
+                loop {
+                    let chunk: Vec<PendingDiff> = iter.by_ref().take(DIFF_BATCH_SIZE).collect();
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    chunks.push(chunk);
+                }
+
+                for chunk in chunks {
+                    if counter.load(Ordering::SeqCst) != generation {
+                        return;
+                    }
+                    let tab = tab.clone();
+                    let work_counter = counter.clone();
+                    let results = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let diffs = match &tab {
+                                ReviewTab::Changes { cwd, .. } => {
+                                    let requests: Vec<scm::FileDiffRequest<'_>> = chunk
+                                        .iter()
+                                        .map(|item| scm::FileDiffRequest {
+                                            relative: item.file.relative.as_str(),
+                                            staged: item.staged == Some(true),
+                                            untracked: item.file.status == "untracked",
+                                        })
+                                        .collect();
+                                    scm::file_diffs_batch(&PathBuf::from(cwd), &requests)
+                                }
+                                ReviewTab::Commit { cwd, sha, .. } => {
+                                    let relatives: Vec<&str> = chunk
+                                        .iter()
+                                        .map(|item| item.file.relative.as_str())
+                                        .collect();
+                                    scm::commit_file_diffs_batch(
+                                        &PathBuf::from(cwd),
+                                        sha,
+                                        &relatives,
+                                    )
+                                }
+                                ReviewTab::File { .. } | ReviewTab::Session { .. } => {
+                                    unreachable!()
+                                }
+                            };
+                            if work_counter.load(Ordering::SeqCst) != generation {
+                                return None;
+                            }
+                            let mut loaded_chunk = Vec::with_capacity(chunk.len());
+                            match diffs {
+                                Ok(diffs) => {
+                                    for (item, diff) in chunk.into_iter().zip(diffs) {
+                                        if work_counter.load(Ordering::SeqCst) != generation {
+                                            return None;
+                                        }
+                                        loaded_chunk.push((
+                                            item.id,
+                                            build_loaded_diff(diff, item.previous, item.version),
+                                        ));
+                                    }
+                                }
+                                Err(error) => {
+                                    for item in chunk {
+                                        if work_counter.load(Ordering::SeqCst) != generation {
+                                            return None;
+                                        }
+                                        loaded_chunk.push((
+                                            item.id,
+                                            build_loaded_diff(
+                                                Err(error.clone()),
+                                                item.previous,
+                                                item.version,
+                                            ),
+                                        ));
+                                    }
+                                }
+                            }
+                            Some(loaded_chunk)
+                        })
+                        .await;
+                    let Some(loaded_chunk) = results else {
+                        return;
+                    };
+                    let _ = this.update(cx, |this, cx| {
                         if counter.load(Ordering::SeqCst) != generation {
                             return;
                         }
-                        let Some((id, staged, file)) = queue.lock().unwrap().next() else {
-                            return;
-                        };
-                        let previous = this
-                            .update(&mut cx, |this, _| {
-                                this.sources
-                                    .iter()
-                                    .find(|s| Arc::ptr_eq(&s.generation, &counter))
-                                    .and_then(|s| s.loaded.get(&id).cloned())
-                            })
-                            .ok()
-                            .flatten();
-                        let version = versions.as_ref().as_ref().and_then(|v| v.get(&id)).cloned();
-                        if previous.as_ref().is_some_and(|p| {
-                            p.error.is_none()
-                                && (matches!(tab, ReviewTab::Commit { .. })
-                                    || (version.is_some() && p.version == version))
-                        }) {
-                            continue;
+                        if let Some(source) = this
+                            .sources
+                            .iter_mut()
+                            .find(|s| Arc::ptr_eq(&s.generation, &counter))
+                        {
+                            for (id, loaded) in loaded_chunk {
+                                source.loaded.insert(id, loaded);
+                            }
                         }
-                        let tab = tab.clone();
-                        let relative = file.relative.clone();
-                        let work_counter = counter.clone();
-                        let loaded = cx
-                            .background_executor()
-                            .spawn(async move {
-                                let diff = match &tab {
-                                    ReviewTab::File { .. } => unreachable!(),
-                                    ReviewTab::Changes { cwd, .. } => scm::file_diff(
-                                        &PathBuf::from(cwd),
-                                        &relative,
-                                        staged == Some(true),
-                                    ),
-                                    ReviewTab::Commit { cwd, sha, .. } => {
-                                        scm::commit_file_diff(&PathBuf::from(cwd), sha, &relative)
-                                    }
-                                    ReviewTab::Session { cwd, session, .. } => {
-                                        session_file_diff(cwd, *session, &relative)
-                                    }
-                                };
-                                if work_counter.load(Ordering::SeqCst) != generation {
-                                    return None;
-                                }
-                                match diff {
-                                    Ok(diff) => {
-                                        if let Some(prev) = previous.filter(|p| {
-                                            p.error.is_none()
-                                                && p.diff.original == diff.original
-                                                && p.diff.current == diff.current
-                                                && p.diff.binary == diff.binary
-                                                && p.diff.too_large == diff.too_large
-                                        }) {
-                                            return Some(Arc::new(Loaded {
-                                                version,
-                                                ..prev.as_ref().clone()
-                                            }));
-                                        }
-                                        let unified =
-                                            (!diff.binary && !diff.too_large).then(|| {
-                                                diff::build_unified_file(
-                                                    &diff.original,
-                                                    &diff.current,
-                                                    diff::CONTEXT_DEFAULT,
-                                                )
-                                            });
-                                        Some(Arc::new(Loaded {
-                                            version,
-                                            additions: unified.as_ref().map_or(0, |u| u.additions),
-                                            deletions: unified.as_ref().map_or(0, |u| u.deletions),
-                                            unified: unified.map(|u| Arc::new(u.blocks)),
-                                            diff: Arc::new(diff),
-                                            error: None,
-                                        }))
-                                    }
-                                    Err(error) => Some(Arc::new(Loaded {
-                                        version: None,
-                                        diff: Arc::new(FileDiff::default()),
-                                        unified: None,
-                                        additions: 0,
-                                        deletions: 0,
-                                        error: Some(error),
-                                    })),
-                                }
-                            })
-                            .await;
-                        let Some(loaded) = loaded else {
-                            return;
-                        };
-                        let _ = this.update(&mut cx, |this, cx| {
+                        this.publish(cx);
+                    });
+                }
+            } else {
+                let queue = Arc::new(std::sync::Mutex::new(order.into_iter()));
+                let versions = Arc::new(versions);
+                let mut workers = Vec::new();
+                for _ in 0..CONCURRENCY {
+                    let queue = queue.clone();
+                    let versions = versions.clone();
+                    let counter = counter.clone();
+                    let tab = tab.clone();
+                    let this = this.clone();
+                    let mut cx = cx.clone();
+                    workers.push(async move {
+                        loop {
                             if counter.load(Ordering::SeqCst) != generation {
                                 return;
                             }
-                            if let Some(source) = this
-                                .sources
-                                .iter_mut()
-                                .find(|s| Arc::ptr_eq(&s.generation, &counter))
-                            {
-                                source.loaded.insert(id, loaded);
+                            let Some((id, _staged, file)) = queue.lock().unwrap().next() else {
+                                return;
+                            };
+                            let previous = this
+                                .update(&mut cx, |this, _| {
+                                    this.sources
+                                        .iter()
+                                        .find(|s| Arc::ptr_eq(&s.generation, &counter))
+                                        .and_then(|s| s.loaded.get(&id).cloned())
+                                })
+                                .ok()
+                                .flatten();
+                            let version =
+                                versions.as_ref().as_ref().and_then(|v| v.get(&id)).cloned();
+                            if previous.as_ref().is_some_and(|p| {
+                                p.error.is_none() && version.is_some() && p.version == version
+                            }) {
+                                continue;
                             }
-                            this.publish(cx);
-                        });
-                    }
-                });
+                            let tab = tab.clone();
+                            let relative = file.relative.clone();
+                            let work_counter = counter.clone();
+                            let loaded = cx
+                                .background_executor()
+                                .spawn(async move {
+                                    let diff = match &tab {
+                                        ReviewTab::Session { cwd, session, .. } => {
+                                            session_file_diff(cwd, *session, &relative)
+                                        }
+                                        ReviewTab::File { .. }
+                                        | ReviewTab::Changes { .. }
+                                        | ReviewTab::Commit { .. } => unreachable!(),
+                                    };
+                                    if work_counter.load(Ordering::SeqCst) != generation {
+                                        return None;
+                                    }
+                                    Some(build_loaded_diff(diff, previous, version))
+                                })
+                                .await;
+                            let Some(loaded) = loaded else {
+                                return;
+                            };
+                            let _ = this.update(&mut cx, |this, cx| {
+                                if counter.load(Ordering::SeqCst) != generation {
+                                    return;
+                                }
+                                if let Some(source) = this
+                                    .sources
+                                    .iter_mut()
+                                    .find(|s| Arc::ptr_eq(&s.generation, &counter))
+                                {
+                                    source.loaded.insert(id, loaded);
+                                }
+                                this.publish(cx);
+                            });
+                        }
+                    });
+                }
+                futures_join_all(workers).await;
             }
-            futures_join_all(workers).await;
             let _ = this.update(cx, |this, cx| {
                 let mut refresh = false;
                 if let Some(source) = this

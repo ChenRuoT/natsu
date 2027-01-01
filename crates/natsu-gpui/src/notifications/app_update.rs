@@ -5,7 +5,9 @@ use crate::{
     markdown_model,
     theme::*,
 };
-use gpui::{Context, EventEmitter, FontWeight, Render, Role, Window, div, img, prelude::*, px};
+use gpui::{
+    Context, EventEmitter, FocusHandle, FontWeight, Render, Role, Window, div, img, prelude::*, px,
+};
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::store::Store;
 use std::time::Instant;
@@ -214,6 +216,7 @@ pub(crate) struct WhatsNew {
     version: String,
     date: Option<String>,
     rows: Vec<MarkdownRow>,
+    focus: FocusHandle,
 }
 impl EventEmitter<WhatsNewEvent> for WhatsNew {}
 impl WhatsNew {
@@ -227,7 +230,7 @@ impl WhatsNew {
             cx.notify();
         }
     }
-    pub(crate) fn new(version: String) -> Self {
+    pub(crate) fn new(version: String, cx: &mut Context<Self>) -> Self {
         let notes = release_notes(&version);
         let date = notes.as_ref().and_then(|n| n.date.clone());
         let rows = notes
@@ -243,6 +246,7 @@ impl WhatsNew {
             version,
             date,
             rows,
+            focus: cx.focus_handle(),
         }
     }
 }
@@ -280,10 +284,7 @@ impl Render for WhatsNew {
                 ),
             ));
         }
-        div()
-            .id("whats-new-dialog")
-            .role(Role::Dialog)
-            .aria_label(tr("What's new"))
+        crate::modal::dialog_shell("whats-new-dialog", tr("What's new"), &self.focus)
             .relative()
             .w(px(512.))
             .max_w_full()
