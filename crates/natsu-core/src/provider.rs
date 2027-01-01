@@ -184,39 +184,31 @@ fn disconnect_error(kind: Kind, probe: bool, command_probe: bool, stderr: &str) 
 /// system install locations as harness.rs, plus Claude's versioned native install.
 /// An explicit override wins and errors at launch rather than silently falling back.
 pub fn resolve(kind: Kind) -> Option<PathBuf> {
-    if let Some(path) = crate::cli::configured(kind) {
-        return Some(path);
+    resolve_for_launch(kind).ok()
+}
+
+fn explicit_binary(kind: Kind, path: PathBuf) -> Result<PathBuf, String> {
+    if kind == Kind::Dsh {
+        dsh::require_version(&path)?;
     }
-    resolve_auto(kind)
+    Ok(path)
 }
-pub(crate) fn resolve_for_launch(kind: Kind) -> Result<PathBuf, String> {
+
+pub fn resolve_for_launch(kind: Kind) -> Result<PathBuf, String> {
     if let Some(path) = crate::cli::configured(kind) {
-        return Ok(path);
+        return explicit_binary(kind, path);
     }
-    resolve_auto_detailed(kind).map_err(|outdated| match outdated {
-        Some((path, version)) => dsh::outdated_error(&path, version.as_deref()),
-        None => kind.unavailable_hint(),
-    })
+    resolve_auto_detailed(kind).map_err(|error| error.unwrap_or_else(|| kind.unavailable_hint()))
 }
-pub(crate) fn resolve_auto_for_inspect(kind: Kind) -> Result<PathBuf, String> {
-    resolve_auto_detailed(kind).map_err(|outdated| match outdated {
-        Some((path, version)) => dsh::outdated_error(&path, version.as_deref()),
-        None => "CLI could not be resolved".into(),
-    })
-}
-pub(crate) fn is_cached_valid_dsh(path: &Path) -> bool {
-    discovery::is_cached_valid(Kind::Dsh, path)
-}
-pub(crate) fn remember_valid_dsh(path: &Path) {
-    discovery::remember_valid(Kind::Dsh, path);
-}
+
 pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
     resolve_auto_detailed(kind).ok()
 }
-fn resolve_auto_detailed(kind: Kind) -> Result<PathBuf, Option<(PathBuf, Option<String>)>> {
+
+pub(crate) fn resolve_auto_detailed(kind: Kind) -> Result<PathBuf, Option<String>> {
     let key = format!("NATSU_{}_BINARY", kind.id().to_uppercase());
     if let Some(path) = std::env::var_os(key).filter(|s| !s.is_empty()) {
-        return Ok(path.into());
+        return explicit_binary(kind, path.into()).map_err(Some);
     }
     let mut candidates: Vec<PathBuf> = Some(std::ffi::OsString::from(
         crate::scm::shell::gui_search_path(),
@@ -300,11 +292,23 @@ fn resolve_auto_detailed(kind: Kind) -> Result<PathBuf, Option<(PathBuf, Option<
     candidates.retain(|p| seen.insert(candidate_key(p)));
     select_candidate(kind, candidates)
 }
-fn select_candidate(
-    kind: Kind,
-    candidates: Vec<PathBuf>,
-) -> Result<PathBuf, Option<(PathBuf, Option<String>)>> {
-    let mut first_outdated: Option<(PathBuf, Option<String>)> = None;
+fn select_candidate(kind: Kind, candidates: Vec<PathBuf>) -> Result<PathBuf, Option<String>> {
+    let mut first_error = None;
+    let mut matches = |path: &Path| {
+        if !executable(path) {
+            return false;
+        }
+        if kind != Kind::Dsh {
+            return discovery::matches(kind, path);
+        }
+        match dsh::require_version(path) {
+            Ok(_) => true,
+            Err(error) => {
+                first_error.get_or_insert(error);
+                false
+            }
+        }
+    };
     for p in candidates {
         #[cfg(windows)]
         if kind == Kind::Antigravity {
@@ -317,27 +321,17 @@ fn select_candidate(
         #[cfg(windows)]
         for ext in ["exe", "cmd", "bat", "com"] {
             let candidate = p.with_extension(ext);
-            if executable(&candidate) {
-                match discovery::check(kind, &candidate) {
-                    discovery::CheckOutcome::Valid => return Ok(candidate),
-                    discovery::CheckOutcome::Outdated(version) => {
-                        first_outdated.get_or_insert((candidate, version));
-                    }
-                    discovery::CheckOutcome::Invalid => {}
-                }
+            if matches(&candidate) {
+                return Ok(candidate);
             }
         }
-        if executable(&p) {
-            match discovery::check(kind, &p) {
-                discovery::CheckOutcome::Valid => return Ok(p),
-                discovery::CheckOutcome::Outdated(version) => {
-                    first_outdated.get_or_insert((p, version));
-                }
-                discovery::CheckOutcome::Invalid => {}
-            }
+        if matches(&p) {
+            return Ok(p);
         }
     }
-    Err(first_outdated)
+    Err(first_error.or_else(|| {
+        (kind == Kind::Dsh).then(|| format!("{}\n{}", kind.unavailable_hint(), dsh::guidance()))
+    }))
 }
 /// Windows paths compare case-insensitively and with either separator.
 fn candidate_key(path: &Path) -> std::ffi::OsString {
@@ -1951,6 +1945,9 @@ fn run_operation(
     if cancel.load(Ordering::Relaxed) {
         return Err("Stopped".into());
     }
+    if request.kind == Kind::Dsh {
+        dsh::require_version(&request.binary)?;
+    }
     let eligible = !probe && !command_probe && !request.settings.text_only;
     let cached = eligible
         .then(|| parked::take(&parked::key(&request)))
@@ -1964,9 +1961,6 @@ fn run_operation(
     } else {
         if request.kind == Kind::Antigravity {
             crate::cli::require_antigravity_acp(&request.binary, &request.cwd)?;
-        }
-        if request.kind == Kind::Dsh {
-            crate::cli::require_dsh_acp(&request.binary, &request.cwd)?;
         }
         if eligible {
             // A new process supersedes older warm launch configurations and
@@ -3135,13 +3129,36 @@ for line in sys.stdin:
 
     #[cfg(unix)]
     #[test]
+    fn dsh_retry_refreshes_unchanged_shims_and_recovers_from_timeout() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("dsh");
+        let payload = dir.path().join("version");
+        std::fs::write(&shim, "#!/bin/sh\ncat \"${0%/*}/version\"\n").unwrap();
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(&payload, "0.2.1").unwrap();
+        assert!(dsh::require_version(&shim).is_ok());
+        std::fs::write(&payload, "0.1.0").unwrap();
+        invalidate_availability(Some(Kind::Dsh));
+        assert!(dsh::require_version(&shim).unwrap_err().contains("0.1.0"));
+        std::fs::write(&shim, "#!/bin/sh\nexec sleep 15\n").unwrap();
+        let error = dsh::require_version(&shim).unwrap_err();
+        assert!(
+            error.contains("timed out") && error.contains("0.2.1"),
+            "{error}"
+        );
+        std::fs::write(&shim, "#!/bin/sh\necho 0.4.0-rc.2\n").unwrap();
+        assert!(dsh::require_version(&shim).is_ok());
+    }
+
+    #[test]
     fn dsh_candidate_selection_skips_outdated_path_and_caches_verdicts() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let old_dsh = dir.path().join("old-dsh");
         let new_dsh = dir.path().join("desktop-dsh");
         std::fs::write(&old_dsh, "#!/bin/sh\nprintf '0.1.0-rc.6\\n'\n").unwrap();
-        std::fs::write(&new_dsh, "#!/bin/sh\nprintf '0.2.1-rc.1\\n'\n").unwrap();
+        std::fs::write(&new_dsh, "#!/bin/sh\nprintf '0.2.1\\n'\n").unwrap();
         std::fs::set_permissions(&old_dsh, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::set_permissions(&new_dsh, std::fs::Permissions::from_mode(0o700)).unwrap();
 
@@ -3163,6 +3180,17 @@ for line in sys.stdin:
 
         // When only the outdated candidate is present, diagnostic carries its path & version.
         let err = select_candidate(Kind::Dsh, vec![old_dsh.clone()]).unwrap_err();
-        assert_eq!(err, Some((old_dsh, Some("0.1.0-rc.6".into()))));
+        let error = err.unwrap();
+        assert!(error.contains("0.1.0-rc.6"));
+        assert!(error.contains(old_dsh.to_str().unwrap()));
+        assert!(explicit_binary(Kind::Dsh, old_dsh.clone()).is_err());
+
+        std::fs::write(&old_dsh, "#!/bin/sh\necho 1.0.0\n").unwrap();
+        assert_eq!(
+            select_candidate(Kind::Dsh, vec![old_dsh.clone(), new_dsh]).unwrap(),
+            old_dsh
+        );
+        std::fs::write(&old_dsh, "#!/bin/sh\necho 0.1.0-rc.2\n").unwrap();
+        assert!(explicit_binary(Kind::Dsh, old_dsh).is_err());
     }
 }

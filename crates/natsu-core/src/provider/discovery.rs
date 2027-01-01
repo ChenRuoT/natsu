@@ -12,45 +12,19 @@ use std::sync::{atomic::AtomicU64, OnceLock};
 use std::time::SystemTime;
 /// How long a timed-out or empty `--help` keeps a binary unrecognised.
 const INCONCLUSIVE_TTL: Duration = Duration::from_secs(30);
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Verdict {
-    /// The CLI matched the provider's contract (and minimum version, if checked).
+    /// The help text matched the provider's CLI contract.
     Valid,
-    /// The CLI was an older incompatible version (e.g. `dsh < 0.2.1`), with the
-    /// raw detected version string when available.
-    Outdated(Option<String>),
-    /// The help/version text was printed and did not match: a different program.
+    /// The help text was printed and did not match: a different program.
     Invalid,
-    /// Probe timed out or printed nothing; rejected for a short while only.
+    /// `--help` timed out or printed nothing; rejected for a short while only.
     Inconclusive(Instant),
 }
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum CheckOutcome {
-    Valid,
-    Outdated(Option<String>),
-    Invalid,
-}
-
-/// Classifies a `--help` / `--version` result (`None` = timed out).
+/// Classifies a `--help` result (`None` = timed out).
 fn verdict_for(kind: Kind, text: Option<&str>, now: Instant) -> Verdict {
     match text {
         Some(text) if text.trim().is_empty() => Verdict::Inconclusive(now),
-        Some(text) if kind == Kind::Dsh => {
-            let trimmed = text.trim();
-            if let Some(version) = super::dsh::parse_version(trimmed) {
-                if super::dsh::version_supported(version) {
-                    Verdict::Valid
-                } else {
-                    let first_line = trimmed.lines().next().unwrap_or(trimmed).trim();
-                    Verdict::Outdated(Some(first_line.to_owned()))
-                }
-            } else if super::dsh::is_missing_acp_profile(trimmed) {
-                Verdict::Outdated(None)
-            } else {
-                Verdict::Invalid
-            }
-        }
         Some(text) if help_matches(kind, &text.to_lowercase()) => Verdict::Valid,
         Some(_) => Verdict::Invalid,
         None => Verdict::Inconclusive(now),
@@ -63,13 +37,19 @@ fn identity_cache() -> &'static Mutex<IdentityCache> {
     static CACHE: OnceLock<Mutex<IdentityCache>> = OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
-/// `--help` identity checks spawned by this process.
+/// CLI identity and version probes spawned by this process.
+pub(super) fn count_probe() {
+    SUBPROCESSES.fetch_add(1, Ordering::Relaxed);
+}
 pub(super) fn identity_subprocesses() -> u64 {
     SUBPROCESSES.load(Ordering::Relaxed)
 }
 /// Forgets rejected and timed-out binaries for one kind (or all), so they are
 /// checked again.
 pub(super) fn clear_negative_cache(kind: Option<Kind>) {
+    if kind.is_none() || kind == Some(Kind::Dsh) {
+        super::dsh::clear_versions();
+    }
     identity_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -77,28 +57,17 @@ pub(super) fn clear_negative_cache(kind: Option<Kind>) {
             *verdict == Verdict::Valid || kind.is_some_and(|kind| kind != *cached)
         });
 }
-fn cached_identity(kind: Kind, path: &Path, modified: Option<SystemTime>) -> Option<CheckOutcome> {
+fn cached_identity(kind: Kind, path: &Path, modified: Option<SystemTime>) -> Option<bool> {
     let cache = identity_cache().lock().unwrap_or_else(|e| e.into_inner());
     let (at, verdict) = cache.get(&(kind, path.to_path_buf()))?;
     if *at != modified {
         return None;
     }
     match verdict {
-        Verdict::Valid => Some(CheckOutcome::Valid),
-        Verdict::Outdated(version) => Some(CheckOutcome::Outdated(version.clone())),
-        Verdict::Invalid => Some(CheckOutcome::Invalid),
-        Verdict::Inconclusive(when) => {
-            (when.elapsed() < INCONCLUSIVE_TTL).then_some(CheckOutcome::Invalid)
-        }
+        Verdict::Valid => Some(true),
+        Verdict::Invalid => Some(false),
+        Verdict::Inconclusive(when) => (when.elapsed() < INCONCLUSIVE_TTL).then_some(false),
     }
-}
-pub(super) fn is_cached_valid(kind: Kind, path: &Path) -> bool {
-    let modified = path.metadata().ok().and_then(|m| m.modified().ok());
-    cached_identity(kind, path, modified) == Some(CheckOutcome::Valid)
-}
-pub(super) fn remember_valid(kind: Kind, path: &Path) {
-    let modified = path.metadata().ok().and_then(|m| m.modified().ok());
-    remember_identity(kind, path, modified, Verdict::Valid);
 }
 fn remember_identity(kind: Kind, path: &Path, modified: Option<SystemTime>, verdict: Verdict) {
     identity_cache()
@@ -147,55 +116,39 @@ fn is_grok_build(resolved: &Path) -> bool {
             .file_name()
             .is_some_and(|name| name.to_string_lossy().starts_with("agent-host"))
 }
-#[cfg(test)]
 pub(super) fn matches(kind: Kind, path: &Path) -> bool {
-    check(kind, path) == CheckOutcome::Valid
-}
-pub(super) fn check(kind: Kind, path: &Path) -> CheckOutcome {
     if kind == Kind::Cursor {
         // Grok Build is listed as itself, never a second time under the name
         // of the CLI it replaced.
         if is_grok_build(path) || path.canonicalize().is_ok_and(|p| is_grok_build(&p)) {
-            return CheckOutcome::Invalid;
+            return false;
         }
         if path.file_stem().is_some_and(|name| name == "agent") {
             // Inspect only one symlink hop, as in the Tauri resolver. Never
             // mistake Grok's unrelated `agent` shim for Cursor.
-            return if std::fs::read_link(path).ok().is_some_and(|target| {
+            return std::fs::read_link(path).ok().is_some_and(|target| {
                 target
                     .to_string_lossy()
                     .to_lowercase()
                     .contains("cursor-agent")
-            }) {
-                CheckOutcome::Valid
-            } else {
-                CheckOutcome::Invalid
-            };
+            });
         }
     }
-    if !matches!(
-        kind,
-        Kind::Pi | Kind::Omp | Kind::Fx | Kind::Grok | Kind::Dsh
-    ) {
-        return CheckOutcome::Valid;
+    if !matches!(kind, Kind::Pi | Kind::Omp | Kind::Fx | Kind::Grok) {
+        return true;
     }
     let modified = path.metadata().ok().and_then(|m| m.modified().ok());
-    if let Some(outcome) = cached_identity(kind, path, modified) {
-        return outcome;
+    if let Some(valid) = cached_identity(kind, path, modified) {
+        return valid;
     }
     if kind == Kind::Pi && is_pi_coding_agent(path) {
         remember_identity(kind, path, modified, Verdict::Valid);
-        return CheckOutcome::Valid;
+        return true;
     }
-    SUBPROCESSES.fetch_add(1, Ordering::Relaxed);
+    count_probe();
     let mut command = Command::new(path);
-    let probe_arg = if kind == Kind::Dsh {
-        "--version"
-    } else {
-        "--help"
-    };
     command
-        .arg(probe_arg)
+        .arg("--help")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -203,7 +156,7 @@ pub(super) fn check(kind: Kind, path: &Path) -> CheckOutcome {
     process::isolate(&mut command);
     // A binary that cannot start is not cached: the next scan tries again.
     let Ok(mut child) = process::spawn(&mut command) else {
-        return CheckOutcome::Invalid;
+        return false;
     };
     let _registration = process::register(child.id());
     let stdout = child.stdout.take().unwrap();
@@ -213,23 +166,13 @@ pub(super) fn check(kind: Kind, path: &Path) -> CheckOutcome {
         let _ = stdout.take(64 * 1024).read_to_string(&mut text);
         let _ = tx.send(text);
     });
-    let timeout = if kind == Kind::Dsh {
-        Duration::from_secs(5)
-    } else {
-        Duration::from_secs(3)
-    };
-    let text = rx.recv_timeout(timeout).ok();
+    let text = rx.recv_timeout(Duration::from_secs(3)).ok();
     process::terminate(&mut child);
     drop(rx);
     let _ = reader.join();
     let verdict = verdict_for(kind, text.as_deref(), Instant::now());
-    let outcome = match &verdict {
-        Verdict::Valid => CheckOutcome::Valid,
-        Verdict::Outdated(version) => CheckOutcome::Outdated(version.clone()),
-        Verdict::Invalid | Verdict::Inconclusive(_) => CheckOutcome::Invalid,
-    };
     remember_identity(kind, path, modified, verdict);
-    outcome
+    verdict == Verdict::Valid
 }
 fn help_matches(kind: Kind, text: &str) -> bool {
     match kind {
@@ -303,40 +246,25 @@ mod tests {
         let later = then.map(|t| t + Duration::from_secs(1));
         remember_identity(Kind::Fx, fx, then, Verdict::Invalid);
         remember_identity(Kind::Pi, pi, then, Verdict::Valid);
-        assert_eq!(
-            cached_identity(Kind::Fx, fx, then),
-            Some(CheckOutcome::Invalid)
-        );
-        assert_eq!(
-            cached_identity(Kind::Pi, pi, then),
-            Some(CheckOutcome::Valid)
-        );
+        assert_eq!(cached_identity(Kind::Fx, fx, then), Some(false));
+        assert_eq!(cached_identity(Kind::Pi, pi, then), Some(true));
         assert_eq!(cached_identity(Kind::Fx, fx, later), None, "updated binary");
         assert_eq!(cached_identity(Kind::Grok, fx, then), None, "other kind");
         clear_negative_cache(Some(Kind::Pi));
-        assert_eq!(
-            cached_identity(Kind::Fx, fx, then),
-            Some(CheckOutcome::Invalid)
-        );
+        assert_eq!(cached_identity(Kind::Fx, fx, then), Some(false));
         clear_negative_cache(Some(Kind::Fx));
         assert_eq!(cached_identity(Kind::Fx, fx, then), None);
         remember_identity(Kind::Fx, fx, then, Verdict::Invalid);
         clear_negative_cache(None);
         assert_eq!(cached_identity(Kind::Fx, fx, then), None);
-        assert_eq!(
-            cached_identity(Kind::Pi, pi, then),
-            Some(CheckOutcome::Valid)
-        );
+        assert_eq!(cached_identity(Kind::Pi, pi, then), Some(true));
     }
     #[test]
     fn a_timed_out_help_is_retried_after_a_short_while() {
         let omp = Path::new("identity-timeout-test/omp");
         let then = Some(SystemTime::UNIX_EPOCH);
         remember_identity(Kind::Omp, omp, then, Verdict::Inconclusive(Instant::now()));
-        assert_eq!(
-            cached_identity(Kind::Omp, omp, then),
-            Some(CheckOutcome::Invalid)
-        );
+        assert_eq!(cached_identity(Kind::Omp, omp, then), Some(false));
         let expired = Instant::now().checked_sub(INCONCLUSIVE_TTL).unwrap();
         remember_identity(Kind::Omp, omp, then, Verdict::Inconclusive(expired));
         assert_eq!(cached_identity(Kind::Omp, omp, then), None);
@@ -374,10 +302,7 @@ mod tests {
             then,
             verdict_for(Kind::Grok, Some(""), now),
         );
-        assert_eq!(
-            cached_identity(Kind::Grok, grok, then),
-            Some(CheckOutcome::Invalid)
-        );
+        assert_eq!(cached_identity(Kind::Grok, grok, then), Some(false));
         let expired = now.checked_sub(INCONCLUSIVE_TTL).unwrap();
         remember_identity(
             Kind::Grok,
@@ -394,42 +319,6 @@ mod tests {
         );
         clear_negative_cache(Some(Kind::Grok));
         assert_eq!(cached_identity(Kind::Grok, grok, then), None);
-    }
-    #[test]
-    fn dsh_verdict_checks_minimum_version_and_treats_timeouts_as_inconclusive() {
-        let now = Instant::now();
-        assert_eq!(
-            verdict_for(Kind::Dsh, Some("0.1.0-rc.6\n"), now),
-            Verdict::Outdated(Some("0.1.0-rc.6".into()))
-        );
-        assert_eq!(
-            verdict_for(Kind::Dsh, Some("0.2.1-rc.1\n"), now),
-            Verdict::Valid
-        );
-        assert_eq!(
-            verdict_for(Kind::Dsh, Some("dsh 0.2.2\n"), now),
-            Verdict::Valid
-        );
-        assert_eq!(
-            verdict_for(
-                Kind::Dsh,
-                Some("Error: dsh: profile \"acp\" does not exist"),
-                now
-            ),
-            Verdict::Outdated(None)
-        );
-        assert_eq!(
-            verdict_for(Kind::Dsh, Some("Distributed Shell version 0.25.10"), now),
-            Verdict::Invalid
-        );
-        assert_eq!(
-            verdict_for(Kind::Dsh, None, now),
-            Verdict::Inconclusive(now)
-        );
-        assert_eq!(
-            verdict_for(Kind::Dsh, Some("  \n"), now),
-            Verdict::Inconclusive(now)
-        );
     }
     #[test]
     fn pi_npm_shims_are_recognised_without_running_them() {

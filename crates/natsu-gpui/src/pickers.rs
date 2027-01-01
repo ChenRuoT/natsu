@@ -1484,6 +1484,8 @@ impl Render for ModelList {
                                 .child(
                                     div()
                                         .id("model-error-summary")
+                                        .line_clamp(2)
+                                        .text_ellipsis()
                                         .text_size(px(12.))
                                         .text_color(content(0.75))
                                         .child(summary),
@@ -1492,6 +1494,7 @@ impl Render for ModelList {
                                     card.child(
                                         div()
                                             .id("model-error-details")
+                                            .debug_selector(|| "model-error-details".into())
                                             .max_h(px(110.))
                                             .overflow_y_scroll()
                                             .rounded(px(6.))
@@ -1512,6 +1515,7 @@ impl Render for ModelList {
                                         .child(
                                             div()
                                                 .id("retry-models")
+                                                .debug_selector(|| "retry-models".into())
                                                 .role(Role::Button)
                                                 .aria_label(tr("Retry model discovery"))
                                                 .cursor_pointer()
@@ -1534,6 +1538,9 @@ impl Render for ModelList {
                                             actions.child(
                                                 div()
                                                     .id("toggle-model-error-details")
+                                                    .debug_selector(|| {
+                                                        "toggle-model-error-details".into()
+                                                    })
                                                     .role(Role::Button)
                                                     .aria_label(if details_open {
                                                         tr("Hide error details")
@@ -1595,7 +1602,7 @@ fn model_error_summary(error: &str) -> (String, bool) {
         summary.push('…');
     }
     let has_details =
-        char_truncated || lines.len() > MODEL_ERROR_SUMMARY_LINES || summary != trimmed;
+        char_truncated || lines.len() > 1 || summary.chars().count() > 32 || summary != trimmed;
     (summary, has_details)
 }
 
@@ -3132,20 +3139,26 @@ mod warm_open_tests {
         provider::scan_availability(false);
         let window = open(cx, Kind::Dsh, "/work", Profile::default(), Vec::new());
         cx.run_until_parked();
-        window
-            .update(cx, |list, _, cx| {
-                assert_eq!(list.errors.len(), 1);
-                assert_eq!(list.expanded_error, None);
-                list.toggle_error_details(Some(Kind::Dsh));
-                assert_eq!(list.expanded_error, Some(Kind::Dsh));
-                list.retry(Kind::Dsh, cx);
-                assert_eq!(list.expanded_error, None);
-            })
-            .unwrap();
+        {
+            let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("model-error-details").is_none());
+            let retry = visual.debug_bounds("retry-models").unwrap();
+            let toggle = visual.debug_bounds("toggle-model-error-details").unwrap();
+            visual.simulate_click(toggle.center(), Default::default());
+            visual.run_until_parked();
+            let details = visual.debug_bounds("model-error-details").unwrap();
+            assert!(details.size.height > px(0.) && details.size.height <= px(110.));
+            let expanded_retry = visual.debug_bounds("retry-models").unwrap();
+            assert!(details.bottom() <= expanded_retry.top());
+            assert_eq!(expanded_retry.bottom(), retry.bottom());
+            visual.simulate_click(expanded_retry.center(), Default::default());
+        }
         cx.run_until_parked();
         window
             .update(cx, |list, _, cx| {
                 assert!(list.errors.is_empty());
+                assert_eq!(list.expanded_error, None);
                 assert_eq!(
                     ids(list, cx),
                     vec![None, Some("deepseek-official/deepseek-chat".into())]

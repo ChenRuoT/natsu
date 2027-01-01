@@ -290,6 +290,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Retry model discovery", "重新发现模型"),
     ("Show details", "显示详情"),
     ("Hide details", "隐藏详情"),
+    ("Upgrade dsh to 0.2.1 or newer, or select a compatible executable in Settings.", "请将 dsh 升级到 0.2.1 或更高版本，或在设置中选择兼容的可执行文件。"),
     ("Show error details", "显示错误详情"),
     ("Hide error details", "隐藏错误详情"),
     ("No models", "没有模型"),

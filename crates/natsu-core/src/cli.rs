@@ -51,7 +51,7 @@ pub fn output(
     capture_output(binary, args, cwd, timeout).map(|(stdout, _)| stdout)
 }
 
-fn capture_output(
+pub(crate) fn capture_output(
     binary: &Path,
     args: &[String],
     cwd: &Path,
@@ -130,42 +130,18 @@ pub(crate) fn require_antigravity_acp(binary: &Path, cwd: &Path) -> Result<(), S
     Err("Update the Antigravity CLI to a version that supports `agy acp`.".into())
 }
 
-pub(crate) fn require_dsh_acp(binary: &Path, cwd: &Path) -> Result<(), String> {
-    if crate::provider::is_cached_valid_dsh(binary) {
-        return Ok(());
-    }
-    let args = ["--version".into()];
-    match capture_output(binary, &args, cwd, Duration::from_secs(5)) {
-        Ok((stdout, stderr)) => {
-            let combined = format!("{stdout}\n{stderr}");
-            if let Some(version) = crate::provider::dsh::parse_version(&combined) {
-                if crate::provider::dsh::version_supported(version) {
-                    crate::provider::remember_valid_dsh(binary);
-                    return Ok(());
-                }
-                let raw = stdout
-                    .lines()
-                    .next()
-                    .or_else(|| stderr.lines().next())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                return Err(crate::provider::dsh::outdated_error(binary, raw));
-            }
-            if crate::provider::dsh::is_missing_acp_profile(&combined) {
-                return Err(crate::provider::dsh::outdated_error(binary, None));
-            }
-            Ok(())
-        }
-        Err(error) if crate::provider::dsh::is_missing_acp_profile(&error) => {
-            Err(crate::provider::dsh::outdated_error(binary, None))
-        }
-        // A transient timeout or permission quirk should not permanently block
-        // an explicit user override; if launch still fails, dsh::error_text maps it.
-        Err(_) => Ok(()),
-    }
-}
-
 pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
+    if kind == Kind::Dsh {
+        crate::provider::dsh::clear_versions();
+        let path = match path {
+            Some(p) if !p.trim().is_empty() => PathBuf::from(p),
+            Some(_) => crate::provider::resolve_auto_detailed(kind)
+                .map_err(|e| e.unwrap_or_else(|| kind.unavailable_hint()))?,
+            None => crate::provider::resolve_for_launch(kind)?,
+        };
+        let version = crate::provider::dsh::require_version(&path)?;
+        return Ok(Inspection { path, version });
+    }
     let path = match path.filter(|s| !s.trim().is_empty()) {
         Some(p) => {
             let p = PathBuf::from(p);
@@ -174,7 +150,7 @@ pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
             }
             p
         }
-        None => crate::provider::resolve_auto_for_inspect(kind)?,
+        None => crate::provider::resolve_auto(kind).ok_or("CLI could not be resolved")?,
     };
     if !path.is_file() {
         return Err("CLI executable does not exist.".into());
@@ -186,13 +162,6 @@ pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
         require_antigravity_acp(&path, &cwd)?;
     }
     let version = output(&path, &["--version".into()], &cwd, Duration::from_secs(10))?;
-    if kind == Kind::Dsh {
-        let parsed = crate::provider::dsh::parse_version(&version)
-            .ok_or("DeepSeek Harness (dsh) returned an invalid version.")?;
-        if !crate::provider::dsh::version_supported(parsed) {
-            return Err(crate::provider::dsh::outdated_error(&path, Some(&version)));
-        }
-    }
     if kind == Kind::Codex
         && !regex::Regex::new(r"^codex-cli\s+\d+\.\d+\.\d+")
             .unwrap()
@@ -281,16 +250,53 @@ mod tests {
             dsh_old.contains("npm install -g @deepseek-ai/dsh@latest"),
             "{dsh_old}"
         );
-        let prelaunch_err = require_dsh_acp(&path, dir.path()).unwrap_err();
+        let prelaunch_err = crate::provider::dsh::require_version(&path).unwrap_err();
         assert!(prelaunch_err.contains("0.1.0-rc.6"), "{prelaunch_err}");
         assert!(prelaunch_err.contains("0.2.1"), "{prelaunch_err}");
 
-        std::fs::write(&path, "#!/bin/sh\nprintf '0.2.1-rc.1\\n'\n").unwrap();
-        assert_eq!(
-            inspect(Kind::Dsh, path.to_str()).unwrap().version,
-            "0.2.1-rc.1"
-        );
-        assert!(require_dsh_acp(&path, dir.path()).is_ok());
+        std::fs::write(&path, "#!/bin/sh\nprintf '0.2.1\\n'\n").unwrap();
+        assert_eq!(inspect(Kind::Dsh, path.to_str()).unwrap().version, "0.2.1");
+        assert!(crate::provider::dsh::require_version(&path).is_ok());
+    }
+
+    #[test]
+    fn dsh_manual_path_never_falls_back() {
+        let _reset = PathReset::new();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chosen dsh.cmd");
+        let chosen = path.to_str().unwrap();
+        initialize(&HashMap::from([("dsh".into(), chosen.into())]));
+        let check = || {
+            assert!(crate::provider::resolve(Kind::Dsh).is_none());
+            for error in [
+                inspect(Kind::Dsh, Some(chosen)).unwrap_err(),
+                inspect(Kind::Dsh, None).unwrap_err(),
+                crate::provider::resolve_for_launch(Kind::Dsh).unwrap_err(),
+                crate::provider::catalog_for(Kind::Dsh, Default::default()).unwrap_err(),
+            ] {
+                assert!(error.contains(chosen) && error.contains("0.2.1"), "{error}");
+            }
+        };
+        check();
+        for (output, status) in [("0.1.0", 0), ("Node.js v22.0.0", 0), ("", 0), ("0.3.0", 1)] {
+            #[cfg(windows)]
+            std::fs::write(
+                &path,
+                format!("@echo off\r\necho({output}\r\nexit /b {status}\r\n"),
+            )
+            .unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::write(
+                    &path,
+                    format!("#!/bin/sh\necho '{output}'\nexit {status}\n"),
+                )
+                .unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            check();
+        }
     }
 
     #[test]
