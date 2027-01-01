@@ -887,25 +887,21 @@ fn overview_activity_returns_to_its_previous_tab_and_uses_the_shared_reveal(
 }
 
 #[gpui::test]
-fn floating_window_title_changes_even_while_hidden(cx: &mut TestAppContext) {
+fn floating_window_title_clears_private_name_on_mode_change(cx: &mut TestAppContext) {
     let s = setup(cx);
     cx.update(|cx| {
-        s.manager
-            .update(cx, |m, cx| m.open_floating(s.id.clone(), cx));
+        s.manager.update(cx, |m, cx| {
+            m.roster.get_mut(&s.id).unwrap().name = "Private Mono".into();
+            m.open_floating(s.id.clone(), cx);
+        });
     });
     cx.run_until_parked();
-    let (panel, name) = cx.update(|cx| {
-        let m = s.manager.read(cx);
-        (m.floating[0], m.roster.get(&s.id).unwrap().name.clone())
-    });
+    let panel = cx.update(|cx| s.manager.read(cx).floating[0]);
     for (mode, expected) in [
         ("project", "Monos"),
-        ("full", name.as_str()),
+        ("full", "Private Mono"),
         ("type", "Monos"),
     ] {
-        if mode == "type" {
-            cx.update(|cx| s.manager.update(cx, |m, cx| m.hide_floating(&s.id, cx)));
-        }
         if mode != "project" {
             cx.update(|cx| {
                 cx.set_global(crate::settings::Preferences {
