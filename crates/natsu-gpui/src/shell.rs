@@ -600,6 +600,9 @@ pub(crate) struct Shell {
     orchestration_workers: HashMap<i64, i64>,
     /// Sessions an /operator thread started, by the session that started them.
     started_by: HashMap<i64, i64>,
+    /// Fork lineage metadata for forked child sessions.
+    forking: std::collections::HashSet<i64>,
+    fork_origins: HashMap<i64, natsu_core::agent::ForkOrigin>,
     /// The sidebar rails under orchestrators and /operator threads.
     rails: rails::Rails,
     usage_footer: Entity<UsageFooter>,
@@ -1097,6 +1100,10 @@ impl Shell {
             orchestration_summaries: sidebar_metadata.orchestrations,
             orchestration_workers: sidebar_metadata.orchestration_workers,
             started_by: sidebar_metadata.started_by,
+            forking: Default::default(),
+            fork_origins: locked(&store)
+                .and_then(|s| s.fork_origins())
+                .unwrap_or_default(),
             rails: Default::default(),
             usage_footer,
             keep_awake,
@@ -1589,6 +1596,12 @@ impl Shell {
             }));
         self.observations.push(cx.subscribe(
             &view,
+            |this, _, request: &crate::response_actions::ForkRequest, cx| {
+                this.fork_session(request.clone(), cx)
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
             |this, _, _: &crate::conversation::OpenWorktreeSettings, cx| {
                 this.pending_worktree_settings = true;
                 cx.notify();
@@ -1821,6 +1834,168 @@ impl Shell {
                 Err(error) => {
                     this.error = Some(error);
                     cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn fork_session_from_sidebar(&mut self, id: i64, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.sessions.get(&id).cloned() {
+            let blocker = view.read(cx).fork_blocker(cx);
+            if let Some(reason) = blocker {
+                self.error = Some(reason);
+                cx.notify();
+                return;
+            }
+        } else if let Some(summary) = self.session_summaries.get(&id) {
+            if summary.cwd.starts_with("remote://") {
+                self.error = Some(tr("Forking remote sessions is not supported yet.").into());
+                cx.notify();
+                return;
+            }
+            if !summary.has_messages {
+                self.error = Some(tr("Send a message before forking this conversation.").into());
+                cx.notify();
+                return;
+            }
+        } else {
+            return;
+        }
+        let disable_claude_hooks = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(|preferences| !preferences.claude_hooks);
+        let environment = self
+            .sessions
+            .get(&id)
+            .map(|view| view.read(cx).app_environment().clone())
+            .unwrap_or_default();
+        self.fork_session(
+            crate::response_actions::ForkRequest {
+                parent_id: id,
+                tail_excluded: 0,
+                initial_prompt: None,
+                environment,
+                disable_claude_hooks,
+            },
+            cx,
+        );
+    }
+    fn fork_session(
+        &mut self,
+        request: crate::response_actions::ForkRequest,
+        cx: &mut Context<Self>,
+    ) {
+        use natsu_core::{
+            agent::ForkMode,
+            provider::{self, ForkTarget},
+            store::ForkSessionSpec,
+        };
+        let parent_id = request.parent_id;
+        if !self.forking.insert(parent_id) {
+            return;
+        }
+        let navigation_revision = self.navigation_revision;
+        let store = self.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            let _reservation = crate::runtime::ForkLock::acquire(&store, parent_id)?;
+            let context = locked(&store)?
+                .prepare_fork_context_from_tail(request.parent_id, request.tail_excluded)?;
+            let kind = Kind::parse(&context.parent.provider).ok_or("Unknown provider")?;
+            let execution_cwd = context
+                .settings
+                .worktree_cwd
+                .as_deref()
+                .filter(|_| !context.settings.worktree_removed)
+                .unwrap_or(&context.parent.cwd)
+                .to_owned();
+            if !provider::supports_native_fork(kind) {
+                return Err("Native session fork unavailable for this provider".to_string());
+            }
+            let binary = provider::resolve(kind).ok_or("Provider CLI not found")?;
+            let mut settings = context.settings.clone();
+            if settings.account.root.is_none()
+                && settings.account.id != natsu_core::accounts::DEFAULT
+            {
+                settings.account.root =
+                    locked(&store)?.data_dir().map(std::path::Path::to_path_buf);
+            }
+            settings.environment.extend(request.environment.clone());
+            settings.disable_claude_hooks = request.disable_claude_hooks;
+            let provider_request = provider::Request {
+                kind,
+                binary,
+                cwd: std::path::PathBuf::from(&execution_cwd),
+                prompt: String::new(),
+                provider_id: context.parent.provider_id.clone(),
+                model: context.settings.model.clone(),
+                settings,
+            };
+            let target = ForkTarget {
+                selected: context.selected.as_deref(),
+                prompts: &context.prompts,
+                index: context.user_position.index,
+            };
+            let id = provider::fork_session(provider_request, target)?;
+            let mode = if provider::pending_fork(&id) {
+                ForkMode::Pending
+            } else {
+                ForkMode::Native
+            };
+            let mut db = locked(&store)?;
+            let now = db.prepare_fork_context_from_tail(parent_id, request.tail_excluded)?;
+            if now.parent.provider != context.parent.provider
+                || now.parent.cwd != context.parent.cwd
+                || now.settings.account.id != context.settings.account.id
+                || now.settings.worktree_cwd != context.settings.worktree_cwd
+                || now.parent.provider_id != context.parent.provider_id
+                || now.settings.revision != context.settings.revision
+                || now.rows_through != context.rows_through
+                || now.prompts != context.prompts
+                || now.selected != context.selected
+            {
+                return Err("Parent changed during fork".into());
+            }
+            let forked = db.fork_session(&ForkSessionSpec {
+                parent_id: request.parent_id,
+                row_end: Some(context.row_end),
+                title: None,
+                provider_id: Some(id),
+                mode,
+            })?;
+            Ok::<_, String>((forked, request.initial_prompt))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.forking.remove(&parent_id);
+                match result {
+                    Ok((forked, initial_prompt)) => {
+                        let id = forked.summary.id;
+                        let notice = match forked.origin.mode {
+                            ForkMode::Native => tr(
+                                "Native fork created. Both chats share the working directory.",
+                            ),
+                            ForkMode::Pending => tr(
+                                "Claude will create the fork on first send. Both chats share the working directory.",
+                            ),
+                        }.to_owned();
+                        this.started_by.insert(id, parent_id);
+                        this.fork_origins.insert(id, forked.origin.clone());
+                        this.add(forked.summary, cx);
+                        this.sessions[&id].update(cx, |view, cx| {
+                            view.install_fork(forked.settings, forked.rows, notice, initial_prompt, cx)
+                        });
+                        this.order.retain(|s| *s != id);
+                        this.order.insert(0, id);
+                        this.invalidate_chrome(cx);
+                        if this.navigation_revision == navigation_revision {
+                            this.activate_session(id, window, cx);
+                        }
+                    }
+                    Err(error) => {
+                        this.error = Some(error);
+                        cx.notify();
+                    }
                 }
             });
         })

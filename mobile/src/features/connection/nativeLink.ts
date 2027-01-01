@@ -5,7 +5,13 @@ import { t as tNow } from "@/i18n/i18n";
 import { errorText, LinkError } from "./linkErrors";
 
 type PickedDocument = { name: string | null; mimeType: string | null; data: string | null };
+export type KeyboardWindow = {
+  visible: boolean; bottom: number; width: number; height: number;
+  target: number; composer: boolean;
+};
 type NativeLink = {
+  hasTextSelection?(timestamp: number): boolean;
+  keyboardWindow?(composerId: string): Promise<KeyboardWindow | null>;
   shouldExplainNotificationPermission?(): Promise<boolean>;
   readPickedDocument?(uri: string, limit: number): Promise<PickedDocument>;
   execute(input: string): Promise<string>;
@@ -14,6 +20,13 @@ type NativeLink = {
   typingPostureVersion?: number;
 };
 const module = requireOptionalNativeModule<NativeLink>("NatsuLink");
+export const hasTextSelection = Platform.OS === "android" && module?.hasTextSelection
+  ? (timestamp: number) => module.hasTextSelection!(timestamp)
+  : undefined;
+// Retain controller-only behavior with an older development client.
+export const keyboardWindow = Platform.OS === "android" && module?.keyboardWindow
+  ? (composerId: string) => module.keyboardWindow!(composerId)
+  : undefined;
 // Older development builds and Android retain the existing transcript.
 export const hasNativeTranscript =
   Platform.OS === "ios" && module?.nativeTranscriptVersion === 1;

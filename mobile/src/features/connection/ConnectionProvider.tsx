@@ -12,10 +12,12 @@ import {
 import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
 import Storage from "expo-sqlite/kv-store";
+import { migrateModelDefaults } from "@/features/settings/modelStorage";
 import { forgetCachedTurns } from "@/features/workspace/turnCache";
 import type {
   ApprovalPrompt,
   ConversationProgress,
+  FollowUp,
   Project,
   Mono,
   SessionSummary,
@@ -212,13 +214,15 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           Storage.getItem(ACTIVE),
           storedIdentity(),
         ]);
-        if (disposed || !identity) return;
+        if (disposed) return;
         // Earlier versions kept one pairing; it becomes the first of the list.
         const desktops: Desktop[] = list
           ? JSON.parse(list)
           : legacy
             ? [JSON.parse(legacy)]
             : [];
+        migrateModelDefaults(desktops);
+        if (!identity) return;
         if (!list && legacy) await Storage.setItem(PAIRINGS, JSON.stringify(desktops));
         const desktop =
           desktops.find((entry) => entry.fingerprint === chosenActive) ?? desktops[0];
@@ -552,6 +556,7 @@ export type Conversation = ConversationProgress & {
   approvals?: ApprovalPrompt[];
   /** The turn at work, or null for none; absent from an older computer. */
   runId?: string | null;
+  followUp?: FollowUp | null;
   usageLimit?: UsageLimitState | null;
 };
 

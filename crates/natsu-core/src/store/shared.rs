@@ -1326,7 +1326,11 @@ impl Store {
     /// Preference-only updates for validated operations which already preserve
     /// their source transcript inside a surrounding transaction (rewind and
     /// worktree cleanup). These must not re-save or re-index turn receipts.
-    fn shared_save_agent_preferences(&self, id: i64, settings: &Settings) -> Result<(), String> {
+    pub(super) fn shared_save_agent_preferences(
+        &self,
+        id: i64,
+        settings: &Settings,
+    ) -> Result<(), String> {
         let current = self.shared_agent(id)?.unwrap_or_default();
         self.shared_save_agent_preferences_with_controls(id, settings, current.model_settings)
     }
@@ -1851,6 +1855,15 @@ impl Store {
             .borrow_mut()
             .insert(id, HistoryRevision::of(&blocks));
         Ok(Transcript { rows })
+    }
+    pub(super) fn shared_record_snapshot(&self, id: i64, blocks: &[Value]) {
+        if let Some(shared) = &self.shared {
+            shared
+                .snapshots
+                .borrow_mut()
+                .insert(id, HistoryRevision::of(blocks));
+            shared.indexed_windows.borrow_mut().remove(&id);
+        }
     }
     /// Runs inside the caller's transaction. The caller refreshes what this
     /// store remembers about the chat, once that transaction commits.

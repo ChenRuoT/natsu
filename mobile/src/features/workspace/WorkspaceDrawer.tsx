@@ -170,7 +170,8 @@ export function WorkspaceDrawer() {
   const footerBottom = Math.max(insets.bottom, 12);
   const footerTop = footerBottom + FOOTER_HEIGHT + 12;
   // The search rides the keyboard, resting just above it.
-  const lift = useKeyboardLift(footerBottom - 10);
+  const searchInput = useRef<TextInput>(null);
+  const lift = useKeyboardLift(footerBottom - 10, Platform.OS === "android" ? searchInput : undefined);
   const requests = Platform.OS === "android" && owner ? attention.requests : [];
 
   return (
@@ -293,6 +294,7 @@ export function WorkspaceDrawer() {
           <LiquidView borderRadius={FOOTER_HEIGHT / 2} style={styles.searchFrame} innerStyle={styles.search}>
             <Icon name="search" size={18} color={colors.muted} />
             <TextInput
+              ref={searchInput}
               value={query}
               onChangeText={setQuery}
               placeholder={t("workspace.workspaceDrawer.searchPlaceholder")}

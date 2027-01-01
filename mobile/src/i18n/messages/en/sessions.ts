@@ -191,6 +191,17 @@ export const sessions = {
 
   "sessions.markdown.copied": "Copied",
   "sessions.markdown.copyCode": "Copy code",
+  "sessions.markdown.copyPath": "Copy path",
+  "sessions.markdown.copyAddress": "Copy address",
+  "sessions.markdown.copyLabel": "Copy label",
+  "sessions.markdown.copyFailed": "Couldn’t copy to the clipboard",
+  "sessions.markdown.retry": "Try again",
+  "sessions.markdown.linkHint": "Long press to see or copy the destination.",
+  "sessions.markdown.linkActions": "Link destination",
+  "sessions.markdown.pathUnavailable": "This path can’t be opened from this conversation",
+  "sessions.markdown.invalidAddress": "Invalid web address",
+  "sessions.markdown.unsupported": "Only web and project file links can be opened here",
+  "sessions.markdown.openFailed": "No app opened this link",
 
   "sessions.liveSessions.couldNotStop": "Could not stop",
   "sessions.liveSessions.workingSessionsHide": "{count} working sessions. Hide them",

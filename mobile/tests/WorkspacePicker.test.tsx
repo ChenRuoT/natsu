@@ -83,9 +83,9 @@ vi.mock("@/features/settings/SettingsUI", () => ({
 }));
 vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: () => null }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
-vi.mock("@/ui/LiquidView", () => ({ LiquidView: ({ children, onPress, disabled }: {
-  children: ReactNode; onPress: () => void; disabled: boolean;
-}) => <button data-save disabled={disabled} onClick={onPress}>{children}</button> }));
+vi.mock("@/ui/LiquidView", () => ({ LiquidView: ({ children, onPress, disabled, accessibilityLabel }: {
+  children: ReactNode; onPress: () => void; disabled: boolean; accessibilityLabel: string;
+}) => <button data-save aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button> }));
 vi.mock("@/ui/theme", () => ({
   themedStyles: (create: (colors: object) => object) => () => create({}),
   useColors: () => ({ sheet: "black" }), withAlpha: () => "black", radii: { card: 20 },
@@ -113,7 +113,11 @@ it("prevents a selection from drifting while its save is pending", async () => {
   const container = render(false);
   const row = container.querySelector<HTMLButtonElement>("[role=checkbox]")!;
   const save = container.querySelector<HTMLButtonElement>("[data-save]")!;
+  expect(save.getAttribute("aria-label")).toBe("Choose later");
+  expect(save.textContent).toBe(save.getAttribute("aria-label"));
   act(() => row.click());
+  expect(save.getAttribute("aria-label")).toBe("Continue with 1 item");
+  expect(save.textContent).toBe(save.getAttribute("aria-label"));
   act(() => { save.click(); row.click(); save.click(); });
   expect(row.disabled).toBe(true);
   expect(row.getAttribute("aria-checked")).toBe("true");
@@ -131,6 +135,7 @@ it("puts the iOS editing scroll view at the screen root, like Settings", () => {
 it("reserves Android's transparent header height before project rows", () => {
   app.os = "android";
   const container = render(true);
+  expect(container.querySelector("[data-save]")!.getAttribute("aria-label")).toBe("Save");
   expect(container.querySelector("main")?.dataset.insets).toBe("never");
   expect(container.querySelector("main")?.style.paddingTop).toBe("92px");
 });
