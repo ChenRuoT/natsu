@@ -1,5 +1,8 @@
 import Storage from "expo-sqlite/kv-store";
 import { useSyncExternalStore } from "react";
+import { Alert } from "react-native";
+import { t } from "@/i18n/i18n";
+import { persistPreference } from "./preferenceWrites";
 
 const STORAGE_KEY = "layout.monoOnly";
 
@@ -29,7 +32,18 @@ export function useMonoOnlyLayout() {
   const value = useSyncExternalStore(subscribe, () => (monoOnly ??= load()));
   const set = (next: boolean) => {
     monoOnly = next;
-    void Storage.setItem(STORAGE_KEY, String(next));
+    persistPreference(STORAGE_KEY, String(next), {
+      label: "app.settingsIndex.layoutHeading",
+      // This switch closes Settings by design. Leave a retry here too.
+      onFailure: retry => Alert.alert(
+        t("app.settingsIndex.layoutHeading"),
+        t("app.settingsWrites.failed", { setting: t("app.settingsIndex.layoutHeading") }),
+        [
+          { text: t("app.settingsIndex.cancel"), style: "cancel" },
+          { text: t("app.settingsWrites.retry"), onPress: retry },
+        ],
+      ),
+    });
     listeners.forEach((listener) => listener());
   };
   return [value, set] as const;

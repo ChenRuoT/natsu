@@ -226,8 +226,8 @@ vi.mock("@/features/mascots/PixelMascot", () => ({
   MonoMascot: () => null,
 }));
 vi.mock("@/features/mascots/ProjectMascot", () => ({ ProjectMascot: () => null }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const value = () => ({
     pairing: null,
     adding: false,
     working: false,
@@ -235,9 +235,15 @@ vi.mock("@/features/connection/ConnectionProvider", () => ({
     pairWithUri: vi.fn(),
     cancelPairing: vi.fn(),
     clearError: vi.fn(),
-  }),
-  useMonoTools: () => false,
-}));
+  });
+  return {
+    useConnection: value,
+    useConnectionState: value,
+    useConnectionActions: value,
+    useCatalog: () => ({ projects: [], monos: [], sessions: [] }),
+    useMonoTools: () => false,
+  };
+});
 vi.mock("@/features/connection/PairingLinkSheet", () => ({
   PairingLinkSheet: () => null,
 }));
@@ -257,16 +263,21 @@ vi.mock("@/features/workspace/newMono", () => ({
 vi.mock("@/features/workspace/projectPick", () => ({
   pickProject: vi.fn(),
 }));
-vi.mock("@/features/workspace/WorkspaceProvider", () => ({
-  useWorkspace: () => ({
+vi.mock("@/features/workspace/WorkspaceProvider", () => {
+  const value = () => ({
     projects: [],
     monos: [],
     selectedProjects: null,
     selectedMonos: null,
     capabilities: { monoTools: false },
-  }),
-  useMonos: () => [],
-}));
+  });
+  return {
+    useWorkspace: value,
+    useWorkspaceProjects: value,
+    useWorkspaceMonos: value,
+    useMonos: () => [],
+  };
+});
 
 describe("decorative image primitive and brand mark accessibility", () => {
   let container: HTMLDivElement;

@@ -2829,3 +2829,245 @@ fn discard_all_aborts_on_tracked_file_replaced_by_directory() {
     assert!(discard_all(repo).is_err());
     assert_eq!(std::fs::read(repo.join("base/new")).unwrap(), b"safe");
 }
+
+#[test]
+fn remote_file_diffs_batch_chunks_by_32_isolates_errors_and_continues_on_byte_budget() {
+    let cwd = Path::new("remote://linux/home/code");
+    let names: Vec<String> = (0..100).map(|i| format!("file_{i:03}.rs")).collect();
+    let requests: Vec<FileDiffRequest<'_>> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| FileDiffRequest {
+            relative: name.as_str(),
+            staged: i % 2 == 0,
+            untracked: false,
+        })
+        .collect();
+
+    // 1. 100 files -> ceil(100 / 32) = 4 RPCs, with per-file error isolation.
+    let mut rpc_sizes = Vec::new();
+    let results = review::remote_file_diffs_batch(cwd, &requests, &mut |command, args| {
+        assert_eq!(command, "git_file_diffs_batch");
+        let files = args["files"].as_array().unwrap();
+        rpc_sizes.push(files.len());
+        let items: Vec<serde_json::Value> = files
+            .iter()
+            .map(|entry| {
+                let rel = entry["relative"].as_str().unwrap();
+                if rel == "file_005.rs" {
+                    json!({"ok": false, "error": "Path is outside the workspace"})
+                } else {
+                    json!({
+                        "ok": true,
+                        "diff": {
+                            "path": format!("remote://linux/home/code/{rel}"),
+                            "relative": rel,
+                            "status": "modified",
+                            "original": format!("old {rel}\n"),
+                            "current": format!("new {rel}\n"),
+                            "binary": false,
+                            "tooLarge": false,
+                        }
+                    })
+                }
+            })
+            .collect();
+        Ok(json!({"items": items, "nextOffset": null}))
+    })
+    .unwrap();
+    assert_eq!(rpc_sizes, vec![32, 32, 32, 4]);
+    assert_eq!(results.len(), 100);
+    assert_eq!(
+        results[5].as_ref().unwrap_err(),
+        "Path is outside the workspace"
+    );
+    assert_eq!(results[0].as_ref().unwrap().relative, "file_000.rs");
+    assert_eq!(results[99].as_ref().unwrap().relative, "file_099.rs");
+
+    // 2. Byte-budget slicing: host returns at most 10 items per call with nextOffset.
+    let batch32 = &requests[..32];
+    let mut slice_calls = Vec::new();
+    let sliced = review::remote_file_diffs_batch(cwd, batch32, &mut |command, args| {
+        assert_eq!(command, "git_file_diffs_batch");
+        let files = args["files"].as_array().unwrap();
+        let take = files.len().min(10);
+        slice_calls.push((files.len(), take));
+        let items: Vec<serde_json::Value> = files[..take]
+            .iter()
+            .map(|entry| {
+                let rel = entry["relative"].as_str().unwrap();
+                json!({
+                    "ok": true,
+                    "diff": {
+                        "path": format!("remote://linux/home/code/{rel}"),
+                        "relative": rel,
+                        "status": "modified",
+                        "original": "",
+                        "current": format!("content {rel}"),
+                        "binary": false,
+                        "tooLarge": false,
+                    }
+                })
+            })
+            .collect();
+        let next_offset = if take < files.len() { Some(take) } else { None };
+        Ok(json!({"items": items, "nextOffset": next_offset}))
+    })
+    .unwrap();
+    assert_eq!(slice_calls, vec![(32, 10), (22, 10), (12, 10), (2, 2)]);
+    assert_eq!(sliced.len(), 32);
+    for (i, item) in sliced.iter().enumerate() {
+        assert_eq!(item.as_ref().unwrap().relative, format!("file_{i:03}.rs"));
+    }
+}
+
+#[test]
+fn remote_batch_diffs_fall_back_on_outdated_host_without_reprobing() {
+    let cwd = Path::new("remote://linux/home/code");
+    let outdated =
+        remote_workspace::run_with("git_file_diffs_batch", json!({"cwd": cwd}), |_, _| {
+            Err("Unsupported workspace command".into())
+        })
+        .unwrap_err();
+    assert!(remote_workspace::is_outdated(&outdated));
+
+    let names: Vec<String> = (0..40).map(|i| format!("f_{i:02}.rs")).collect();
+    let requests: Vec<FileDiffRequest<'_>> = names
+        .iter()
+        .map(|name| FileDiffRequest {
+            relative: name.as_str(),
+            staged: false,
+            untracked: false,
+        })
+        .collect();
+
+    // Working-tree fallback: 1 failed batch probe + 40 single git_file_diff calls.
+    let mut commands = Vec::new();
+    let diffs = review::remote_file_diffs_batch(cwd, &requests, &mut |command, args| {
+        commands.push(command.to_string());
+        if command == "git_file_diffs_batch" {
+            return Err(outdated.clone());
+        }
+        assert_eq!(command, "git_file_diff");
+        let rel = args["relative"].as_str().unwrap();
+        Ok(json!({
+            "path": format!("remote://linux/home/code/{rel}"),
+            "relative": rel,
+            "status": "modified",
+            "original": "a",
+            "current": "b",
+            "binary": false,
+            "tooLarge": false,
+        }))
+    })
+    .unwrap();
+    assert_eq!(diffs.len(), 40);
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|c| c.as_str() == "git_file_diffs_batch")
+            .count(),
+        1
+    );
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|c| c.as_str() == "git_file_diff")
+            .count(),
+        40
+    );
+
+    // Commit batch fallback: 1 failed batch probe + 40 single git_commit_file_diff calls.
+    let rels: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut commit_commands = Vec::new();
+    let commit_diffs =
+        review::remote_commit_file_diffs_batch(cwd, "deadbeef", &rels, &mut |command, args| {
+            commit_commands.push(command.to_string());
+            if command == "git_commit_file_diffs_batch" {
+                return Err(outdated.clone());
+            }
+            assert_eq!(command, "git_commit_file_diff");
+            let rel = args["relative"].as_str().unwrap();
+            Ok(json!({
+                "path": format!("remote://linux/home/code/{rel}"),
+                "relative": rel,
+                "status": "added",
+                "original": "",
+                "current": "c",
+                "binary": false,
+                "tooLarge": false,
+            }))
+        })
+        .unwrap();
+    assert_eq!(commit_diffs.len(), 40);
+    assert_eq!(
+        commit_commands
+            .iter()
+            .filter(|c| c.as_str() == "git_commit_file_diffs_batch")
+            .count(),
+        1
+    );
+    assert_eq!(
+        commit_commands
+            .iter()
+            .filter(|c| c.as_str() == "git_commit_file_diff")
+            .count(),
+        40
+    );
+}
+
+#[test]
+fn remote_commit_file_diffs_batch_chunks_continues_and_rejects_malformed_responses() {
+    let cwd = Path::new("remote://linux/home/code");
+    let names: Vec<String> = (0..35).map(|i| format!("c_{i:02}.rs")).collect();
+    let rels: Vec<&str> = names.iter().map(String::as_str).collect();
+
+    let mut batch_sizes = Vec::new();
+    let diffs =
+        review::remote_commit_file_diffs_batch(cwd, "abc1234", &rels, &mut |command, args| {
+            assert_eq!(command, "git_commit_file_diffs_batch");
+            assert_eq!(args["sha"], "abc1234");
+            let files = args["relatives"].as_array().unwrap();
+            batch_sizes.push(files.len());
+            let items: Vec<serde_json::Value> = files
+                .iter()
+                .map(|r| {
+                    let rel = r.as_str().unwrap();
+                    json!({
+                        "ok": true,
+                        "diff": {
+                            "path": format!("remote://linux/home/code/{rel}"),
+                            "relative": rel,
+                            "status": "modified",
+                            "original": "old",
+                            "current": "new",
+                            "binary": false,
+                            "tooLarge": false,
+                        }
+                    })
+                })
+                .collect();
+            Ok(json!({"items": items, "nextOffset": null}))
+        })
+        .unwrap();
+    assert_eq!(batch_sizes, vec![32, 3]);
+    assert_eq!(diffs.len(), 35);
+
+    // Malformed: empty items
+    let err = review::remote_commit_file_diffs_batch(cwd, "abc1234", &["a.rs"], &mut |_, _| {
+        Ok(json!({"items": [], "nextOffset": null}))
+    })
+    .unwrap_err();
+    assert!(err.contains("unexpected batch size"), "{err}");
+
+    // Malformed: truncated without nextOffset
+    let err =
+        review::remote_commit_file_diffs_batch(cwd, "abc1234", &["a.rs", "b.rs"], &mut |_, _| {
+            Ok(json!({
+                "items": [{"ok": false, "error": "err"}],
+                "nextOffset": null
+            }))
+        })
+        .unwrap_err();
+    assert!(err.contains("truncated batch"), "{err}");
+}

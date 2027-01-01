@@ -24,6 +24,7 @@ import { useT } from "@/i18n/i18n";
 import { GradualBlur } from "@/ui/GradualBlur";
 import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { monoStatusLabelKey } from "@/ui/StatusIndicator";
 import { withAlpha, radii, themedStyles, useColors } from "@/ui/theme";
 import { useConnection } from "./ConnectionProvider";
@@ -94,6 +95,13 @@ export function WorkspacePicker({
     ).length +
     draft.monoIds.filter((id) => monos.some((mono) => mono.id === id)).length;
   const disabled = saving || (!editing && !connection.connected);
+  const action = editing
+    ? t("workspace.workspacePicker.save")
+    : count
+      ? count === 1
+        ? t("workspace.workspacePicker.continueWith.one", { count })
+        : t("workspace.workspacePicker.continueWith.other", { count })
+      : t("workspace.workspacePicker.chooseLater");
   const empty = !connection.catalog.projects.length && !monos.length;
   const content = (
     <>
@@ -180,7 +188,11 @@ export function WorkspacePicker({
               {t("workspace.workspacePicker.empty")}
             </Text>
           ) : (
-            <ActivityIndicator color={colors.content} style={styles.loading} />
+            <LoadingIndicator
+              color={colors.content}
+              style={styles.loading}
+              label={t("common.loadingWorkspace")}
+            />
           )
         ) : null}
       </ScrollView>
@@ -195,12 +207,13 @@ export function WorkspacePicker({
         onLayout={(event) => setFooter(event.nativeEvent.layout.height + FADE)}
       >
         {error || connection.error ? (
-          <Text style={styles.error}>{error || connection.error}</Text>
+          <StatusMessage style={styles.error}>{error || connection.error}</StatusMessage>
         ) : null}
         <LiquidView
           onPress={() => void save()}
           disabled={disabled}
-          accessibilityLabel={t("workspace.workspacePicker.save")}
+          busy={saving}
+          accessibilityLabel={action}
           tintColor={colors.inverseSurface}
           style={{ opacity: disabled ? 0.5 : 1 }}
           innerStyle={styles.save}
@@ -208,15 +221,7 @@ export function WorkspacePicker({
           {saving ? (
             <ActivityIndicator color={colors.inverse} />
           ) : (
-            <Text style={styles.saveLabel}>
-              {editing
-                ? t("workspace.workspacePicker.save")
-                : count
-                  ? count === 1
-                    ? t("workspace.workspacePicker.continueWith.one", { count })
-                    : t("workspace.workspacePicker.continueWith.other", { count })
-                  : t("workspace.workspacePicker.chooseLater")}
-            </Text>
+            <Text style={styles.saveLabel}>{action}</Text>
           )}
         </LiquidView>
         {!connection.connected || !count ? (
@@ -456,7 +461,7 @@ const useStyles = themedStyles((colors) => {
       textAlign: "center",
     },
     save: {
-      height: 52,
+      minHeight: 52,
       minWidth: 200,
       paddingHorizontal: 32,
       justifyContent: "center",

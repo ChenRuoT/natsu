@@ -4,7 +4,7 @@
 use crate::conversation::Conversation;
 use crate::input::{AlternateSubmitted, Input, Submitted};
 use crate::swarm::Tip;
-use crate::theme::{accent_color, black, content, floating_fill, icon, white};
+use crate::theme::{accent_color, black, content, floating_fill, icon, live_alert, white};
 use gpui::{
     App, Bounds, BoxShadow, Context, CursorStyle, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, Image, ImageFormat, ImgResourceLoader, KeyBinding, MouseButton, PathBuilder,
@@ -38,6 +38,7 @@ pub(crate) struct ImageFile {
     pub image: Arc<RenderImage>,
     pub name: SharedString,
     pub photo: bool,
+    pub pdf_page: Option<u32>,
 }
 
 /// Where the image was opened, which says what an annotated one does.
@@ -591,6 +592,7 @@ impl ImageLightbox {
             return;
         }
         self.annotating = !self.annotating;
+        self.transition = None;
         self.drag = None;
         self.draft = None;
         self.edit = None;
@@ -824,6 +826,10 @@ impl ImageLightbox {
             image,
             regions,
             first_number: self.first_number,
+            pdf_page: match &self.source {
+                Source::Shown(file) => file.pdf_page,
+                _ => None,
+            },
             photo: match &self.source {
                 Source::Path(path) => natsu_core::composer::image_mime(path) == Some("image/jpeg"),
                 Source::Embedded { mime, .. } => mime.as_ref() == "image/jpeg",
@@ -895,9 +901,9 @@ impl ImageLightbox {
     fn set_view(&mut self, next: View, cx: &mut Context<Self>) {
         let next = next.clamp(self.stage().size, self.image_size);
         if next != self.view {
-            self.transition = self
-                .drag
-                .is_none()
+            // Both ends of a stroke must see the same transform, including
+            // a drag begun in the first frame after a zoom action.
+            self.transition = (!self.annotating && self.drag.is_none())
                 .then(|| (self.displayed_view(), Instant::now()));
             self.view = next;
             cx.notify();
@@ -1721,22 +1727,25 @@ impl Render for ImageLightbox {
             )
         })
         .when(self.failed, |d| {
+            let message = tr("Couldn’t load image");
             d.child(
-                div()
+                live_alert("image-lightbox-load-error")
+                    .aria_label(message)
                     .size_full()
                     .flex()
                     .items_center()
                     .justify_center()
                     .text_color(white(0.8))
-                    .child(tr("Couldn’t load image")),
+                    .child(message),
             )
         })
         .when(self.annotating, |d| d.child(self.render_toolbar(cx)))
         .children(self.render_notes(bounds, cx))
         .when_some(self.export_error.clone(), |d, err| {
             d.child(
-                div()
+                live_alert("annotation-error")
                     .debug_selector(|| "annotation-error".into())
+                    .aria_label(err.clone())
                     .absolute()
                     .bottom(px(20.))
                     .left_0()

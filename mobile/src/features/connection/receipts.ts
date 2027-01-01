@@ -21,6 +21,8 @@ export type Unsettled = {
   computer: string;
   /** Opaque prompt identity only. Never save the selected answer. */
   prompt?: string;
+  /** A missing record cannot disprove delivery after a restart. No payload. */
+  delivery?: true;
   state: "checking" | "notReceived" | "unconfirmed";
 };
 type Status<T> = { state: "done"; result: T } | { state: "running" } | { state: "unknown" };
@@ -114,7 +116,7 @@ export async function resumeReceipts(pairings: Pairing[]) {
     if (!pairing) continue;
     // Whoever sent it is gone, so its outcome shows only in the list.
     if (entry.state === "checking")
-      void settleReceipt(pairing, entry.id, entry.scope, () => false, entry.prompt).catch(() => {});
+      void settleReceipt(pairing, entry.id, entry.scope, () => false, entry.prompt, entry.delivery).catch(() => {});
     else put(entry.id, entry);
   }
 }
@@ -133,17 +135,21 @@ export async function settleReceipt<T>(
   scope: string,
   attached: () => boolean,
   prompt?: string,
+  delivery = false,
 ): Promise<T> {
   const { desktop } = pairing;
-  const entry: Unsettled = { id, scope, computer: desktop.name, state: "checking", ...(prompt && { prompt }) };
+  const entry: Unsettled = {
+    id, scope, computer: desktop.name, state: "checking", ...(prompt && { prompt }),
+    ...(delivery && { delivery: true }),
+  };
   const ensureCurrent = () => {
     if (forgotten.has(desktop) || open.get(id) !== desktop)
       throw new UnconfirmedCommandError(tNow("workspace.receipts.unconfirmed", { name: desktop.name }));
   };
   const end = (state: "notReceived" | "unconfirmed", message: string): never => {
     open.delete(id);
-    put(id, attached() && !(prompt && state === "unconfirmed") ? null : { ...entry, state });
-    if (state === "unconfirmed") throw new UnconfirmedCommandError(message);
+    put(id, attached() && !((prompt || delivery) && state === "unconfirmed") ? null : { ...entry, state });
+    if (state === "unconfirmed") throw new UnconfirmedCommandError(message, id);
     throw new Error(message);
   };
   open.set(id, desktop);
@@ -174,7 +180,7 @@ export async function settleReceipt<T>(
     if (status?.state === "running") wait = RUNNING_MS;
     // A restarted desktop may have forgotten a successful command. A
     // one-shot prompt must wait for its authoritative transcript in that case.
-    else if (status?.state === "unknown" && !prompt)
+    else if (status?.state === "unknown" && !prompt && !delivery)
       return end("notReceived", tNow("workspace.receipts.notReceived", { name: desktop.name }));
     else return end("unconfirmed", tNow("workspace.receipts.unconfirmed", { name: desktop.name }));
   }

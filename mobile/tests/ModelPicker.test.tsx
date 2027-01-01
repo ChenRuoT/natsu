@@ -59,12 +59,17 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => ({
   accessibilityLabel: vi.fn(),
   tint: vi.fn(),
 }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const value = () => ({
     pairing: { desktop: { fingerprint: desktop.fingerprint } },
     command: desktop.usage,
-  }),
-}));
+  });
+  return {
+    useConnection: value,
+    useConnectionState: value,
+    useConnectionActions: value,
+  };
+});
 vi.mock("@/features/settings/defaultModel", () => ({
   useDefaultModel: () => null,
   useDefaultRuntimeMode: () => null,
@@ -92,14 +97,20 @@ vi.mock("@/ui/theme", () => {
       create(colors),
   };
 });
-vi.mock("@/features/workspace/WorkspaceProvider", () => ({
-  useWorkspace: () => ({
+vi.mock("@/features/workspace/WorkspaceProvider", () => {
+  const value = () => ({
     projects: [project],
     sessions: [{ id: "existing", runtimeMode: "full-access" }],
     configureSession: desktop.configure,
     listModels: desktop.listModels,
-  }),
-}));
+  });
+  return {
+    useWorkspace: value,
+    useWorkspaceProjects: value,
+    useWorkspaceSessions: value,
+    useWorkspaceActions: value,
+  };
+});
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }

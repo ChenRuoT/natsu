@@ -17,6 +17,20 @@ A separate rendering problem can look similar. The Host can deliver a history pa
 5. A successful repair installs a new baseline and replaces the old patch stream. Reject a late read or regressing Host revision. A healthy idle stream needs no periodic transcript reads. Transient read failures have two automatic retries after 3 and 9 seconds. A refused read waits for explicit action or new evidence. A matching preview cannot restore a closed stream.
 6. Only a confirmed, visible Mono tail can consume a read marker. Check route focus, drawer state, scroll position and preview. Android leaves a reader in history when another device starts a turn. A local send or a tap on the jump control brings the reply back into view.
 
+## Android keyboard and transcript visibility
+
+The keyboard controller drives animation. On resume, window focus or geometry changes, a new scene and the end of a transition, the active frame verifies its position against [Android IME insets](https://developer.android.com/develop/ui/views/layout/sw-keyboard). A delayed check at animation start also covers an interrupted close. Read the current focused view's ID and the edge-to-edge bottom inset on the main thread. A keyboard that covers no bottom area needs no translation. Older native builds can omit this sample.
+
+Ignore readings overtaken by another route, a blur or fresh motion. The transcript reserves the composer's growth once. Only restore the end after a keyboard transition if the reader was already there and did not drag. A read receipt must wait for the measurement and exclude the keyboard's additional cover as well as the composer.
+
+When reproducing an interruption, use synthetic chats. Record an anonymous per-mount counter, lifecycle and geometry events, focused view tag, IME visibility and bottom inset, composer translation and last reply bounds. Compare open, Back, Home and resume, rotation and history reading. Never include typed content, pairing links or workspace paths in a trace.
+
+## Actions during a turn
+
+`conversation.read` and live watch frames can include `followUp` for the current `runId`. A direct Host reports `wait`. GPUI can report `queue`, `steer` (try steering, with a queue fallback) or `switch` (a pending Mono Agent change can interrupt the turn). A mode-only update retains the transcript baseline. Never carry a mode from one run to another. Older owners may omit this field.
+
+Bind an in-conversation Stop to the connected owner, focused conversation and displayed run ID. If the named run has changed, refuse locally. The owner checks the ID again. Keep Stop pending through command acceptance until the owner reports the end or replacement of the run. A rejection releases the pending state for retry.
+
 ## Shared project read progress
 
 Each execution owner keeps one unread reply per session for the same user across the desktop and paired phones. A GPUI database and a natsu-host environment are independent owners. The existing single-owner pairing model has no global account or cloud read log. Mono's device-specific mark-unread action stays separate.
@@ -33,6 +47,10 @@ Existing conversations start without a marker. The first new settled assistant t
 - Active project lists refresh when matching catalog IDs or order change, and when a covered list becomes visible again. A catalog only carries recent rows plus selected active items. Resolve list membership through `sessions.list`. A stream progress tick alone should not reload the page.
 
 ## Local state and limits
+
+Android transcript links keep the literal address for copying. Only validated HTTP(S) destinations leave the app. Project paths use the existing file reader and the conversation's checkout. For the native selection guard, rebuild the Android app. The optional `NatsuLink.hasTextSelection` checks the pointer-down timestamp against the latest contact that began in selectable text with a selection. It reads no text and ignores the composer. Older clients retain the long-press and movement guards.
+
+Model and access defaults are local to the phone and scoped by the paired computer's fingerprint plus the device ID it issued. On upgrade, only an unambiguous existing pairing inherits the older device-ID-only record. Phone-wide layout, language, appearance and alert choices remain independent of pairing. Preference changes take effect in memory immediately. The client serializes writes per key and retains the most recent failure for retry in Settings. A choice which failed to persist can revert after restart.
 
 - [WorkspaceProvider](../mobile/src/features/workspace/WorkspaceProvider.tsx) distinguishes a mounted reader from a focused watch. The last reader leaving releases paged history and retains at most three turns for each of 12 inactive chats in memory. Keeping every old page can put the required last row outside the initial render window and leave an otherwise confirmed transcript invisible. A covered parent keeps its pages.
 - [turnCache](../mobile/src/features/workspace/turnCache.ts) uses Expo SQLite KV keys `natsu.mobile.<desktop fingerprint>.turns` and `natsu.mobile.<desktop fingerprint>.turns.<conversation id>`. Each pairing serializes writes. Keep at most 12 recent windows, at most three whole turns per window and at most 256 Ki UTF-16 code units of serialized JSON per window. Drop oversized whole turns. Pending local sends never enter this cache. A confirmed empty result removes cached text. Reset, delete and forgetting a pairing invalidate applicable entries.

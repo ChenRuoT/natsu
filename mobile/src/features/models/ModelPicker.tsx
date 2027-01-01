@@ -5,7 +5,6 @@ import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { Fragment, useState } from "react";
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
@@ -18,9 +17,10 @@ import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { SettingsPage } from "@/features/settings/SettingsUI";
 import { useDefaultModel } from "@/features/settings/defaultModel";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon, type IconName } from "@/ui/Icon";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import {
@@ -68,7 +68,7 @@ function useModelPicker(
   projectId: string | undefined,
   sessionId: string | undefined,
 ) {
-  const { projects } = useWorkspace();
+  const { projects } = useWorkspaceProjects();
   const t = useT();
   const project = projectForRoute(projects, projectId);
   // A Mono's conversation needs no project: the desktop answers for it alone.
@@ -295,9 +295,12 @@ export function ModelList({
       <SettingsPage>
         <View style={styles.loading}>
           {error ? (
-            <Text style={styles.muted}>{error}</Text>
+            <StatusMessage style={styles.muted}>{error}</StatusMessage>
           ) : (
-            <ActivityIndicator color={colors.muted} />
+            <LoadingIndicator
+              color={colors.muted}
+              label={t("common.loadingModels")}
+            />
           )}
         </View>
       </SettingsPage>
@@ -364,7 +367,14 @@ export function ModelList({
         )}
 
         {sections.length === 0 ? (
-          <Text style={[styles.muted, styles.empty]}>{t("app.modelPicker.noMatching")}</Text>
+          <StatusMessage
+            politeness="polite"
+            debounceMs={400}
+            resetKey={query}
+            style={[styles.muted, styles.empty]}
+          >
+            {t("app.modelPicker.noMatching")}
+          </StatusMessage>
         ) : null}
         <View>
           {sections.map((section, sectionIndex) => {

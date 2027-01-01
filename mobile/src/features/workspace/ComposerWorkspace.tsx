@@ -77,7 +77,7 @@ const useStyles = themedStyles((colors) => ({
   },
   choice: {
     marginLeft: -6,
-    height: 30,
+    minHeight: 30,
     paddingHorizontal: 10,
     borderRadius: 15,
     backgroundColor: colors.fill,

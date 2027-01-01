@@ -1,24 +1,26 @@
 import * as Haptics from "expo-haptics";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 
 import { isModel, useMonoSubsessions } from "@/features/models/useMonoSubsessions";
 import type { CatalogModel } from "@/features/models/types";
 import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import type { MonoSubsessions } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceMonos } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 // The model and effort for sessions a Mono starts without naming one, kept on
 // the desktop: its own, or any provider's model, searched from the header.
 export default function MonoSubsessionsScreen() {
   const { monoId } = useLocalSearchParams<{ monoId: string }>();
-  const { monos, editMono } = useWorkspace();
+  const { monos } = useWorkspaceMonos();
+  const { editMono } = useWorkspaceActions();
   const mono = monos.find((m) => m.id === monoId);
   const colors = useColors();
   const styles = useStyles();
@@ -138,11 +140,22 @@ export default function MonoSubsessionsScreen() {
         ))}
 
         {catalog && needle && !sections.length ? (
-          <Text style={styles.empty}>{t("app.monoProfileSubsessions.noMatch")}</Text>
+          <StatusMessage
+            politeness="polite"
+            debounceMs={400}
+            resetKey={needle}
+            style={styles.empty}
+          >
+            {t("app.monoProfileSubsessions.noMatch")}
+          </StatusMessage>
         ) : !catalog && error ? (
-          <Text style={styles.error}>{error}</Text>
+          <StatusMessage style={styles.error}>{error}</StatusMessage>
         ) : !catalog ? (
-          <ActivityIndicator style={styles.loading} color={colors.muted} />
+          <LoadingIndicator
+            style={styles.loading}
+            color={colors.muted}
+            label={t("common.loadingModels")}
+          />
         ) : null}
       </SettingsPage>
     </>

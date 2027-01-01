@@ -14,6 +14,7 @@ import {
 
 import { useT, type TFunction } from "@/i18n/i18n";
 import { Icon, type IconName } from "@/ui/Icon";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 
 import type { GitAction, GitStatus } from "@/features/connection/useProjectGit";
 import { withAlpha, themedStyles, useColors, useScheme } from "@/ui/theme";
@@ -73,6 +74,9 @@ export function CommitSheet({
   // What the sheet keeps of its height for itself (its bottom inset), measured
   // rather than assumed, so the content gets all the room it was sized for.
   const [chrome, setChrome] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(HEADER);
+  const [footerHeight, setFooterHeight] = useState(0);
+  const [loadingHeight, setLoadingHeight] = useState(BUTTON);
   // Bumped to drop a generation in flight; the desktop finishes it unseen.
   const generation = useRef(0);
 
@@ -223,11 +227,12 @@ export function CommitSheet({
 
   // The sheet's height: what the content takes, and what the sheet keeps on
   // top of it. The hosted view fills the rest.
+  const fallbackFooter = BUTTON + (secondary.length ? GAP + BUTTON : 0);
   const content =
     TOP +
-    HEADER +
+    headerHeight +
     GAP +
-    (status ? MESSAGE + GAP + BUTTON + (secondary.length ? GAP + BUTTON : 0) : BUTTON) +
+    (status ? MESSAGE + GAP + Math.max(footerHeight, fallbackFooter) : loadingHeight) +
     BOTTOM;
   const height = content + chrome;
 
@@ -250,7 +255,13 @@ export function CommitSheet({
     >
       <RNHostView>
         <View style={styles.body} onLayout={onBodyLayout}>
-          <View style={styles.header}>
+          <View
+            style={styles.header}
+            onLayout={(event) => {
+              const next = Math.max(HEADER, Math.ceil(event.nativeEvent.layout.height));
+              setHeaderHeight((prev) => (prev === next ? prev : next));
+            }}
+          >
             <Icon name="branch" size={18} color={colors.muted} />
             <View style={styles.headerText}>
               <Text style={styles.branch} numberOfLines={1}>
@@ -278,11 +289,33 @@ export function CommitSheet({
           </View>
 
           {!status ? (
-            <View style={styles.loading}>
-              {error ? null : <ActivityIndicator color={colors.muted} />}
-              <Text style={styles.summary}>
-                {error ? updateHint(error, t) : t("changes.commitSheet.readingBranch")}
-              </Text>
+            <View
+              style={styles.loading}
+              onLayout={(event) => {
+                const next = Math.max(BUTTON, Math.ceil(event.nativeEvent.layout.height));
+                setLoadingHeight((prev) => (prev === next ? prev : next));
+              }}
+            >
+              {error ? null : (
+                <LoadingIndicator
+                  color={colors.muted}
+                  label={t("changes.commitSheet.readingBranch")}
+                  announce={false}
+                />
+              )}
+              {error ? (
+                <StatusMessage style={styles.summary}>
+                  {updateHint(error, t)}
+                </StatusMessage>
+              ) : (
+                <StatusMessage
+                  politeness="polite"
+                  delayMs={300}
+                  style={styles.summary}
+                >
+                  {t("changes.commitSheet.readingBranch")}
+                </StatusMessage>
+              )}
             </View>
           ) : (
             <>
@@ -303,6 +336,7 @@ export function CommitSheet({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={busy === "generate" ? t("changes.commitSheet.stopWriting") : t("changes.commitSheet.writeMessage")}
+                    accessibilityState={{ disabled: !canGenerate, busy: busy === "generate" }}
                     disabled={!canGenerate}
                     onPress={() => void generate()}
                     style={({ pressed }) => [
@@ -321,10 +355,17 @@ export function CommitSheet({
               </View>
 
               {/* Pinned to the sheet's bottom edge, whatever is above them. */}
-              <View style={styles.footer}>
+              <View
+                style={styles.footer}
+                onLayout={(event) => {
+                  const next = Math.ceil(event.nativeEvent.layout.height);
+                  setFooterHeight((prev) => (prev === next ? prev : next));
+                }}
+              >
                 <View style={styles.row}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityState={{ disabled: !canCommit, busy: busy === "commit" }}
                     disabled={!canCommit}
                     onPress={() => void commit()}
                     style={({ pressed }) => [
@@ -372,6 +413,7 @@ function Action({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -435,7 +477,7 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    height: HEADER,
+    minHeight: HEADER,
     paddingHorizontal: 4,
   },
   headerText: {
@@ -462,7 +504,7 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    height: BUTTON,
+    minHeight: BUTTON,
     paddingHorizontal: 4,
   },
   // Takes whatever room the buttons leave, at least its own height, and no
@@ -506,7 +548,7 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    height: BUTTON,
+    minHeight: BUTTON,
     // More on the right than the left: the icon makes the label read right of
     // centre, so the pair sits a little left to look centred.
     paddingLeft: 16,

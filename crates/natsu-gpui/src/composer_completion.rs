@@ -692,6 +692,11 @@ impl Completion {
                     tr("Ask a read-only side question about the current turn"),
                 ),
                 (
+                    "fork",
+                    tr("Fork session"),
+                    tr("Branch into a new session from this point"),
+                ),
+                (
                     "compact",
                     tr("Compact context"),
                     tr("Summarize older conversation context to free space"),
@@ -1218,6 +1223,7 @@ mod tests {
                         "/operator",
                         "/plan",
                         "/btw",
+                        "/fork",
                         "/compact",
                         "/add-to-folder",
                         "/mcp",

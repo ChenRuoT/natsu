@@ -35,6 +35,7 @@
 serial = { max-threads = 1 }
 
 [profile.default]
+retries = 0
 # test-threads defaults to the number of logical CPUs.
 slow-timeout = { period = "60s", terminate-after = 5 }
 
@@ -42,3 +43,17 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 fail-fast = false
 failure-output = "immediate-final"
 slow-timeout = { period = "60s", terminate-after = 5 }
+retries = 0
+
+[profile.ci.junit]
+path = "junit.xml"
+report-name = "nextest-ci"
+store-success-output = false
+store-failure-output = true
+
+# CI retry register (empty). Require repeated failures with passing reruns.
+# One block per exact binary and test, with cause and run links, e.g.:
+# [[profile.ci.overrides]]
+# # Reason: <cause and links to two independent CI incidents>
+# filter = 'binary_id(=example) and test(=module::example)'
+# retries = 1

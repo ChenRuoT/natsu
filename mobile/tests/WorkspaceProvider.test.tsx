@@ -1,11 +1,16 @@
-import { act } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   useConversation,
   useConversationTurns,
+  useNativeTranscript,
   useWorkspace,
+  useWorkspaceActions,
+  useWorkspaceMonos,
+  useWorkspaceProjects,
+  useWorkspaceSessions,
   WorkspaceProvider,
 } from "@/features/workspace/WorkspaceProvider";
 import { abandonReceipts, dismissUnsettled, receiptScope, resumeReceipts, useUnsettled } from "@/features/connection/receipts";
@@ -13,6 +18,8 @@ import type { Turn } from "@/features/workspace/types";
 
 const link = vi.hoisted(() => ({
   pairing: { desktop: { fingerprint: "desktop", name: "Tower" } },
+  projects: [{ id: "project" }] as object[],
+  selection: { projectIds: ["project"], monoIds: [] as string[] },
   sessions: [] as object[],
   monos: [] as object[],
   request: vi.fn(),
@@ -42,15 +49,23 @@ vi.mock("expo-sqlite/kv-store", () => ({
     removeItem: async (key: string) => void link.storage.delete(key),
   },
 }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const catalog = () => ({ projects: link.projects, monos: link.monos, sessions: link.sessions });
+  const value = () => ({
     pairing: link.pairing,
-    catalog: { projects: [{ id: "project" }], monos: link.monos, sessions: link.sessions },
-    selection: { projectIds: ["project"], monoIds: [] },
+    isCurrent: (pairing: unknown) => pairing === link.pairing,
+    catalog: catalog(),
+    selection: link.selection,
     command: link.command,
     refresh: link.refresh,
-  }),
-}));
+  });
+  return {
+    useConnection: value,
+    useConnectionState: value,
+    useConnectionActions: value,
+    useCatalog: catalog,
+  };
+});
 vi.mock("@/features/connection/nativeLink", () => ({
   get hasNativeTranscript() { return link.nativeTranscript; },
   makeCommandId: () => "request-id",
@@ -97,6 +112,8 @@ describe("starting mobile sessions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     link.nativeTranscript = false;
+    link.projects = [{ id: "project" }];
+    link.selection = { projectIds: ["project"], monoIds: [] };
     link.sessions = [];
     link.monos = [];
     link.command.mockReset();
@@ -1001,6 +1018,44 @@ describe("starting mobile sessions", () => {
 
   const stopped = () => link.command.mock.calls.filter(([method]) => method === "session.cancel").map(([, params]) => params);
 
+  it("binds Stop to the displayed run, even when a correction changes how follow-ups work", async () => {
+    const cancelled = deferred<null>();
+    link.command.mockImplementation(async (method) => method === "session.cancel" ? cancelled.promise :
+      { messages: [], turns: [], busy: true, runId: "run-1", followUp: "steer" });
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1", followUp: "queue" }]);
+    expect(conversation.run).toEqual({ id: "run-1", followUp: "queue", stopping: false });
+    await frame([{ followUp: "steer" }]);
+    expect(conversation.run?.followUp).toBe("steer");
+    let pending!: Promise<void>;
+    await act(async () => { pending = workspace.stop("session", "run-1"); });
+    expect(conversation.run?.stopping).toBe(true);
+    await act(async () => { cancelled.resolve(null); await pending; });
+    // Command accepted, but the computer still has the original turn in flight.
+    expect(conversation.run?.stopping).toBe(true);
+    await frame([{ busy: true, runId: "run-2" }]);
+    expect(conversation.run).toEqual({ id: "run-2", stopping: false });
+    await expect(workspace.stop("session", "run-1")).rejects.toThrow();
+    expect(stopped()).toEqual([{ conversationId: "session", runId: "run-1" }]);
+    await frame([{ busy: false, runId: null, followUp: null }]);
+    expect(conversation.run).toBeUndefined();
+  });
+
+  it("releases a rejected Stop and never falls back to an unnamed cancel after switching chats", async () => {
+    link.command.mockRejectedValue(new Error("Stop refused"));
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1", followUp: "wait" }]);
+    await act(async () => { await expect(workspace.stop("session", "run-1")).rejects.toThrow("Stop refused"); });
+    expect(conversation.run?.stopping).toBe(false);
+    render("other");
+    await act(async () => {});
+    await expect(workspace.stop("session", "run-1")).rejects.toThrow();
+    await expect(workspace.stop("other", "")).rejects.toThrow();
+    expect(stopped()).toEqual([{ conversationId: "session", runId: "run-1" }]);
+  });
+
   it("stops the turn on screen, by the name its computer gave it", async () => {
     link.command.mockResolvedValue({ messages: [], turns: [], busy: false });
     render("session");
@@ -1183,13 +1238,44 @@ describe("starting mobile sessions", () => {
       expect(unsettled).toEqual([]);
     });
 
+    it.each(["send", "start"])("cannot infer a safe retry after a lost %s and an unknown receipt", async (method) => {
+      lost();
+      link.request.mockResolvedValue({ state: "unknown" });
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => {
+        outcome = track(method === "send" ? workspace.sendMessage("session", "Private draft")
+          : workspace.startSession("session", "Private draft"));
+      });
+      await wait(1000);
+      expect(outcome.error).toMatch(/^Result unknown/);
+      expect(unsettled).toMatchObject([{ state: "unconfirmed", delivery: true }]);
+      expect(link.storage.get("natsu.mobile.receipts")).not.toContain("Private draft");
+      expect(link.command).toHaveBeenCalledOnce();
+      act(() => dismissUnsettled("request-id"));
+    });
+
+    it("does not read the replacement computer after the first one confirms a send", async () => {
+      lost();
+      link.request.mockResolvedValue({ state: "done", result: null });
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.sendMessage("session", "Hello")); });
+      link.pairing = { desktop: { fingerprint: "other", name: "Other" } };
+      await wait(1000);
+      expect(outcome.state).toBe("done");
+      expect(link.command).toHaveBeenCalledOnce();
+      await act(async () => {
+        await expect(workspace.sendMessage("session", "Late action")).rejects.toThrow();
+      });
+      expect(link.command).toHaveBeenCalledOnce();
+    });
+
     it("keeps what it still has to ask across a restart, without the message", async () => {
       lost();
       link.request.mockRejectedValue(new Error("connection lost"));
       await act(async () => { track(workspace.sendMessage("session", "a secret plan")); });
       const kept = link.storage.get("natsu.mobile.receipts")!;
       expect(JSON.parse(kept)).toEqual([
-        { id: "request-id", scope: "desktop\nsession", computer: "Tower", state: "checking" },
+        { id: "request-id", scope: "desktop\nsession", computer: "Tower", state: "checking", delivery: true },
       ]);
       // The app is gone, and with it everything but the storage.
       act(() => abandonReceipts("desktop"));
@@ -1203,7 +1289,7 @@ describe("starting mobile sessions", () => {
       await wait(1_000);
       expect(link.request).toHaveBeenCalledExactlyOnceWith(pairing, "command.status", { commandId: "request-id" });
       expect(link.command).not.toHaveBeenCalled();
-      expect(unsettled).toMatchObject([{ state: "notReceived" }]);
+      expect(unsettled).toMatchObject([{ state: "unconfirmed", delivery: true }]);
       act(() => dismissUnsettled("request-id"));
       expect(link.storage.get("natsu.mobile.receipts")).toBe("[]");
     });
@@ -1328,6 +1414,154 @@ describe("starting mobile sessions", () => {
     expect(link.command).toHaveBeenLastCalledWith("session.resumeUsage", { conversationId: "session", token: usage.token }, "request-id");
     act(() => workspace.nativeTranscriptStatus("session", { ...status, usageLimit: null }));
     expect(conversation.usageLimit).toBeNull();
+  });
+
+  it("keeps consecutive edits visible before and after the desktop catches up", async () => {
+    link.selection = { projectIds: ["project"], monoIds: ["m"] };
+    link.sessions = [{ id: "s", projectId: "project", title: "First" }];
+    link.monos = [{ id: "m", name: "First" }];
+    link.command.mockResolvedValue({});
+    await render();
+    await act(() => workspace.renameSession(workspace.sessions[0], "Second"));
+    await act(() => workspace.renameSession(workspace.sessions[0], "Third"));
+    expect(workspace.sessions[0].title).toBe("Third");
+    await act(() => workspace.editMono(workspace.monos[0], { name: "Second" }));
+    expect(workspace.monos[0].name).toBe("Second");
+    link.monos = [{ id: "m", name: "Second" }];
+    await render();
+    await act(() => workspace.editMono(workspace.monos[0], { name: "Third" }));
+    expect(workspace.monos[0].name).toBe("Third");
+    link.monos = [{ id: "m", name: "Desktop" }];
+    link.sessions = [{ id: "s", projectId: "project", title: "Desktop" }];
+    await render();
+    expect(workspace.monos[0].name).toBe("Desktop");
+    expect(workspace.sessions[0].title).toBe("Desktop");
+  });
+
+  it("does not re-render non-session workspace subscribers on single-session catalog updates", async () => {
+    const initialSession = {
+      id: "s1",
+      projectId: "project",
+      title: "Alpha",
+      busy: false,
+      updatedAt: 100,
+    };
+    link.projects = [{ id: "project", name: "Natsu" }];
+    link.monos = [{ id: "m1", name: "Momo" }];
+    link.selection = { projectIds: ["project"], monoIds: ["m1"] };
+    link.sessions = [initialSession];
+
+    const counts = {
+      actions: 0,
+      projects: 0,
+      monos: 0,
+      sessions: 0,
+      conversation: 0,
+      turns: 0,
+      nativeTranscript: 0,
+    };
+    let latestProjects!: ReturnType<typeof useWorkspaceProjects>["projects"];
+    let latestMonos!: ReturnType<typeof useWorkspaceMonos>["monos"];
+    let latestSessions!: ReturnType<typeof useWorkspaceSessions>["sessions"];
+    let trigger!: () => void;
+
+    function ActionsProbe() {
+      useWorkspaceActions();
+      counts.actions++;
+      return null;
+    }
+    function ProjectsProbe() {
+      latestProjects = useWorkspaceProjects().projects;
+      counts.projects++;
+      return null;
+    }
+    function MonosProbe() {
+      latestMonos = useWorkspaceMonos().monos;
+      counts.monos++;
+      return null;
+    }
+    function SessionsProbe() {
+      latestSessions = useWorkspaceSessions().sessions;
+      counts.sessions++;
+      return null;
+    }
+    function ConversationProbe() {
+      useConversation("s1", false);
+      counts.conversation++;
+      return null;
+    }
+    function TurnsProbe() {
+      useConversationTurns("s1");
+      counts.turns++;
+      return null;
+    }
+    function NativeTranscriptProbe() {
+      useNativeTranscript("s1");
+      counts.nativeTranscript++;
+      return null;
+    }
+    function Harness({ children }: { children: ReactNode }) {
+      const [, setTick] = useState(0);
+      trigger = () => setTick((n) => n + 1);
+      return <WorkspaceProvider>{children}</WorkspaceProvider>;
+    }
+
+    const probes = (
+      <>
+        <ActionsProbe />
+        <ProjectsProbe />
+        <MonosProbe />
+        <SessionsProbe />
+        <ConversationProbe />
+        <TurnsProbe />
+        <NativeTranscriptProbe />
+      </>
+    );
+
+    await act(async () => {
+      root.render(<Harness>{probes}</Harness>);
+      await Promise.resolve();
+    });
+
+    const before = { ...counts };
+    const initialProjectsRef = latestProjects;
+    const initialMonosRef = latestMonos;
+    expect(latestSessions[0]?.busy).toBe(false);
+
+    link.sessions = [{ ...initialSession, busy: true, updatedAt: 200 }];
+    await act(async () => {
+      trigger();
+      await Promise.resolve();
+    });
+
+    expect(counts.actions - before.actions).toBe(0);
+    expect(counts.projects - before.projects).toBe(0);
+    expect(counts.monos - before.monos).toBe(0);
+    expect(counts.conversation - before.conversation).toBe(0);
+    expect(counts.turns - before.turns).toBe(0);
+    expect(counts.nativeTranscript - before.nativeTranscript).toBe(0);
+    expect(latestProjects).toBe(initialProjectsRef);
+    expect(latestMonos).toBe(initialMonosRef);
+    expect(counts.sessions - before.sessions).toBe(1);
+    expect(latestSessions[0]?.busy).toBe(true);
+    expect(latestSessions[0]?.updatedAt).toBe(200);
+  });
+
+  it("throws useWorkspace must be used inside WorkspaceProvider outside WorkspaceProvider", () => {
+    function Outside() {
+      useWorkspace();
+      return null;
+    }
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => {
+        act(() => {
+          root.render(<Outside />);
+        });
+      }).toThrow("useWorkspace must be used inside WorkspaceProvider");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
 });

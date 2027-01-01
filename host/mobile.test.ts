@@ -15,8 +15,68 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const execProbes = vi.hoisted(() => ({
+  active: false,
+  gitCalls: [] as string[][],
+  ghCalls: [] as string[][],
+  readFiles: [] as string[],
+  ghStub: null as
+    | null
+    | ((args: string[]) => Promise<{ stdout: string; stderr: string }>),
+}));
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  const customSymbol = Symbol.for("nodejs.util.promisify.custom");
+  const record = (file: unknown, args: unknown) => {
+    if (!execProbes.active || !Array.isArray(args)) return;
+    if (file === "git") execProbes.gitCalls.push(args.map(String));
+    if (file === "gh") execProbes.ghCalls.push(args.map(String));
+  };
+  const custom = (
+    actual.execFile as unknown as Record<
+      symbol,
+      (...args: unknown[]) => unknown
+    >
+  )[customSymbol];
+  const execFile = Object.assign(
+    (...args: Parameters<typeof actual.execFile>) => {
+      record(args[0], args[1]);
+      return actual.execFile(...args);
+    },
+    {
+      [customSymbol]: (...args: unknown[]) => {
+        record(args[0], args[1]);
+        if (args[0] === "gh" && execProbes.ghStub && Array.isArray(args[1])) {
+          return execProbes.ghStub(args[1].map(String));
+        }
+        return custom(...args);
+      },
+    },
+  );
+  return { ...actual, execFile };
+});
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    readFile: ((...args: Parameters<typeof actual.readFile>) => {
+      if (execProbes.active && typeof args[0] === "string") {
+        execProbes.readFiles.push(args[0]);
+      }
+      return actual.readFile(...args);
+    }) as typeof actual.readFile,
+  };
+});
+
 import { HostEngine } from "./engine";
 import phone from "./fixtures/mobile-phone-identity.json";
+import {
+  createHostWorktree,
+  invalidateHostWorktreeCache,
+} from "./git-worktrees";
 import {
   fingerprint,
   HostMobile,
@@ -27,6 +87,7 @@ import { HostMobileAdmin } from "./mobile-admin";
 import { parseAddress } from "./mobile-link";
 import { lanCandidates, readTailscale } from "./mobile-network";
 import { MobilePush, type PushMessage } from "./mobile-push";
+import { invalidateHostPrCache } from "./pr-status";
 import type { HostProvider } from "./providers";
 import { createHostServer } from "./server";
 import type { Block } from "./shared/features/sessions/model/session";
@@ -37,6 +98,13 @@ import * as workspace from "./workspace";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
+  execProbes.active = false;
+  execProbes.gitCalls = [];
+  execProbes.ghCalls = [];
+  execProbes.readFiles = [];
+  execProbes.ghStub = null;
+  invalidateHostPrCache();
+  invalidateHostWorktreeCache();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -374,6 +442,7 @@ describe("what a directly paired phone reads", () => {
     const { mobile, engine, store, project, session, turns, directory } =
       await setup();
     const { peer } = await pair(mobile);
+    mkdirSync(join(directory, "other-project"));
     const otherProject = store.addProject(
       join(directory, "other-project"),
       "Other",
@@ -442,14 +511,19 @@ describe("what a directly paired phone reads", () => {
     const sessionSpy = vi.spyOn(store, "session");
     const allSummariesSpy = vi.spyOn(store, "allSummaries");
     const summariesSpy = vi.spyOn(store, "summaries");
+    const recentWorkspaceSpy = vi.spyOn(store, "recentWorkspaceSummaries");
+    const sessionPageSpy = vi.spyOn(store, "sessionPageSummaries");
     const projectsSpy = vi.spyOn(store, "projects");
 
     const workspace = (await mobile.request(peer, call("workspace.list"))) as {
       sessions: Array<{ id: string; projectId: string; waiting?: string }>;
     };
     expect(sessionSpy).not.toHaveBeenCalled();
-    expect(allSummariesSpy).toHaveBeenCalledTimes(1);
+    expect(allSummariesSpy).not.toHaveBeenCalled();
     expect(summariesSpy).not.toHaveBeenCalled();
+    expect(recentWorkspaceSpy).toHaveBeenCalledTimes(1);
+    expect(recentWorkspaceSpy).toHaveBeenCalledWith(20);
+    expect(sessionPageSpy).not.toHaveBeenCalled();
     expect(workspace.sessions.find((s) => s.id === session)?.waiting).toBe(
       "approval",
     );
@@ -463,6 +537,8 @@ describe("what a directly paired phone reads", () => {
     sessionSpy.mockClear();
     allSummariesSpy.mockClear();
     summariesSpy.mockClear();
+    recentWorkspaceSpy.mockClear();
+    sessionPageSpy.mockClear();
     projectsSpy.mockClear();
 
     const firstPage = (await mobile.request(
@@ -474,9 +550,14 @@ describe("what a directly paired phone reads", () => {
     };
     expect(sessionSpy).not.toHaveBeenCalled();
     expect(allSummariesSpy).not.toHaveBeenCalled();
+    expect(summariesSpy).not.toHaveBeenCalled();
+    expect(recentWorkspaceSpy).not.toHaveBeenCalled();
     expect(projectsSpy).not.toHaveBeenCalled();
-    expect(summariesSpy).toHaveBeenCalledTimes(1);
-    expect(summariesSpy).toHaveBeenCalledWith(project.id);
+    expect(sessionPageSpy).toHaveBeenCalledTimes(1);
+    expect(sessionPageSpy).toHaveBeenCalledWith(
+      project.id,
+      expect.objectContaining({ offset: 0, limit: 1, since: 0 }),
+    );
     expect(firstPage.sessions).toHaveLength(1);
     expect(firstPage.sessions[0]).toMatchObject({
       id: questionSession,
@@ -553,7 +634,7 @@ describe("what a directly paired phone reads", () => {
       text: "Write docs",
     });
     const streamed = await waiting;
-    expect(streamed.frames[0]).toMatchObject({ busy: true });
+    expect(streamed.frames[0]).toMatchObject({ busy: true, followUp: "wait" });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     turns[0].input.onEvent({
       type: "message.delta",
@@ -845,6 +926,7 @@ describe("continuing work from a directly paired phone", () => {
       conversationId: session,
     })) as { runId: string };
     expect(shown.runId).toBe(store.session(session).runId);
+    expect(shown).toMatchObject({ followUp: "wait" });
     await expect(
       send(
         "session.cancel",
@@ -1151,6 +1233,18 @@ describe("a project's pages from a directly paired phone", () => {
     return { ...context, git, send };
   };
 
+  it("refreshes search explicitly and through legacy tree reloads", async () => {
+    const { send, directory } = await repository();
+    const search = async (refresh?: boolean) =>
+      (await send("project.search", { query: "external", refresh })).results;
+    expect(await search()).toEqual([]);
+    writeFileSync(join(directory, "external.ts"), "");
+    expect(await search(true)).toHaveLength(1);
+    rmSync(join(directory, "external.ts"));
+    await send("project.files", { path: "" });
+    expect(await search()).toEqual([]);
+  });
+
   it("reads files, changes and status, and nothing outside the project", async () => {
     const { send, directory } = await repository();
     writeFileSync(join(directory, "src", "main.ts"), "one\nthree\n");
@@ -1417,12 +1511,13 @@ describe("a project's pages from a directly paired phone", () => {
     expect(reply.files[30].lines).toEqual([]);
   });
 
-  it("serves project.changes via hostGitWorkingTreeFiles without calling hostGitIndex or hostFileDiff, while project.git keeps full sync metadata", async () => {
+  it("serves project.changes via hostGitWorkingTreeFiles and project.git via hostGitSyncStatus without calling hostGitIndex or reading untracked files", async () => {
     const { send, directory, git } = await repository();
     writeFileSync(join(directory, "src", "main.ts"), "one\nchanged\n");
     writeFileSync(join(directory, "z-untracked.ts"), "u1\nu2\n");
 
     const indexSpy = vi.spyOn(workspace, "hostGitIndex");
+    const syncSpy = vi.spyOn(workspace, "hostGitSyncStatus");
     const treeSpy = vi.spyOn(workspace, "hostGitWorkingTreeFiles");
     const fileDiffSpy = vi.spyOn(workspace, "hostFileDiff");
 
@@ -1457,9 +1552,21 @@ describe("a project's pages from a directly paired phone", () => {
     expect(indexSpy).not.toHaveBeenCalled();
     expect(fileDiffSpy).not.toHaveBeenCalled();
 
-    // project.git (status) still uses hostGitIndex for full sync metadata.
+    // project.git (status) uses lightweight hostGitSyncStatus with <= 4 git calls, 0 gh calls, and 0 untracked file reads.
+    execProbes.gitCalls = [];
+    execProbes.ghCalls = [];
+    execProbes.readFiles = [];
+    execProbes.active = true;
     const statusReply = await send("project.git");
-    expect(indexSpy).toHaveBeenCalledTimes(1);
+    execProbes.active = false;
+
+    expect(indexSpy).not.toHaveBeenCalled();
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+    expect(execProbes.gitCalls.length).toBeLessThanOrEqual(4);
+    expect(execProbes.ghCalls).toHaveLength(0);
+    expect(
+      execProbes.readFiles.filter((file) => file.endsWith("z-untracked.ts")),
+    ).toHaveLength(0);
     expect(statusReply).toMatchObject({
       branch: "",
       files: 2,
@@ -1469,11 +1576,194 @@ describe("a project's pages from a directly paired phone", () => {
       ahead: 0,
       behind: 0,
       aheadOfDefault: 0,
+      canGenerate: false,
+      pr: null,
     });
 
     indexSpy.mockRestore();
+    syncSpy.mockRestore();
     treeSpy.mockRestore();
     fileDiffSpy.mockRestore();
+  });
+
+  it("caches PR status and rechecks worktree ownership on project.git, backs off on gh errors, and invalidates on sync/pr actions", async () => {
+    const { send, directory, git } = await repository();
+    const remote = realpathSync.native(
+      mkdtempSync(join(tmpdir(), "natsu-mobile-pr-remote-")),
+    );
+    cleanups.push(() => rmSync(remote, { recursive: true, force: true }));
+    execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
+    git("remote", "add", "origin", remote);
+    git("push", "-qu", "origin", "main");
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+
+    let ghOutcome:
+      | { ok: true; stdout: string }
+      | { ok: false; error: Error & Record<string, unknown> } = {
+      ok: true,
+      stdout: JSON.stringify({
+        number: 17,
+        title: "Feature PR",
+        url: "https://github.com/example/repo/pull/17",
+        state: "OPEN",
+      }),
+    };
+    execProbes.ghStub = async (args) => {
+      if (args[0] === "pr" && args[1] === "create") {
+        return {
+          stdout: "https://github.com/example/repo/pull/18\n",
+          stderr: "",
+        };
+      }
+      if (!ghOutcome.ok) throw ghOutcome.error;
+      return { stdout: ghOutcome.stdout, stderr: "" };
+    };
+
+    // On default branch (main): short-circuits with 0 gh calls.
+    execProbes.ghCalls = [];
+    execProbes.active = true;
+    const onDefault = await send("project.git");
+    execProbes.active = false;
+    expect(onDefault).toMatchObject({
+      branch: "main",
+      remote: true,
+      defaultBranch: "main",
+      pr: null,
+    });
+    expect(execProbes.ghCalls).toHaveLength(0);
+
+    // Create linked worktree on a feature branch.
+    const tree = await createHostWorktree(
+      directory,
+      "feat/mobile-cache",
+      "HEAD",
+      false,
+    );
+    cleanups.push(() => rmSync(tree.path, { recursive: true, force: true }));
+    writeFileSync(join(tree.path, "wt-untracked.ts"), "untracked-content\n");
+
+    // Cold poll on linked worktree: 1 gh call.
+    execProbes.gitCalls = [];
+    execProbes.ghCalls = [];
+    execProbes.readFiles = [];
+    execProbes.active = true;
+    const first = await send("project.git", { worktreePath: tree.path });
+    expect(first).toMatchObject({
+      branch: "feat/mobile-cache",
+      files: 1,
+      remote: true,
+      defaultBranch: "main",
+      pr: { number: 17, url: "https://github.com/example/repo/pull/17" },
+    });
+    expect(execProbes.ghCalls).toHaveLength(1);
+
+    // A warm PR lookup still checks ownership. Count status queries separately.
+    execProbes.gitCalls = [];
+    execProbes.ghCalls = [];
+    execProbes.readFiles = [];
+    const warm = await send("project.git", { worktreePath: tree.path });
+    execProbes.active = false;
+    expect(warm.pr).toEqual({
+      number: 17,
+      url: "https://github.com/example/repo/pull/17",
+    });
+    expect(execProbes.ghCalls).toHaveLength(0);
+    expect(
+      execProbes.gitCalls.filter(
+        (args) => args[0] === "worktree" && args[1] === "list",
+      ),
+    ).toHaveLength(1);
+    expect(
+      execProbes.gitCalls.filter((args) => args.includes("--git-common-dir")),
+    ).toHaveLength(1);
+    expect(
+      execProbes.gitCalls.filter(
+        (args) => args[0] !== "worktree" && !args.includes("--git-common-dir"),
+      ).length,
+    ).toBeLessThanOrEqual(4);
+    expect(
+      execProbes.readFiles.filter((file) => file.endsWith("wt-untracked.ts")),
+    ).toHaveLength(0);
+
+    // Simulate gh timeout failure after invalidation -> enters backoff and skips gh on subsequent polls.
+    invalidateHostPrCache(tree.path);
+    ghOutcome = {
+      ok: false,
+      error: Object.assign(new Error("Command timed out"), {
+        killed: true,
+        signal: "SIGTERM",
+      }),
+    };
+    execProbes.ghCalls = [];
+    execProbes.active = true;
+    expect(
+      (await send("project.git", { worktreePath: tree.path })).pr,
+    ).toBeNull();
+    expect(execProbes.ghCalls).toHaveLength(1);
+    expect(
+      (await send("project.git", { worktreePath: tree.path })).pr,
+    ).toBeNull();
+    expect(execProbes.ghCalls).toHaveLength(1);
+
+    // runGitAction("sync") clears PR cache and backoff immediately.
+    const runAction = async (params: object, id: string) => {
+      for (;;) {
+        const reply = await send("project.gitAction", params, id);
+        if (!reply?.pending) return reply;
+      }
+    };
+    ghOutcome = {
+      ok: true,
+      stdout: JSON.stringify({
+        number: 18,
+        title: "Synced PR",
+        url: "https://github.com/example/repo/pull/18",
+        state: "OPEN",
+      }),
+    };
+    await runAction(
+      {
+        action: "sync",
+        worktreePath: tree.path,
+      },
+      "sync-1",
+    );
+    execProbes.ghCalls = [];
+    const afterSync = await send("project.git", { worktreePath: tree.path });
+    expect(afterSync.pr).toEqual({
+      number: 18,
+      url: "https://github.com/example/repo/pull/18",
+    });
+    expect(execProbes.ghCalls).toHaveLength(1);
+
+    // runGitAction("pr") invalidates PR cache immediately.
+    ghOutcome = {
+      ok: true,
+      stdout: JSON.stringify({
+        number: 19,
+        title: "Created PR",
+        url: "https://github.com/example/repo/pull/19",
+        state: "OPEN",
+      }),
+    };
+    const prAction = await runAction(
+      {
+        action: "pr",
+        worktreePath: tree.path,
+      },
+      "pr-1",
+    );
+    expect(prAction).toEqual({
+      url: "https://github.com/example/repo/pull/18",
+    });
+    execProbes.ghCalls = [];
+    const afterPr = await send("project.git", { worktreePath: tree.path });
+    execProbes.active = false;
+    expect(afterPr.pr).toEqual({
+      number: 19,
+      url: "https://github.com/example/repo/pull/19",
+    });
+    expect(execProbes.ghCalls).toHaveLength(1);
   });
 });
 

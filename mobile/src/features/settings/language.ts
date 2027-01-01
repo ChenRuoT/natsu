@@ -1,4 +1,5 @@
 import Storage from "expo-sqlite/kv-store";
+import { persistPreference } from "./preferenceWrites";
 
 import {
   isLanguagePreference,
@@ -28,7 +29,7 @@ export function useLanguagePreference() {
   const preference = useLanguagePreferenceState();
   const set = (next: LanguagePreference) => {
     setLanguagePreferenceState(next);
-    void Storage.setItem(STORAGE_KEY, next);
+    persistPreference(STORAGE_KEY, next, { label: "settings.language.heading" });
   };
   return [preference, set] as const;
 }

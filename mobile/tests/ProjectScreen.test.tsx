@@ -54,8 +54,19 @@ vi.mock("expo-sqlite/kv-store", () => ({
 vi.mock("@/ui/useNativeHeaderHeight", () => ({ useNativeHeaderHeight: () => 0 }));
 vi.mock("@/features/settings/monoOnly", () => ({ useMonoOnlyLayout: () => [false] }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({ connected: !desktop.offline, pairing: desktop.owner,
-    command:desktop.command, refresh:desktop.refresh, isCurrent:(value:object) => desktop.current && value === desktop.owner }),
+  useConnection: () => ({
+    connected: !desktop.offline,
+    pairing: desktop.owner,
+    command: desktop.command,
+    refresh: desktop.refresh,
+    isCurrent: (value: object) => desktop.current && value === desktop.owner,
+  }),
+  useConnectionState: () => ({ connected: !desktop.offline, pairing: desktop.owner }),
+  useConnectionActions: () => ({
+    command: desktop.command,
+    refresh: desktop.refresh,
+    isCurrent: (value: object) => desktop.current && value === desktop.owner,
+  }),
   useMonoTools: () => false,
 }));
 vi.mock("@/features/models/useMonoModel", () => ({ useMonoModel: () => ({}) }));
@@ -273,16 +284,21 @@ vi.mock("@/features/workspace/ProjectPages", () => ({
   ProjectPages: ({ sessions }: { sessions: ReactNode }) => <>{sessions}</>,
   ProjectSwitch: () => null,
 }));
-vi.mock("@/features/workspace/WorkspaceProvider", () => ({
-  useWorkspace: () => ({
+vi.mock("@/features/workspace/WorkspaceProvider", () => {
+  const value = () => ({
     startSession: desktop.startSession,
     sendMessage: desktop.sendMessage,
     monos: ["first", "second"].map(id => ({ id, name: id, mascot: "cat", color: "blue", status: "idle", lastMessage: "Latest" })),
-  }),
-  monoConversationId: (id: string) => `mono:${id}`,
-  useConversation: (id: string | null, watching = true) => { desktop.watched = watching ? id : null; return { sync: desktop.sync, usageLimit: desktop.usageLimit, approvals: [] }; },
-  useConversationTurns: () => ({ turns: desktop.turns, hasOlder: false }),
-}));
+  });
+  return {
+    useWorkspace: value,
+    useWorkspaceActions: value,
+    useWorkspaceMonos: value,
+    monoConversationId: (id: string) => `mono:${id}`,
+    useConversation: (id: string | null, watching = true) => { desktop.watched = watching ? id : null; return { sync: desktop.sync, usageLimit: desktop.usageLimit, approvals: [] }; },
+    useConversationTurns: () => ({ turns: desktop.turns, hasOlder: false }),
+  };
+});
 vi.mock("@/features/workspace/WorkspaceMenu", () => ({
   WorkspaceMenu: ({
     value,

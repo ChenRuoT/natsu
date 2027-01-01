@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { checkoutSummary } from "@/features/workspace/checkoutSummary";
 import type { SessionSummary } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { AccessibleModal } from "@/ui/AccessibleModal";
 import { LiquidView } from "@/ui/LiquidView";
@@ -128,7 +128,7 @@ export function SessionToolbar({
   unresolved?: boolean;
   onSettings: () => void;
 }) {
-  const { archiveSession, deleteSession, renameSession } = useWorkspace();
+  const { archiveSession, deleteSession, renameSession } = useWorkspaceActions();
   const { rename } = useSessionActions(() => {});
   const styles = useStyles();
   const colors = useColors();
@@ -404,7 +404,7 @@ const useStyles = themedStyles((colors) => ({
     top: 0,
     right: 40,
     minWidth: 20,
-    height: 20,
+    minHeight: 20,
     paddingHorizontal: 4,
     borderRadius: 10,
     backgroundColor: "#ff3b30",

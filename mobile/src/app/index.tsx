@@ -1,8 +1,8 @@
 import { Redirect, router } from "expo-router";
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { readLastPlace } from "@/features/workspace/lastPlace";
 import { Pressable, Text, View } from "react-native";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceMonos, useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { SessionScreen } from "@/features/sessions/SessionScreen";
 import { useConnectionStyles } from "@/features/connection/ConnectScreen";
 import { useMonoOnlyLayout } from "@/features/settings/monoOnly";
@@ -19,9 +19,10 @@ export default function Index() {
 function WorkspaceIndex() {
   const styles = useConnectionStyles();
   const t = useT();
-  const { projects, monos } = useWorkspace();
+  const { projects } = useWorkspaceProjects();
+  const { monos } = useWorkspaceMonos();
   // Back where the user last was, while it is still on the phone.
-  const last = readLastPlace(useConnection().pairing?.desktop.fingerprint);
+  const last = readLastPlace(useConnectionState().pairing?.desktop.fingerprint);
   if (last?.kind === "project" && projects.some((project) => project.id === last.id))
     return (
       <Redirect href={{ pathname: "/project/[projectId]", params: { projectId: last.id } }} />

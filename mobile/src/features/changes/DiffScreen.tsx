@@ -1,9 +1,9 @@
 import { router, Stack } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions } from "@/features/connection/ConnectionProvider";
 import { CodeView, type CodeRow } from "@/features/files/CodeView";
 import {
   CodeHeaderTitle,
@@ -13,6 +13,7 @@ import {
 } from "@/features/files/codeScreen";
 import type { ChangedFile, FileDiffResponse } from "@/features/workspace/types";
 import { useT } from "@/i18n/i18n";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors } from "@/ui/theme";
 
 import { formatCount, splitPath, STATUS_LETTER, useDiffTheme } from "./diffTheme";
@@ -41,7 +42,7 @@ export function DiffScreen({
   const colors = useColors();
   const t = useT();
   const styles = useStyles();
-  const { command } = useConnection();
+  const { command } = useConnectionActions();
   const preloaded = (file?.lines?.length ?? 0) > 0;
   const targetPath = path ?? file?.relative;
   const canFetch = !preloaded && !!projectId && !!targetPath;
@@ -150,11 +151,11 @@ export function DiffScreen({
         <CodeView rows={rows} palette={palette} wrap={wrap} resetKey={effectivePath} />
       ) : error ? (
         <ScrollView style={styles.root} contentInsetAdjustmentBehavior="automatic">
-          <Text style={styles.note}>{error}</Text>
+          <StatusMessage style={styles.note}>{error}</StatusMessage>
         </ScrollView>
       ) : canFetch ? (
         <View style={styles.loading}>
-          <ActivityIndicator color={colors.muted} />
+          <LoadingIndicator color={colors.muted} label={t("common.loadingDiff")} />
         </View>
       ) : (
         // Opened again after the app restarted, say, with the diff gone.

@@ -1,4 +1,5 @@
 import Storage from "expo-sqlite/kv-store";
+import { persistPreference } from "./preferenceWrites";
 import { useSyncExternalStore } from "react";
 
 import type { MessageKey } from "@/i18n/i18n";
@@ -77,10 +78,9 @@ export function useNotificationPreferences() {
   const off = useSyncExternalStore(subscribe, () => (disabled ??= load()));
   const enabled = (category: NotificationCategory) => !off.includes(category);
   const setEnabled = (category: NotificationCategory, on: boolean) => {
-    disabled = on
-      ? off.filter((id) => id !== category)
-      : [...off.filter((id) => id !== category), category];
-    void Storage.setItem(STORAGE_KEY, JSON.stringify(disabled));
+    const others = (disabled ?? off).filter(id => id !== category);
+    disabled = on ? others : [...others, category];
+    persistPreference(STORAGE_KEY, JSON.stringify(disabled), { label: "app.settingsIndex.notificationsHeading" });
     listeners.forEach((listener) => listener());
   };
   return { enabled, setEnabled };

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { ChangedFile } from "@/features/workspace/types";
 import { t as tNow } from "@/i18n/i18n";
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "./ConnectionProvider";
 import { createSharedPollingStore } from "./projectPollingStore";
 export type Changes = {
   repository?: boolean;
@@ -64,7 +64,8 @@ export function resetProjectChangesStore() {
 
 /** The project checkout's changes, or a worktree's when given its path. */
 export function useProjectChanges(projectId: string, enabled: boolean, worktreePath?: string) {
-  const { command, pairing, connected } = useConnection();
+  const { command } = useConnectionActions();
+  const { pairing, connected } = useConnectionState();
   const scopeKey = keyFor(pairing?.desktop.fingerprint ?? "", projectId, worktreePath);
 
   const subscribe = useCallback(

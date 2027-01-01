@@ -785,17 +785,27 @@ pub fn save_annotated(
     image: RgbaImage,
     highest: usize,
     photo: bool,
+    pdf_page: Option<u32>,
     max_bytes: u64,
     dir: &Path,
 ) -> Result<PathBuf, String> {
     let (bytes, extension) =
         encode_within(image, photo, max_bytes).ok_or("Attachments must total 20 MB or less.")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let page = pdf_page
+        .map(|n| format!("pdf-page-{n}-"))
+        .unwrap_or_default();
     let path = dir.join(format!(
-        "annotated-{highest}-{}.{extension}",
+        "annotated-{highest}-{page}{}.{extension}",
         uuid::Uuid::new_v4()
     ));
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    let mut file = std::fs::File::create_new(&path).map_err(|e| e.to_string())?;
+    if let Err(e) = file.write_all(&bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(e.to_string());
+    }
     Ok(path)
 }
 
@@ -965,7 +975,7 @@ mod tests {
     fn a_saved_image_carries_its_highest_number_in_its_name() {
         let dir = std::env::temp_dir().join(format!("natsu-annotation-{}", uuid::Uuid::new_v4()));
         let image = RgbaImage::from_pixel(32, 24, Rgba([24, 28, 36, 255]));
-        let path = save_annotated(image.clone(), 7, false, u64::MAX, &dir).unwrap();
+        let path = save_annotated(image.clone(), 7, false, None, u64::MAX, &dir).unwrap();
         assert_eq!(
             highest_number(path.file_name().unwrap().to_str().unwrap()),
             7

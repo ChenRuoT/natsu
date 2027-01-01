@@ -38,6 +38,7 @@ import {
   type CollapseMotion,
 } from "@/ui/Collapsible";
 import { useT } from "@/i18n/i18n";
+import { LoadingIndicator } from "@/ui/StatusAnnouncement";
 import { useColors } from "@/ui/theme";
 import { usePushStarted } from "@/ui/usePushedIn";
 
@@ -104,11 +105,13 @@ export function Transcript({
 }) {
   const colors = useColors();
   const t = useT();
-  const { top, bottom: restingBottom, composerGrowth } = useSessionLayout();
+  const { top, bottom: restingBottom, composerGrowth, keyboardCover } = useSessionLayout();
   // On Android, a native inset can extend the range without lifting the
   // tail above a growing composer. Include growth in layout exactly once.
   const measureComposer = Platform.OS === "android";
   const bottom = restingBottom + (measureComposer ? composerGrowth : 0);
+  const lift = measureComposer ? keyboardCover?.lift ?? 0 : 0;
+  const measuring = measureComposer && !!keyboardCover?.measuring;
   // Android can miss transitionStart when a cached chat mounts. Yield the
   // first render to navigation, then start layout on the next frame. iOS
   // still waits for the push so layout cannot hold back its slide.
@@ -213,6 +216,8 @@ export function Transcript({
   const anchorUser = anchorTurn?.items.findLast((item) => item.type === "user");
   const anchorId = agent ? anchorTurn?.id : anchorUser?.id;
   const atEnd = useRef(true);
+  const beforeKeyboard = useRef<boolean | null>(null);
+  const previousLift = useRef(lift);
   const followRequested = useRef(false);
   const previousAnchor = useRef({ id: anchorId, user: anchorUser, top, bottom });
   const onContentInsetChange = useCallback((insets: { bottom: number }) => {
@@ -307,6 +312,18 @@ export function Transcript({
   // rather than another message to scroll to. Replies and history keep its place.
   useLayoutEffect(() => {
     updateLayout.current = update;
+    // A retained scene can have a correctly positioned composer but a list
+    // still at the old scroll offset. Follow only a reader who was at the
+    // end before this transition. A drag during it always wins.
+    if (measuring && beforeKeyboard.current === null) beforeKeyboard.current = atEnd.current;
+    // On dismissal the controller can undo the composer's growth as well
+    // as the IME's displacement, leaving the reader above the end.
+    const restoreTail = !measuring && (lift > 0 || previousLift.current > 0) && (beforeKeyboard.current ?? atEnd.current) &&
+      (beforeKeyboard.current !== null || lift !== previousLift.current);
+    if (!measuring) {
+      previousLift.current = lift;
+      beforeKeyboard.current = null;
+    }
     const previous = previousAnchor.current;
     const confirmedPending =
       !agent &&
@@ -324,10 +341,14 @@ export function Transcript({
       followRequested.current = false;
       pendingScroll.current = keepPlace ? null : "animated";
       anchoring.current = !keepPlace;
-    } else if (measureComposer && settled && atEnd.current && bottom > previous.bottom &&
+    } else if (measureComposer && focused && settled && (restoreTail || (atEnd.current && bottom > previous.bottom)) &&
         !pendingScroll.current && !anchoring.current) {
       // Follow only the reader already at the end. Leave history and an
       // active prompt anchor alone when the keyboard or an attachment opens.
+      // The final few pixels can be coalesced into the preceding scroll
+      // event, which still carried the old IME height. Keep the prior intent
+      // through that gap. Read receipts below still require actual layout.
+      if (restoreTail) atEnd.current = true;
       pendingScroll.current = "instant";
     } else if (!agent && anchoring.current && anchorIndex === 0 && (
       confirmedPending || top !== previous.top || bottom !== previous.bottom
@@ -415,11 +436,11 @@ export function Transcript({
     // A growing answer can leave the screen without a native scroll event.
     // Keep the prompt in place and offer the same jump as a manual scroll.
     if (scrollInset !== undefined || (Platform.OS === "android" && settled && focused && !pendingScroll.current))
-      showJump(!followRequested.current && height + (scrollInset ?? contentInsetBottom.current) - end > JUMP_DISTANCE);
-    if (onTailVisible || Platform.OS === "android") setTailVisible(height > 0 && end >= height - 48);
+      showJump(!followRequested.current && height + Math.max(lift, scrollInset ?? contentInsetBottom.current) - end > JUMP_DISTANCE);
+    if (onTailVisible || Platform.OS === "android") setTailVisible(height > 0 && end - lift >= height - 48);
   };
   useEffect(() => {
-    if (!read || !focused || !settled || errorPresented || !tailVisible || !turns.length) return;
+    if (!read || !focused || !settled || measuring || errorPresented || !tailVisible || !turns.length) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       const row = reply.current;
@@ -430,23 +451,23 @@ export function Transcript({
         row.measureInWindow((_, rowY, rowWidth, rowHeight) => {
           if (!cancelled && rowWidth > 0 && reply.current === row && viewport.current === screen &&
             !pendingScroll.current && offset.current + viewportHeight.current >= reportedHeight.current - 48 &&
-            replyInViewport({ y, height }, { y: rowY, height: rowHeight }, top, bottom)) read.confirm();
+            replyInViewport({ y, height }, { y: rowY, height: rowHeight }, top, bottom + lift)) read.confirm();
         });
       });
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [read, focused, settled, errorPresented, tailVisible, turns, top, bottom]);
+  }, [read, focused, settled, measuring, errorPresented, tailVisible, turns, top, bottom, lift]);
   useEffect(() => {
-    if (!onTailVisible || !tailVisible || !focused || !settled || !turns.length) return;
+    if (!onTailVisible || !tailVisible || measuring || !focused || !settled || !turns.length) return;
     // Give native layout and momentum events time to catch up to a new
     // reply. A background/covered screen or a reader paging up cancels it.
     const timer = setTimeout(() => {
       if (!pendingScroll.current && viewportHeight.current > 0 &&
-          offset.current + viewportHeight.current >= reportedHeight.current - 48)
+          offset.current + viewportHeight.current - lift >= reportedHeight.current - 48)
         onTailVisible(turns);
     }, 300);
     return () => clearTimeout(timer);
-  }, [turns, focused, settled, tailVisible, onTailVisible]);
+  }, [turns, focused, settled, measuring, lift, tailVisible, onTailVisible]);
   const follow = () => {
     if (pendingScroll.current || (!followRequested.current && (!agent || !atEnd.current))) return;
     const toEnd = (animated: boolean) => {
@@ -497,6 +518,8 @@ export function Transcript({
           // The whole window the desktop sends, in one pass.
           initialNumToRender={25}
           onScrollBeginDrag={() => {
+            if (beforeKeyboard.current !== null) beforeKeyboard.current = false;
+            if (measureComposer) atEnd.current = false;
             // A gesture can begin in the two frames before the queued scroll.
             if (Platform.OS === "android" && settled) pendingScroll.current = null;
             cancelFollow();
@@ -513,7 +536,11 @@ export function Transcript({
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           ListHeaderComponent={
             loadingOlder && Platform.OS !== "android" ? (
-              <ActivityIndicator style={styles.older} color={colors.muted} />
+              <LoadingIndicator
+                style={styles.older}
+                color={colors.muted}
+                label={t("common.loadingEarlierMessages")}
+              />
             ) : null
           }
           onScroll={(event) => {
@@ -525,7 +552,7 @@ export function Transcript({
             } = event.nativeEvent;
             const visibleEnd = contentOffset.y + layoutMeasurement.height;
             offset.current = contentOffset.y;
-            atEnd.current = visibleEnd >= contentSize.height - 48;
+            atEnd.current = visibleEnd - lift >= contentSize.height - 48;
             reportPosition(visibleEnd, contentSize.height, contentInset?.bottom ?? 0);
           }}
           scrollEventThrottle={100}
@@ -621,6 +648,7 @@ function HeldRow({
  */
 export function TranscriptLoading() {
   const colors = useColors();
+  const t = useT();
   const { top, bottom } = useSessionLayout();
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -634,7 +662,10 @@ export function TranscriptLoading() {
       entering={FadeIn.duration(200)}
       style={[styles.loading, { paddingTop: top, paddingBottom: bottom }]}
     >
-      <ActivityIndicator color={colors.muted} />
+      <LoadingIndicator
+        color={colors.muted}
+        label={t("common.loadingConversation")}
+      />
     </Animated.View>
   );
 }

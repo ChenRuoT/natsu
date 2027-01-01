@@ -1,10 +1,15 @@
 import { router, useLocalSearchParams, useNavigationContainerRef } from "expo-router";
 import { Fragment, useState } from "react";
-import { Alert, Linking, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, Linking, Platform, StyleSheet, Text, View } from "react-native";
 
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { useT } from "@/i18n/i18n";
 import { richText } from "@/i18n/rich";
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import {
+  useCatalogSyncTime,
+  useConnectionActions,
+  useConnectionState,
+} from "@/features/connection/ConnectionProvider";
 import { MONOS_ENABLED } from "@/features/connection/selection";
 import { useNotificationsBlocked } from "@/features/notifications/SessionNotifications";
 import { useAppearancePreference } from "@/features/settings/appearance";
@@ -20,11 +25,12 @@ import {
 } from "@/features/settings/notifications";
 import { useOpenSessionAfterStarting } from "@/features/settings/newSessions";
 import { useChangeLayout, useMonoOnlyLayout } from "@/features/settings/monoOnly";
-import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
+import { SettingsPage, SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { Icon, type IconName } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, THEMES, useColors, useTheme } from "@/ui/theme";
 
 const CATEGORY_ICONS: Record<NotificationCategory, IconName> = {
@@ -34,13 +40,30 @@ const CATEGORY_ICONS: Record<NotificationCategory, IconName> = {
   monoMessages: "chat",
 };
 
+function AndroidNotificationStatus() {
+  const { connected } = useConnectionState();
+  const synced = useCatalogSyncTime();
+  const t = useT();
+  const styles = useStyles();
+  const colors = useColors();
+  return (
+    <Text style={[styles.note, { color: colors.content }]}>
+      {connected ? t("app.settingsIndex.online") : t("app.settingsIndex.offline")}
+      {" · "}
+      {synced === undefined ? t("app.settingsIndex.notSynced")
+        : t("app.settingsIndex.lastSync", { time: new Date(synced).toLocaleString() })}
+      {"\n"}{t("app.settingsIndex.androidAlerts")}
+    </Text>
+  );
+}
+
 export default function SettingsScreen() {
   const colors = useColors();
   const styles = useStyles();
   const t = useT();
   // The project open under settings, whose chat background it sets.
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
-  const project = projectForRoute(useWorkspace().projects, projectId);
+  const project = projectForRoute(useWorkspaceProjects().projects, projectId);
   const [appearance] = useAppearancePreference();
   const theme = THEMES[useTheme()].label;
   const defaultModel = useDefaultModel();
@@ -63,9 +86,10 @@ export default function SettingsScreen() {
       reset: () => navigation.reset({ index: 0, routes: [{ name: "index" }] }),
     });
   };
-  // Both pages act on the project open under settings.
-  const params = project ? { projectId: project.id } : {};
-  const connection = useConnection();
+  // Preserve the route even if the project has become unavailable.
+  const params = projectId ? { projectId: project?.id ?? projectId } : {};
+  const connection = useConnectionState();
+  const actions = useConnectionActions();
   const selected = connection.selection;
   const disconnect = () =>
     Alert.alert(
@@ -77,7 +101,7 @@ export default function SettingsScreen() {
           text: t("app.settingsIndex.disconnect"),
           style: "destructive",
           onPress: () => {
-            void connection
+            void actions
               .disconnect()
               .then(() => router.replace("/"))
               .catch((reason) =>
@@ -89,6 +113,7 @@ export default function SettingsScreen() {
     );
   return (
     <SettingsPage>
+      <PreferenceStatus />
       <View style={styles.desktop}>
         <Icon
           name={connection.connected ? "computer" : "computerOff"}
@@ -96,7 +121,7 @@ export default function SettingsScreen() {
           color={connection.connected ? colors.content : colors.muted}
         />
         <View style={styles.desktopText}>
-          <Text style={styles.desktopName} numberOfLines={1}>
+          <Text style={styles.desktopName}>
             {connection.pairing?.desktop.name}
           </Text>
           <Text style={styles.desktopStatus}>
@@ -117,6 +142,7 @@ export default function SettingsScreen() {
               <SettingsRow
                 icon="computer"
                 label={desktop.name}
+                accessibilityState={{ selected: current }}
                 showChevron={false}
                 accessory={
                   current ? <Icon name="check" size={18} color={colors.accent} /> : undefined
@@ -125,7 +151,7 @@ export default function SettingsScreen() {
                   current
                     ? undefined
                     : () =>
-                        void connection
+                        void actions
                           .switchTo(desktop.fingerprint)
                           .then(() => router.replace("/"))
                 }
@@ -138,39 +164,64 @@ export default function SettingsScreen() {
           icon="add"
           label={t("app.settingsIndex.pairAnother")}
           showChevron={false}
-          onPress={() => connection.setAdding(true)}
+          onPress={() => actions.setAdding(true)}
         />
       </View>
+
+      <SectionHeading style={styles.heading}>{t("app.settingsIndex.workspaceHeading")}</SectionHeading>
+      <View style={styles.card}>
+        <SettingsRow
+          icon="folder"
+          label={
+            MONOS_ENABLED
+              ? t("app.settingsIndex.projectsAndMonos")
+              : t("app.settingsIndex.projects")
+          }
+          value={String(
+            (selected?.projectIds.length ?? 0) +
+              (MONOS_ENABLED ? (selected?.monoIds.length ?? 0) : 0),
+          )}
+          onPress={() => router.push("/settings/workspace")}
+        />
+        <View style={styles.divider} />
+        <SettingsRow
+          icon="computer"
+          label={t("app.settingsIndex.reconnect")}
+          showChevron={false}
+          onPress={() => void actions.refresh()}
+        />
+        <View style={styles.divider} />
+        <SettingsRow
+          icon="computerOff"
+          label={t("app.settingsIndex.disconnectDesktop")}
+          showChevron={false}
+          destructive
+          onPress={disconnect}
+        />
+      </View>
+
+      {MONOS_ENABLED ? <Text style={styles.note}>{t("app.settingsIndex.visibleNote")}</Text> : null}
+      {connection.error ? (
+        <StatusMessage style={styles.error}>{connection.error}</StatusMessage>
+      ) : null}
 
       <SectionHeading style={styles.heading}>{t("app.settingsIndex.notificationsHeading")}</SectionHeading>
       <View style={styles.card}>
         {NOTIFICATION_CATEGORIES.map((category, index) => (
           <Fragment key={category.id}>
             {index > 0 ? <View style={styles.divider} /> : null}
-            <SettingsRow
+            <SettingsToggle
               icon={CATEGORY_ICONS[category.id]}
               label={t(category.labelKey)}
-              onPress={() =>
-                notifications.setEnabled(
-                  category.id,
-                  !notifications.enabled(category.id),
-                )
-              }
-              accessory={
-                <Switch
-                  value={notifications.enabled(category.id)}
-                  onValueChange={(on) =>
-                    notifications.setEnabled(category.id, on)
-                  }
-                  trackColor={{ true: colors.accent }}
-                />
-              }
+              checked={notifications.enabled(category.id)}
+              change={on => notifications.setEnabled(category.id, on)}
             />
           </Fragment>
         ))}
       </View>
+      {Platform.OS === "android" ? <AndroidNotificationStatus /> : null}
       {blocked ? (
-        <Text style={styles.note} onPress={() => void Linking.openSettings()}>
+        <Text accessibilityRole="link" style={[styles.note, { color: colors.content }]} onPress={() => void Linking.openSettings()}>
           {richText(t("app.settingsIndex.blockedNote"), {
             link: (chunk) => <Text style={{ color: colors.accent }}>{chunk}</Text>,
           })}
@@ -198,7 +249,10 @@ export default function SettingsScreen() {
             router.push({ pathname: "/settings/appearance", params })
           }
         />
-        <View style={styles.divider} />
+      </View>
+
+      <SectionHeading style={styles.heading}>{t("app.settingsIndex.newSessionsHeading")}</SectionHeading>
+      <View style={styles.card}>
         <SettingsRow
           icon="robot"
           label={t("app.settingsIndex.providersLabel")}
@@ -221,21 +275,17 @@ export default function SettingsScreen() {
           }
         />
       </View>
+      {connection.pairing ? <Text style={styles.note}>
+        {t("app.settingsIndex.defaultsScope", { computer: connection.pairing.desktop.name })}
+      </Text> : null}
 
-      <SectionHeading style={styles.heading}>{t("app.settingsIndex.newSessionsHeading")}</SectionHeading>
-      <View style={styles.card}>
-        <SettingsRow
+      <View style={[styles.card, styles.lastCard]}>
+        <SettingsToggle
           icon="chat"
           label={t("app.settingsIndex.openAfterStartingLabel")}
-          onPress={() => setOpenAfterStarting(!openAfterStarting)}
-          accessory={
-            <Switch
-              accessibilityLabel={t("app.settingsIndex.openAfterStartingA11y")}
-              value={openAfterStarting}
-              onValueChange={setOpenAfterStarting}
-              trackColor={{ true: colors.accent }}
-            />
-          }
+          hint={t("app.settingsIndex.openAfterStartingA11y")}
+          checked={openAfterStarting}
+          change={setOpenAfterStarting}
         />
       </View>
       <Text style={styles.note}>
@@ -246,62 +296,17 @@ export default function SettingsScreen() {
         <>
           <SectionHeading style={styles.heading}>{t("app.settingsIndex.layoutHeading")}</SectionHeading>
           <View style={styles.card}>
-            <SettingsRow
+            <SettingsToggle
               icon="chat"
               label={t("app.settingsIndex.monosOnly")}
-              onPress={() => changeLayout(!(picked ?? monoOnly))}
-              accessory={
-                <Switch
-                  accessibilityLabel={t("app.settingsIndex.monosOnly")}
-                  value={picked ?? monoOnly}
-                  onValueChange={changeLayout}
-                  trackColor={{ true: colors.accent }}
-                />
-              }
+              checked={picked ?? monoOnly}
+              change={changeLayout}
             />
           </View>
           <Text style={styles.note}>
             {t("app.settingsIndex.monosOnlyNote")}
           </Text>
         </>
-      ) : null}
-
-      <SectionHeading style={styles.heading}>{t("app.settingsIndex.workspaceHeading")}</SectionHeading>
-      <View style={styles.card}>
-        <SettingsRow
-          icon="folder"
-          label={
-            MONOS_ENABLED
-              ? t("app.settingsIndex.projectsAndMonos")
-              : t("app.settingsIndex.projects")
-          }
-          value={String(
-            (selected?.projectIds.length ?? 0) +
-              (MONOS_ENABLED ? (selected?.monoIds.length ?? 0) : 0),
-          )}
-          onPress={() => router.push("/settings/workspace")}
-        />
-        <View style={styles.divider} />
-        <SettingsRow
-          icon="computer"
-          label={t("app.settingsIndex.reconnect")}
-          showChevron={false}
-          onPress={() => void connection.refresh()}
-        />
-      </View>
-
-      <View style={[styles.card, styles.lastCard]}>
-        <SettingsRow
-          icon="computerOff"
-          label={t("app.settingsIndex.disconnectDesktop")}
-          showChevron={false}
-          destructive
-          onPress={disconnect}
-        />
-      </View>
-
-      {connection.error ? (
-        <Text style={styles.error}>{connection.error}</Text>
       ) : null}
     </SettingsPage>
   );
