@@ -985,6 +985,75 @@ it("preserves exact error messages for all selected-path boundary and error case
   }
 });
 
+it("checks both batch roots and isolates invalid paths at the blob limit", async () => {
+  const { commands, repo, home } = fixture();
+  const { cwd, write, git } = repo();
+  const names = [
+    "-字 [1].txt",
+    ...(process.platform === "win32"
+      ? []
+      : ["line\nbreak", "literal\\name", "tab\tfile"]),
+  ];
+  const limit = 1024 * 1024;
+  write("exact", "a".repeat(limit));
+  write("over", "a".repeat(limit + 1));
+  for (const name of names) write(name, "before");
+  git("add", ".");
+  git("commit", "-qm", "boundaries");
+  const sha = git("rev-parse", "HEAD");
+  for (const name of names) write(name, "after");
+  write("exact", "new");
+  write("over", "new");
+  const relatives = [
+    "over",
+    "../host.db",
+    "exact",
+    ".git/config",
+    "bad\0path",
+    ...names,
+  ];
+  const files = relatives.map((relative) => ({ relative, staged: false }));
+  for (const command of [
+    "git_file_diffs_batch",
+    "git_commit_file_diffs_batch",
+  ]) {
+    await expect(
+      commands.run(command, { cwd: home, sha, relatives, files }),
+    ).rejects.toThrow("outside");
+    const { items } = (await commands.run(command, {
+      cwd,
+      sha,
+      relatives,
+      files,
+    })) as { items: unknown[] };
+    const commit = command === "git_commit_file_diffs_batch";
+    expect(items).toHaveLength(relatives.length);
+    expect(items[0]).toMatchObject({
+      ok: true,
+      diff: { tooLarge: true, current: "", original: "" },
+    });
+    for (const i of [1, 3, 4])
+      expect(items[i]).toMatchObject({ ok: false, error: expect.any(String) });
+    expect(items[2]).toMatchObject({
+      ok: true,
+      diff: {
+        tooLarge: false,
+        [commit ? "current" : "original"]: "a".repeat(limit),
+      },
+    });
+    for (const [i, relative] of names.entries()) {
+      expect(items[i + 5]).toMatchObject({
+        ok: true,
+        diff: {
+          relative,
+          original: commit ? "" : "before",
+          current: commit ? "before" : "after",
+        },
+      });
+    }
+  }
+});
+
 it("runs git_file_diffs_batch and git_commit_file_diffs_batch with constant git subprocesses and byte-budget slicing", async () => {
   const { commands, repo } = fixture();
   const { cwd, git, write } = repo("batch-diffs");
@@ -1157,8 +1226,18 @@ it("runs git_file_diffs_batch and git_commit_file_diffs_batch with constant git 
   expect(sliced.items.length).toBeLessThan(largeNames.length);
   expect(sliced.nextOffset).toBe(sliced.items.length);
   expect(Buffer.byteLength(JSON.stringify(sliced), "utf8")).toBeLessThan(
-    16 * 1024 * 1024,
+    12 * 1024 * 1024,
   );
+  const rest = largeNames.slice(sliced.items.length);
+  await expect(
+    commands.run("git_file_diffs_batch", {
+      cwd,
+      files: rest.map((relative) => ({ relative })),
+    }),
+  ).resolves.toMatchObject({
+    nextOffset: null,
+    items: rest.map((relative) => ({ ok: true, diff: { relative } })),
+  });
 
   // 5. Rejects > MAX_DIFF_BATCH_FILES and invalid commit sha.
   await expect(

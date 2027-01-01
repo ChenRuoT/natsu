@@ -58,14 +58,15 @@ pub(crate) fn is_outdated(error: &str) -> bool {
 
 fn workspace_error(error: String) -> String {
     let lower = error.to_ascii_lowercase();
-    if [
-        "unsupported host method",
-        "unsupported remote operation",
-        "unsupported workspace command",
-    ]
-    .iter()
-    .any(|message| lower.contains(message))
-    {
+    let message = lower
+        .strip_prefix("host rejected request: ")
+        .unwrap_or(&lower);
+    if matches!(
+        message,
+        "unsupported host method"
+            | "unsupported remote operation"
+            | "unsupported workspace command"
+    ) {
         OUTDATED.into()
     } else {
         error

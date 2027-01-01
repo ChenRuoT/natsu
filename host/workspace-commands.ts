@@ -20,6 +20,7 @@ import {
   join,
   relative,
   resolve,
+  sep,
 } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -1376,10 +1377,9 @@ export class WorkspaceCommands {
     const specs: string[] = [];
     for (const entry of relativesInput) {
       try {
-        const path = relative(root, workspacePath(root, entry)).replace(
-          /\\/g,
-          "/",
-        );
+        const path = relative(root, workspacePath(root, entry))
+          .split(sep)
+          .join("/");
         const parentSpec = parent ? `${parent}:${path}` : null;
         const currentSpec = `${sha}:${path}`;
         if (parentSpec) specs.push(parentSpec);

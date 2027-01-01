@@ -8,7 +8,6 @@ use std::{
     io::{Read, Write},
     path::Path,
     process::Stdio,
-    sync::{Mutex, OnceLock},
 };
 
 /// fs.rs `MAX_TEXT_FILE_BYTES`: larger sides show as too large to diff.
@@ -222,39 +221,6 @@ pub(super) const REMOTE_VERSION_FILES: usize = 1000;
 /// Default batch size for remote diff RPCs, aligned with desktop `DIFF_BATCH_SIZE`.
 pub(super) const REMOTE_DIFF_BATCH_SIZE: usize = 32;
 
-static OUTDATED_BATCH_COMMANDS: OnceLock<Mutex<HashSet<(String, &'static str)>>> = OnceLock::new();
-
-fn is_batch_command_outdated(cwd: &Path, command: &'static str) -> bool {
-    let Some(env) = cwd
-        .to_str()
-        .and_then(crate::remote::parse_remote_path)
-        .map(|remote| remote.environment_id)
-    else {
-        return false;
-    };
-    OUTDATED_BATCH_COMMANDS
-        .get_or_init(|| Mutex::new(HashSet::new()))
-        .lock()
-        .map(|guard| guard.contains(&(env, command)))
-        .unwrap_or(false)
-}
-
-fn mark_batch_command_outdated(cwd: &Path, command: &'static str) {
-    let Some(env) = cwd
-        .to_str()
-        .and_then(crate::remote::parse_remote_path)
-        .map(|remote| remote.environment_id)
-    else {
-        return;
-    };
-    if let Ok(mut guard) = OUTDATED_BATCH_COMMANDS
-        .get_or_init(|| Mutex::new(HashSet::new()))
-        .lock()
-    {
-        guard.insert((env, command));
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RemoteFileDiffBatchItem {
@@ -314,32 +280,11 @@ fn remote_commit_file_diff_single(
         .map_err(|error| format!("Invalid remote workspace response: {error}"))
 }
 
-#[cfg(test)]
 pub(super) fn remote_file_diffs_batch(
     cwd: &Path,
     requests: &[FileDiffRequest<'_>],
     request: RemoteRequest,
 ) -> Result<Vec<Result<FileDiff, String>>, String> {
-    remote_file_diffs_batch_with_outdated(cwd, requests, false, request).map(|(diffs, _)| diffs)
-}
-
-fn remote_file_diffs_batch_with_outdated(
-    cwd: &Path,
-    requests: &[FileDiffRequest<'_>],
-    known_outdated: bool,
-    request: RemoteRequest,
-) -> Result<(Vec<Result<FileDiff, String>>, bool), String> {
-    if requests.is_empty() {
-        return Ok((Vec::new(), known_outdated));
-    }
-    if known_outdated {
-        let out = requests
-            .iter()
-            .map(|req| remote_file_diff_single(cwd, req.relative, req.staged, request))
-            .collect();
-        return Ok((out, true));
-    }
-
     let mut out = Vec::with_capacity(requests.len());
     let mut cursor = 0usize;
     while cursor < requests.len() {
@@ -370,7 +315,7 @@ fn remote_file_diffs_batch_with_outdated(
                         request,
                     ));
                 }
-                return Ok((out, true));
+                return Ok(out);
             }
             raw => raw?,
         };
@@ -394,38 +339,15 @@ fn remote_file_diffs_batch_with_outdated(
         }
         cursor += consumed;
     }
-    Ok((out, false))
+    Ok(out)
 }
 
-#[cfg(test)]
 pub(super) fn remote_commit_file_diffs_batch(
     cwd: &Path,
     sha: &str,
     relatives: &[&str],
     request: RemoteRequest,
 ) -> Result<Vec<Result<FileDiff, String>>, String> {
-    remote_commit_file_diffs_batch_with_outdated(cwd, sha, relatives, false, request)
-        .map(|(diffs, _)| diffs)
-}
-
-fn remote_commit_file_diffs_batch_with_outdated(
-    cwd: &Path,
-    sha: &str,
-    relatives: &[&str],
-    known_outdated: bool,
-    request: RemoteRequest,
-) -> Result<(Vec<Result<FileDiff, String>>, bool), String> {
-    if relatives.is_empty() {
-        return Ok((Vec::new(), known_outdated));
-    }
-    if known_outdated {
-        let out = relatives
-            .iter()
-            .map(|relative| remote_commit_file_diff_single(cwd, sha, relative, request))
-            .collect();
-        return Ok((out, true));
-    }
-
     let mut out = Vec::with_capacity(relatives.len());
     let mut cursor = 0usize;
     while cursor < relatives.len() {
@@ -443,7 +365,7 @@ fn remote_commit_file_diffs_batch_with_outdated(
                 for &relative in &relatives[cursor..] {
                     out.push(remote_commit_file_diff_single(cwd, sha, relative, request));
                 }
-                return Ok((out, true));
+                return Ok(out);
             }
             raw => raw?,
         };
@@ -467,7 +389,7 @@ fn remote_commit_file_diffs_batch_with_outdated(
         }
         cursor += consumed;
     }
-    Ok((out, false))
+    Ok(out)
 }
 
 type RemoteRequest<'a> =
@@ -746,17 +668,7 @@ pub fn file_diffs_batch(
         return Ok(Vec::new());
     }
     if remote_workspace::is_remote(cwd) {
-        let known_outdated = is_batch_command_outdated(cwd, "git_file_diffs_batch");
-        let (diffs, outdated) = remote_file_diffs_batch_with_outdated(
-            cwd,
-            requests,
-            known_outdated,
-            &mut remote_workspace::run_remote_command,
-        )?;
-        if outdated && !known_outdated {
-            mark_batch_command_outdated(cwd, "git_file_diffs_batch");
-        }
-        return Ok(diffs);
+        return remote_file_diffs_batch(cwd, requests, &mut remote_workspace::run_remote_command);
     }
     let root = expand_home(cwd);
     if !git_is_work_tree(&root) {
@@ -1009,18 +921,12 @@ pub fn commit_file_diffs_batch(
         return Ok(Vec::new());
     }
     if remote_workspace::is_remote(cwd) {
-        let known_outdated = is_batch_command_outdated(cwd, "git_commit_file_diffs_batch");
-        let (diffs, outdated) = remote_commit_file_diffs_batch_with_outdated(
+        return remote_commit_file_diffs_batch(
             cwd,
             sha,
             relatives,
-            known_outdated,
             &mut remote_workspace::run_remote_command,
-        )?;
-        if outdated && !known_outdated {
-            mark_batch_command_outdated(cwd, "git_commit_file_diffs_batch");
-        }
-        return Ok(diffs);
+        );
     }
     let root = expand_home(cwd);
     if !git_is_work_tree(&root) {
