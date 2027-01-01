@@ -603,6 +603,7 @@ impl Shell {
                 self.store_write("set the reminder", cx, move |s| {
                     s.set_reminders(&ids, due_at)
                 });
+                self.note_reminder_created(cx);
             }
             "folder-new" => {
                 let folder = format!("{:x}", natsu_core::time::now_ms() ^ ((id as u64) << 40));
