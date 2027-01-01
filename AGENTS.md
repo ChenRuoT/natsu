@@ -62,6 +62,8 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 ## 4. Core Subsystems Quick Reference
 
 ### 4.1 Local Storage, State & IPC (Natsu Isolated Paths)
+
+Mobile model and access defaults use the paired computer fingerprint and its device ID (`mobile/src/features/settings/modelStorage.ts`). Keep phone-wide settings independent, and see [local state and limits](docs/android-mesh-sync.md#local-state-and-limits) for upgrades and write failures.
 - **SQLite & AppData**: `<app_data_dir>/com.chenruot.natsu/natsu.db` (`%APPDATA%\com.chenruot.natsu\natsu.db` on Windows), plus `mobile-access.json`, `provider-accounts/`, `codex-monos/`.
 - **Windows Codex Mono credentials** are handled in `crates/natsu-core/src/mono/windows_auth.rs`. Keep `auth.json` and `.credentials.json` out of generic hard-linking. Verify upgrades per [M5](docs/native/verification.md).
 - **GPUI Data**: Release uses the installed `natsu.db`, the same file the Tauri app used, + sidecar `<db>.gpui.sqlite3`; Dev uses `NATSU_NATIVE_DATA_DIR` or `<LOCALAPPDATA>/Natsu Development/natsu.db`.

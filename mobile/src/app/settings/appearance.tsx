@@ -28,6 +28,7 @@ import {
   type AppearancePreference,
 } from "@/features/settings/appearance";
 import { useLanguagePreference } from "@/features/settings/language";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { LOCALE_NAMES, useT, type LanguagePreference } from "@/i18n/i18n";
 import { SettingsPage, SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
 import { useCollapsedToolCalls } from "@/features/settings/toolCalls";
@@ -62,6 +63,7 @@ export default function AppearanceScreen() {
   const project = projectForRoute(useWorkspace().projects, projectId);
   return (
     <SettingsPage>
+      <PreferenceStatus />
       <LanguageList />
       {project ? (
         <>
