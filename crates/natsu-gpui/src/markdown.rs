@@ -1577,7 +1577,16 @@ mod file_link_tests {
             PathExistence::Pending
         });
         assert!(has_pending);
-        assert_eq!(probed, vec!["/proj-a/Cargo.toml", "/proj-b/Cargo.toml"]);
+        assert_eq!(
+            probed
+                .iter()
+                .map(std::path::PathBuf::from)
+                .collect::<Vec<_>>(),
+            vec![
+                std::path::Path::new("/proj-a").join("Cargo.toml"),
+                std::path::Path::new("/proj-b").join("Cargo.toml"),
+            ]
+        );
         let Part::Text { runs, .. } = row.part else {
             panic!()
         };
