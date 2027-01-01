@@ -508,6 +508,46 @@ fn dominant_kind(calls: &[ToolCall]) -> &'static str {
     best.0
 }
 
+fn tool_step(source: &Source, at: usize, call: &ToolCall) -> Value {
+    let mut step = json!({"id": format!("r{at}"), "label": tool_label(call, source.cwd)});
+    let issue = match call.state {
+        ToolState::Cancelled => "cancelled",
+        ToolState::Failed => "failed",
+        _ => return step,
+    };
+    step["failed"] = true.into(); // Older phones only know the boolean.
+    step["issue"] = issue.into();
+    step
+}
+
+/// Summarize before clipping the detail window. A fallback can succeed
+/// without erasing an earlier error, even after the last row slot is used.
+fn phase_details(mut phase: Value, mut steps: Vec<Value>, budget: &mut usize) -> Value {
+    let mut issues = Vec::new();
+    for step in &steps {
+        if let Some(issue) = step.get("issue")
+            && !issues.contains(issue)
+        {
+            issues.push(issue.clone());
+        }
+    }
+    let keep = steps.len().min(*budget);
+    *budget -= keep;
+    if !issues.is_empty() {
+        phase["issues"] = Value::Array(issues);
+    } else if steps.len() == 1 {
+        phase["steps"] = json!([]);
+        return phase;
+    }
+    let omitted = steps.len() - keep;
+    if omitted > 0 {
+        phase["omittedSteps"] = omitted.into();
+        steps.drain(..omitted);
+    }
+    phase["steps"] = Value::Array(steps);
+    phase
+}
+
 /// One phase as the desktop groups it (`phases::collect`), titled as its
 /// header is (`activity::summary`). A lone step is its own row, not a group.
 fn phase(
@@ -528,47 +568,41 @@ fn phase(
             let Ok(call) = serde_json::from_str::<ToolCall>(&text) else {
                 continue;
             };
-            let mut step =
-                object(json!({"id": format!("r{at}"), "label": tool_label(&call, source.cwd)}));
-            if matches!(call.state, ToolState::Failed | ToolState::Cancelled) {
-                step.insert("failed".into(), true.into());
-            }
-            step
+            tool_step(source, at, &call)
         } else {
             let summary = desk::tasks::prose_summary(&text);
-            object(json!({
+            json!({
                 "id": format!("r{at}"),
                 "label": if summary.is_empty() { "Thinking".into() } else { summary },
-            }))
+            })
         };
-        steps.push(Value::Object(step));
+        steps.push(step);
     }
     let id = format!("p{}", group.start);
     let kind = dominant_kind(&group.calls);
-    if steps.len() == 1 {
-        let title = steps[0]["label"].clone();
-        *budget = budget.saturating_sub(1);
-        return json!({"id": id, "kind": kind, "title": title, "steps": []});
-    }
-    let title = if group.calls.is_empty() {
+    let title = if steps.len() == 1 {
+        steps[0]["label"].as_str().unwrap_or_default().to_owned()
+    } else if group.calls.is_empty() {
         if active { "Thinking…" } else { "Thought" }.to_owned()
     } else {
         crate::activity::summary(&group.calls, active).0
     };
-    let keep = steps.len().min(*budget);
-    *budget -= keep;
-    steps.drain(..steps.len() - keep);
-    json!({"id": id, "kind": kind, "title": title, "steps": steps})
+    phase_details(
+        json!({"id": id, "kind": kind, "title": title}),
+        steps,
+        budget,
+    )
 }
 
 /// A standalone call: a delegated run pinned outside the work.
-fn lone_phase(source: &Source, at: usize, call: &ToolCall) -> Value {
-    json!({
+fn lone_phase(source: &Source, at: usize, call: &ToolCall, budget: &mut usize) -> Value {
+    let step = tool_step(source, at, call);
+    let phase = json!({
         "id": format!("p{at}"),
         "kind": work_kind(call),
-        "title": tool_label(call, source.cwd),
-        "steps": [],
-    })
+        "title": step["label"],
+    });
+    phase_details(phase, vec![step], budget)
 }
 
 fn task_list(at: usize, call: &ToolCall) -> Option<Value> {
@@ -697,9 +731,9 @@ fn agent_turn(source: &Source, turn: &Turn, live: bool) -> Value {
                 close(&mut work, &mut items);
                 items.push(list);
             } else if !matches!(call.panel(), Some(Panel::Tasks(_))) {
-                let (_, phases, _, _) =
+                let (_, phases, _, budget) =
                     work.get_or_insert_with(|| (at, Vec::new(), false, MAX_STEPS));
-                phases.push(lone_phase(source, at, &call));
+                phases.push(lone_phase(source, at, &call, budget));
             }
             continue;
         }
@@ -1323,6 +1357,34 @@ mod tests {
     }
 
     #[test]
+    fn tool_outcomes_survive_folding_clipping_and_history_reload() {
+        for (state, issue) in [
+            (ToolState::Failed, "failed"),
+            (ToolState::Cancelled, "cancelled"),
+        ] {
+            let rows = [
+                row("user", "Check it"),
+                tool("Read", json!({"file_path": "/repo/a"}), state),
+                row("assistant", "Fallback answer."),
+            ];
+            let infos = HashMap::new();
+            let source = source(&rows, &infos, false);
+            let turn = &all(&source)[0];
+            let phase = &turn["items"][1]["entries"][0];
+            assert_eq!(phase["issues"], json!([issue]));
+            assert_eq!(phase["steps"][0]["failed"], true);
+            assert_eq!(phase["steps"][0]["issue"], issue);
+            let mut budget = 0;
+            let step = &phase["steps"][0];
+            let clipped = phase_details(json!({}), vec![step.clone()], &mut budget);
+            assert_eq!(clipped["issues"], json!([issue]));
+            assert_eq!(clipped["steps"], json!([]));
+            assert_eq!(clipped["omittedSteps"], 1);
+            assert_eq!(turn["items"][2]["text"], "Fallback answer.");
+        }
+    }
+
+    #[test]
     fn answered_work_folds_into_the_header() {
         let rows = [
             row("user", "Fix it"),
@@ -1353,6 +1415,7 @@ mod tests {
         assert_eq!(steps.len(), 2);
         assert!(steps[0]["label"].as_str().unwrap().starts_with("Read"));
         assert_eq!(steps[1]["failed"], true);
+        assert_eq!(entries[1]["issues"], json!(["failed"]));
         assert_eq!(turn["items"][2]["text"], "Fixed.");
         assert_eq!(turn["copyText"], "Let me look.\n\nFixed.");
         // Legacy turns without timing still settle, without an invented duration.
