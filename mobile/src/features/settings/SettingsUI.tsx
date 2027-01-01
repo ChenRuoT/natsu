@@ -99,6 +99,7 @@ export function SettingsRow({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={accessibilityState}
+      disabled={accessibilityState?.disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
