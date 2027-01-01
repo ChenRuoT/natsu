@@ -511,14 +511,19 @@ describe("what a directly paired phone reads", () => {
     const sessionSpy = vi.spyOn(store, "session");
     const allSummariesSpy = vi.spyOn(store, "allSummaries");
     const summariesSpy = vi.spyOn(store, "summaries");
+    const recentWorkspaceSpy = vi.spyOn(store, "recentWorkspaceSummaries");
+    const sessionPageSpy = vi.spyOn(store, "sessionPageSummaries");
     const projectsSpy = vi.spyOn(store, "projects");
 
     const workspace = (await mobile.request(peer, call("workspace.list"))) as {
       sessions: Array<{ id: string; projectId: string; waiting?: string }>;
     };
     expect(sessionSpy).not.toHaveBeenCalled();
-    expect(allSummariesSpy).toHaveBeenCalledTimes(1);
+    expect(allSummariesSpy).not.toHaveBeenCalled();
     expect(summariesSpy).not.toHaveBeenCalled();
+    expect(recentWorkspaceSpy).toHaveBeenCalledTimes(1);
+    expect(recentWorkspaceSpy).toHaveBeenCalledWith(20);
+    expect(sessionPageSpy).not.toHaveBeenCalled();
     expect(workspace.sessions.find((s) => s.id === session)?.waiting).toBe(
       "approval",
     );
@@ -532,6 +537,8 @@ describe("what a directly paired phone reads", () => {
     sessionSpy.mockClear();
     allSummariesSpy.mockClear();
     summariesSpy.mockClear();
+    recentWorkspaceSpy.mockClear();
+    sessionPageSpy.mockClear();
     projectsSpy.mockClear();
 
     const firstPage = (await mobile.request(
@@ -543,9 +550,14 @@ describe("what a directly paired phone reads", () => {
     };
     expect(sessionSpy).not.toHaveBeenCalled();
     expect(allSummariesSpy).not.toHaveBeenCalled();
+    expect(summariesSpy).not.toHaveBeenCalled();
+    expect(recentWorkspaceSpy).not.toHaveBeenCalled();
     expect(projectsSpy).not.toHaveBeenCalled();
-    expect(summariesSpy).toHaveBeenCalledTimes(1);
-    expect(summariesSpy).toHaveBeenCalledWith(project.id);
+    expect(sessionPageSpy).toHaveBeenCalledTimes(1);
+    expect(sessionPageSpy).toHaveBeenCalledWith(
+      project.id,
+      expect.objectContaining({ offset: 0, limit: 1, since: 0 }),
+    );
     expect(firstPage.sessions).toHaveLength(1);
     expect(firstPage.sessions[0]).toMatchObject({
       id: questionSession,
@@ -1220,6 +1232,18 @@ describe("a project's pages from a directly paired phone", () => {
       }) as Promise<any>;
     return { ...context, git, send };
   };
+
+  it("refreshes search explicitly and through legacy tree reloads", async () => {
+    const { send, directory } = await repository();
+    const search = async (refresh?: boolean) =>
+      (await send("project.search", { query: "external", refresh })).results;
+    expect(await search()).toEqual([]);
+    writeFileSync(join(directory, "external.ts"), "");
+    expect(await search(true)).toHaveLength(1);
+    rmSync(join(directory, "external.ts"));
+    await send("project.files", { path: "" });
+    expect(await search()).toEqual([]);
+  });
 
   it("reads files, changes and status, and nothing outside the project", async () => {
     const { send, directory } = await repository();
