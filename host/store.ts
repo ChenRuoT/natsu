@@ -47,6 +47,21 @@ export type SaveOptions = {
   incremental?: boolean;
 };
 
+export type SessionPageOptions = {
+  offset?: number;
+  limit: number;
+  since?: number;
+  hiddenHarnesses?: string[];
+  query?: string;
+  /** Optional predicate applied to each candidate summary (e.g. display-title search). */
+  match?: (summary: HostSessionSummary) => boolean;
+};
+
+export type SessionPageResult = {
+  summaries: HostSessionSummary[];
+  hasMore: boolean;
+};
+
 /** What a restarted host needs of every session. */
 export type SessionRecovery = {
   id: string;
@@ -96,6 +111,14 @@ export class HostStore {
   private readonly stmtSelectEvents: StatementSync;
   private readonly stmtSelectSummariesByProject: StatementSync;
   private readonly stmtSelectAllSummaries: StatementSync;
+  private readonly stmtSelectProjectIds: StatementSync;
+  private readonly stmtSelectRecentSummariesByProject: StatementSync;
+  private readonly stmtSelectRunningSummaries: StatementSync;
+  private readonly stmtSelectUnreadSummaries: StatementSync;
+  private readonly stmtSelectSummaryPageByProject: StatementSync;
+  private readonly stmtSelectSummaryPageByProjectSince: StatementSync;
+  private readonly stmtSelectUnindexedSummariesByProject: StatementSync;
+  private readonly stmtSelectUnindexedSummaries: StatementSync;
   private readonly stmtSelectSessionIdsByProject: StatementSync;
   private readonly stmtSelectAllSessionIds: StatementSync;
 
@@ -106,7 +129,6 @@ export class HostStore {
       CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, cwd TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), snapshot TEXT NOT NULL);
-      CREATE INDEX IF NOT EXISTS idx_sessions_project_id ON sessions(project_id);
       CREATE TABLE IF NOT EXISTS session_deltas (session_id TEXT NOT NULL REFERENCES sessions(id), revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(session_id, revision));
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, signature TEXT NOT NULL, receipt TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (session_id TEXT NOT NULL REFERENCES sessions(id), revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(session_id, revision));
@@ -116,6 +138,40 @@ export class HostStore {
       this.db.exec("ALTER TABLE sessions ADD COLUMN summary TEXT");
     if (!columns.some((column) => column.name === "snapshot_revision"))
       this.db.exec("ALTER TABLE sessions ADD COLUMN snapshot_revision INTEGER");
+    if (!columns.some((column) => column.name === "updated_at"))
+      this.db.exec("ALTER TABLE sessions ADD COLUMN updated_at INTEGER");
+    if (!columns.some((column) => column.name === "archived"))
+      this.db.exec("ALTER TABLE sessions ADD COLUMN archived INTEGER");
+    if (!columns.some((column) => column.name === "draft"))
+      this.db.exec("ALTER TABLE sessions ADD COLUMN draft INTEGER");
+    if (!columns.some((column) => column.name === "status"))
+      this.db.exec("ALTER TABLE sessions ADD COLUMN status TEXT");
+    if (!columns.some((column) => column.name === "unread"))
+      this.db.exec("ALTER TABLE sessions ADD COLUMN unread INTEGER");
+    this.db.exec(`
+      UPDATE sessions
+      SET
+        updated_at = json_extract(summary, '$.updatedAt'),
+        archived = CASE WHEN COALESCE(json_extract(summary, '$.archived'), 0) THEN 1 ELSE 0 END,
+        draft = CASE WHEN COALESCE(json_extract(summary, '$.draftOnly'), json_extract(summary, '$.draft'), 0) THEN 1 ELSE 0 END,
+        status = json_extract(summary, '$.status'),
+        unread = CASE WHEN COALESCE(json_extract(summary, '$.unreadReplyId'), '') != '' THEN 1 ELSE 0 END
+      WHERE summary IS NOT NULL
+        AND json_valid(summary)
+        AND (updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL OR unread IS NULL);
+      CREATE INDEX IF NOT EXISTS idx_sessions_project_recent
+        ON sessions(project_id, archived, draft, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_sessions_project_id
+        ON sessions(project_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_running
+        ON sessions(updated_at DESC) WHERE status = 'running';
+      CREATE INDEX IF NOT EXISTS idx_sessions_unread
+        ON sessions(project_id)
+        WHERE unread = 1 AND archived = 0 AND draft = 0;
+      CREATE INDEX IF NOT EXISTS idx_sessions_unindexed
+        ON sessions(project_id)
+        WHERE updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL OR unread IS NULL;
+    `);
     // Older hosts update snapshot and summary but leave snapshot_revision
     // untouched. Allow a clean downgrade, never a write over a pending log.
     this.db.exec(`
@@ -145,10 +201,10 @@ export class HostStore {
       "SELECT DISTINCT session_id FROM session_deltas",
     );
     this.stmtUpsertSession = this.db.prepare(
-      "INSERT INTO sessions (id, project_id, snapshot, summary, snapshot_revision) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, summary=excluded.summary, snapshot_revision=excluded.snapshot_revision",
+      "INSERT INTO sessions (id, project_id, snapshot, summary, snapshot_revision, updated_at, archived, draft, status, unread) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, summary=excluded.summary, snapshot_revision=excluded.snapshot_revision, updated_at=excluded.updated_at, archived=excluded.archived, draft=excluded.draft, status=excluded.status, unread=excluded.unread",
     );
     this.stmtUpdateSummary = this.db.prepare(
-      "UPDATE sessions SET summary=? WHERE id=?",
+      "UPDATE sessions SET summary=?, updated_at=?, archived=?, draft=?, status=?, unread=? WHERE id=?",
     );
     this.stmtInsertDelta = this.db.prepare(
       "INSERT INTO session_deltas (session_id, revision, payload) VALUES (?, ?, ?)",
@@ -176,6 +232,28 @@ export class HostStore {
       `${summaries} WHERE project_id=?`,
     );
     this.stmtSelectAllSummaries = this.db.prepare(summaries);
+    this.stmtSelectProjectIds = this.db.prepare("SELECT id FROM projects");
+    this.stmtSelectRecentSummariesByProject = this.db.prepare(
+      `${summaries} WHERE project_id=? AND archived=0 AND draft=0 ORDER BY updated_at DESC, rowid LIMIT ? OFFSET ?`,
+    );
+    this.stmtSelectRunningSummaries = this.db.prepare(
+      `${summaries} WHERE status='running' AND archived=0 AND draft=0 AND updated_at IS NOT NULL ORDER BY updated_at DESC`,
+    );
+    this.stmtSelectUnreadSummaries = this.db.prepare(
+      `${summaries} WHERE unread=1 AND archived=0 AND draft=0`,
+    );
+    this.stmtSelectSummaryPageByProject = this.db.prepare(
+      `${summaries} WHERE project_id=? AND archived=0 AND draft=0 ORDER BY updated_at DESC, rowid LIMIT ? OFFSET ?`,
+    );
+    this.stmtSelectSummaryPageByProjectSince = this.db.prepare(
+      `${summaries} WHERE project_id=? AND archived=0 AND draft=0 AND updated_at>=? ORDER BY updated_at DESC, rowid LIMIT ? OFFSET ?`,
+    );
+    this.stmtSelectUnindexedSummariesByProject = this.db.prepare(
+      `${summaries} WHERE project_id=? AND (updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL OR unread IS NULL)`,
+    );
+    this.stmtSelectUnindexedSummaries = this.db.prepare(
+      `${summaries} WHERE updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL OR unread IS NULL`,
+    );
     this.stmtSelectSessionIdsByProject = this.db.prepare(
       "SELECT id FROM sessions WHERE project_id=?",
     );
@@ -390,7 +468,31 @@ export class HostStore {
   }
 
   private writeSummary(id: string, value: HostSessionSummary): void {
-    this.stmtUpdateSummary.run(JSON.stringify(value), id);
+    const idx = summaryIndexValues(value);
+    this.stmtUpdateSummary.run(
+      JSON.stringify(value),
+      idx.updatedAt,
+      idx.archived,
+      idx.draft,
+      idx.status,
+      idx.unread,
+      id,
+    );
+  }
+
+  /** Latest summaries for all sessions with uncompacted deltas (in-memory or on-disk). */
+  private liveDeltaSummaries(): Map<string, HostSessionSummary> {
+    const live = new Map<string, HostSessionSummary>(this.deltaSummaries);
+    for (const row of this.stmtDeltaSessionIds.all()) {
+      const id = String(row.session_id);
+      if (live.has(id) || this.damaged.has(id)) continue;
+      const snapshot = this.readable(id);
+      if (!snapshot) continue;
+      const fresh = summary(snapshot);
+      this.deltaSummaries.set(id, fresh);
+      live.set(id, fresh);
+    }
+    return live;
   }
 
   summaries(projectId: string): HostSessionSummary[] {
@@ -405,6 +507,264 @@ export class HostStore {
       .all()
       .flatMap((row) => this.hydrateSummary(row))
       .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  // The legacy stable sort preserves table order for equal timestamps.
+  // Restore that order when combining separate queries and live deltas.
+  private sortMerged(entries: HostSessionSummary[]): void {
+    const positions = new Map<string, number>();
+    let lookup: StatementSync | undefined;
+    const position = (id: string) => {
+      let value = positions.get(id);
+      if (value === undefined) {
+        lookup ??= this.db.prepare("SELECT rowid FROM sessions WHERE id=?");
+        value = Number(lookup.get(id)?.rowid);
+        positions.set(id, value);
+      }
+      return value;
+    };
+    entries.sort(
+      (a, b) => b.updatedAt - a.updatedAt || position(a.id) - position(b.id),
+    );
+  }
+
+  /** Bounded workspace summary query: all non-archived, non-draft-only running
+   * sessions plus up to `perProjectLimit` most recently updated sessions per
+   * project, merged with any uncompacted delta summaries and legacy unindexed
+   * rows. Returned newest first. */
+  recentWorkspaceSummaries(perProjectLimit: number): HostSessionSummary[] {
+    const cap = Math.max(0, Math.floor(perProjectLimit));
+    const liveDeltas = this.liveDeltaSummaries();
+    const deltaCountByProject = new Map<string, number>();
+    for (const entry of liveDeltas.values()) {
+      deltaCountByProject.set(
+        entry.projectId,
+        (deltaCountByProject.get(entry.projectId) ?? 0) + 1,
+      );
+    }
+
+    const candidates = new Map<string, HostSessionSummary>();
+
+    if (cap > 0) {
+      for (const projectRow of this.stmtSelectProjectIds.all()) {
+        const projectId = String(projectRow.id);
+        const batchSize = cap + (deltaCountByProject.get(projectId) ?? 0);
+        let offset = 0;
+        let validDbCount = 0;
+        while (validDbCount < cap) {
+          const rows = this.stmtSelectRecentSummariesByProject.all(
+            projectId,
+            batchSize,
+            offset,
+          );
+          for (const row of rows) {
+            const hydrated = this.hydrateSummary(row);
+            for (const entry of hydrated) {
+              candidates.set(entry.id, entry);
+              if (
+                !liveDeltas.has(entry.id) &&
+                isListedWorkspaceSummary(entry)
+              ) {
+                validDbCount++;
+              }
+            }
+          }
+          if (rows.length < batchSize) break;
+          offset += rows.length;
+        }
+      }
+    }
+
+    for (const row of this.stmtSelectRunningSummaries.all()) {
+      for (const entry of this.hydrateSummary(row))
+        candidates.set(entry.id, entry);
+    }
+
+    for (const row of this.stmtSelectUnindexedSummaries.all()) {
+      for (const entry of this.hydrateSummary(row))
+        candidates.set(entry.id, entry);
+    }
+
+    for (const [id, entry] of liveDeltas) {
+      candidates.set(id, entry);
+    }
+
+    const sorted: HostSessionSummary[] = [];
+    for (const entry of candidates.values()) {
+      if (isListedWorkspaceSummary(entry)) sorted.push(entry);
+    }
+    this.sortMerged(sorted);
+
+    const perProject = new Map<string, number>();
+    return sorted.filter((entry) => {
+      const count = (perProject.get(entry.projectId) ?? 0) + 1;
+      perProject.set(entry.projectId, count);
+      return count <= cap || entry.status === "running";
+    });
+  }
+
+  /** Counts non-archived, non-draft-only sessions with an unread settled reply
+   * per project using the partial `idx_sessions_unread` index, merged with any
+   * uncompacted delta summaries and legacy unindexed rows. */
+  unreadCountsByProject(): Map<string, number> {
+    const liveDeltas = this.liveDeltaSummaries();
+    const candidates = new Map<string, HostSessionSummary>();
+
+    for (const row of this.stmtSelectUnreadSummaries.all()) {
+      for (const entry of this.hydrateSummary(row))
+        candidates.set(entry.id, entry);
+    }
+
+    for (const row of this.stmtSelectUnindexedSummaries.all()) {
+      for (const entry of this.hydrateSummary(row))
+        candidates.set(entry.id, entry);
+    }
+
+    for (const [id, entry] of liveDeltas) {
+      candidates.set(id, entry);
+    }
+
+    const counts = new Map<string, number>();
+    for (const entry of candidates.values()) {
+      if (isListedWorkspaceSummary(entry) && entry.unreadReplyId) {
+        counts.set(entry.projectId, (counts.get(entry.projectId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
+  /** Paginated per-project summary query with SQLite index pushdown for
+   * archived/draft/since/ordering/limit/offset and exact delta merge. */
+  sessionPageSummaries(
+    projectId: string,
+    options: SessionPageOptions,
+  ): SessionPageResult {
+    const offset = Math.max(0, Math.floor(options.offset ?? 0));
+    const limit = Math.max(1, Math.floor(options.limit));
+    const since = options.since && options.since > 0 ? options.since : 0;
+    const hidden =
+      options.hiddenHarnesses && options.hiddenHarnesses.length > 0
+        ? new Set(options.hiddenHarnesses)
+        : undefined;
+    const query = (options.query ?? "").trim().toLowerCase();
+    const match = options.match;
+
+    const liveDeltas = this.liveDeltaSummaries();
+    const projectDeltas: HostSessionSummary[] = [];
+    for (const entry of liveDeltas.values()) {
+      if (entry.projectId === projectId) projectDeltas.push(entry);
+    }
+    const unindexedRows =
+      this.stmtSelectUnindexedSummariesByProject.all(projectId);
+
+    const matchesEntry = (entry: HostSessionSummary): boolean => {
+      if (!isListedWorkspaceSummary(entry)) return false;
+      if (since > 0 && entry.updatedAt < since) return false;
+      if (hidden?.has(entry.harness)) return false;
+      if (match) return match(entry);
+      if (query) {
+        return [entry.title, entry.model ?? "", entry.branch ?? ""].some(
+          (value) => value.toLowerCase().includes(query),
+        );
+      }
+      return true;
+    };
+
+    const queryPage = (pageLimit: number, pageOffset: number) =>
+      since > 0
+        ? this.stmtSelectSummaryPageByProjectSince.all(
+            projectId,
+            since,
+            pageLimit,
+            pageOffset,
+          )
+        : this.stmtSelectSummaryPageByProject.all(
+            projectId,
+            pageLimit,
+            pageOffset,
+          );
+
+    // Fast path: direct SQLite LIMIT/OFFSET pushdown when no post-filter,
+    // no project deltas, and no unindexed legacy rows exist.
+    if (
+      !hidden &&
+      !query &&
+      !match &&
+      // Skipped damaged rows before the requested page shift its offset.
+      (offset === 0 || this.damaged.size === 0) &&
+      projectDeltas.length === 0 &&
+      unindexedRows.length === 0
+    ) {
+      const rows = queryPage(limit + 1, offset);
+      const hydrated: HostSessionSummary[] = [];
+      let allClean = true;
+      for (const row of rows) {
+        const items = this.hydrateSummary(row);
+        if (items.length !== 1 || !matchesEntry(items[0])) {
+          allClean = false;
+          break;
+        }
+        hydrated.push(items[0]);
+      }
+      if (allClean) {
+        const hasMore = hydrated.length > limit;
+        return {
+          summaries: hasMore ? hydrated.slice(0, limit) : hydrated,
+          hasMore,
+        };
+      }
+    }
+
+    // Bounded general path: merge unindexed rows + live deltas and scan
+    // SQLite in indexed batches until we have guaranteed the exact page.
+    const overrideMap = new Map<string, HostSessionSummary>();
+    for (const row of unindexedRows) {
+      for (const entry of this.hydrateSummary(row))
+        overrideMap.set(entry.id, entry);
+    }
+    for (const entry of projectDeltas) {
+      overrideMap.set(entry.id, entry);
+    }
+    const matchingOverrides: HostSessionSummary[] = [];
+    for (const entry of overrideMap.values()) {
+      if (matchesEntry(entry)) matchingOverrides.push(entry);
+    }
+
+    const needed = offset + limit + 1;
+    const batchSize = Math.max(limit + 1, 64);
+    const dbMatches: HostSessionSummary[] = [];
+    let sqlOffset = 0;
+
+    while (true) {
+      const rows = queryPage(batchSize, sqlOffset);
+      if (rows.length === 0) break;
+      let lastDbUpdatedAt = Number.POSITIVE_INFINITY;
+      for (const row of rows) {
+        const id = String(row.id);
+        if (overrideMap.has(id)) continue;
+        for (const entry of this.hydrateSummary(row)) {
+          if (entry.updatedAt < lastDbUpdatedAt)
+            lastDbUpdatedAt = entry.updatedAt;
+          if (matchesEntry(entry)) dbMatches.push(entry);
+        }
+      }
+      if (rows.length < batchSize) break;
+
+      let overridesAtOrAbove = 0;
+      for (const entry of matchingOverrides) {
+        if (entry.updatedAt >= lastDbUpdatedAt) overridesAtOrAbove++;
+      }
+      if (dbMatches.length + overridesAtOrAbove >= needed) break;
+      sqlOffset += rows.length;
+    }
+
+    const merged = [...dbMatches, ...matchingOverrides];
+    this.sortMerged(merged);
+    const page = merged.slice(offset, offset + limit);
+    return {
+      summaries: page,
+      hasMore: offset + page.length < merged.length,
+    };
   }
 
   /** What startup needs of every readable session, newest first, without
@@ -501,6 +861,7 @@ export class HostStore {
         const meta =
           this.blockMeta.get(id) ?? buildBlockMeta(current.session.blocks);
         const freshSummary = summaryWithMeta(current, meta);
+        const idx = summaryIndexValues(freshSummary);
         this.stmtDeleteDeltasUpTo.run(id, current.revision);
         this.stmtUpsertSession.run(
           id,
@@ -508,6 +869,11 @@ export class HostStore {
           JSON.stringify(current),
           JSON.stringify(freshSummary),
           current.revision,
+          idx.updatedAt,
+          idx.archived,
+          idx.draft,
+          idx.status,
+          idx.unread,
         );
 
         this.pendingDeltas.delete(id);
@@ -579,12 +945,18 @@ export class HostStore {
           throw new Error("Cannot compact a damaged or changed session");
         this.stmtDeleteDeltasUpTo.run(id, previous.revision);
       }
+      const idx = summaryIndexValues(nextSummary);
       this.stmtUpsertSession.run(
         id,
         value.projectId,
         JSON.stringify(value),
         JSON.stringify(nextSummary),
         value.revision,
+        idx.updatedAt,
+        idx.archived,
+        idx.draft,
+        idx.status,
+        idx.unread,
       );
       this.pendingDeltas.delete(id);
       this.deltaSummaries.delete(id);
@@ -754,6 +1126,26 @@ function parsed<T>(raw: unknown): T | undefined {
   } catch {
     return undefined;
   }
+}
+
+function isListedWorkspaceSummary(value: HostSessionSummary): boolean {
+  return !value.archived && !(value.draftOnly ?? value.draft);
+}
+
+function summaryIndexValues(value: HostSessionSummary): {
+  updatedAt: number;
+  archived: number;
+  draft: number;
+  status: HostSessionSummary["status"];
+  unread: number;
+} {
+  return {
+    updatedAt: value.updatedAt,
+    archived: value.archived ? 1 : 0,
+    draft: (value.draftOnly ?? value.draft) ? 1 : 0,
+    status: value.status,
+    unread: value.unreadReplyId ? 1 : 0,
+  };
 }
 
 function needsReplay(
