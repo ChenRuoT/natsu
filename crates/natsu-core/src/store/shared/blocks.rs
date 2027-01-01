@@ -6,7 +6,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 
-fn tool(block: &Value) -> ToolCall {
+pub(in crate::store) fn tool(block: &Value) -> ToolCall {
     let meta = &block["tool"];
     let preview = &meta["preview"];
     // Rich display metadata must supplement even a sparse nativeInput without

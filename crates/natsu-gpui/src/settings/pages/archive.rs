@@ -163,40 +163,108 @@ impl SettingsView {
         if projects.is_empty() {
             projects.push(note(tr("No archived projects.")));
         }
-        let export_rows = vec![self.row(
-            Some("export-all-conversations"),
-            true,
-            tr("Export all conversations"),
-            Some(tr("Save all conversations as Markdown files or a single JSON archive.").into()),
-            vec![
-                secondary_button(
-                    "export-all-markdown",
-                    tr("Export all as Markdown…"),
+        use natsu_core::transcript_export::ExportOptions;
+        let options = self.prefs.transcript_export;
+        let preset_hint = tr(
+            "Applies to all exports, including the sidebar. Share includes only user and assistant messages.",
+        );
+        let metadata_hint =
+            tr("Includes titles, working directories, providers, session IDs and timestamps.");
+        let export_rows = vec![
+            self.row(
+                Some("export-preset"),
+                true,
+                tr("Export preset"),
+                Some(preset_hint.into()),
+                vec![
+                    secondary_button("export-share", tr("Share"), false, false)
+                        .child(tr("Share"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.update(cx, |p| p.transcript_export = ExportOptions::default())
+                        }))
+                        .into_any_element(),
+                    secondary_button("export-full", tr("Full archive"), false, false)
+                        .child(tr("Full archive"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.update(cx, |p| p.transcript_export = ExportOptions::FULL)
+                        }))
+                        .into_any_element(),
+                ],
+            ),
+            self.row(
+                Some("export-tools"),
+                false,
+                tr("Tool calls and results"),
+                None,
+                vec![self.toggle(
+                    "export-tools",
+                    tr("Tool calls and results"),
+                    options.include_tools,
                     false,
+                    cx,
+                    |this, on, cx| this.update(cx, |p| p.transcript_export.include_tools = on),
+                )],
+            ),
+            self.row(
+                Some("export-reasoning"),
+                false,
+                tr("Reasoning content"),
+                None,
+                vec![self.toggle(
+                    "export-reasoning",
+                    tr("Reasoning content"),
+                    options.include_reasoning,
                     false,
-                )
-                .child(tr("Export all as Markdown…"))
-                .on_click(cx.listener(|_, _, _, cx| {
-                    cx.emit(SettingsEvent::ExportAllSessions(
-                        natsu_core::transcript_export::ExportFormat::Markdown,
-                    ))
-                }))
-                .into_any_element(),
-                secondary_button(
-                    "export-all-json",
-                    tr("Export all as JSON…"),
+                    cx,
+                    |this, on, cx| this.update(cx, |p| p.transcript_export.include_reasoning = on),
+                )],
+            ),
+            self.row(
+                Some("export-metadata"),
+                false,
+                tr("Session metadata"),
+                Some(metadata_hint.into()),
+                vec![self.toggle(
+                    "export-metadata",
+                    tr("Session metadata"),
+                    options.include_metadata,
                     false,
-                    false,
-                )
-                .child(tr("Export all as JSON…"))
-                .on_click(cx.listener(|_, _, _, cx| {
-                    cx.emit(SettingsEvent::ExportAllSessions(
-                        natsu_core::transcript_export::ExportFormat::Json,
-                    ))
-                }))
-                .into_any_element(),
-            ],
-        )];
+                    cx,
+                    |this, on, cx| this.update(cx, |p| p.transcript_export.include_metadata = on),
+                )],
+            ),
+            self.row(
+                Some("export-all-conversations"),
+                false,
+                tr("Export all conversations"),
+                Some(
+                    tr("Save all conversations as Markdown files or a single JSON archive.").into(),
+                ),
+                vec![
+                    secondary_button(
+                        "export-all-markdown",
+                        tr("Export all as Markdown…"),
+                        false,
+                        false,
+                    )
+                    .child(tr("Export all as Markdown…"))
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(SettingsEvent::ExportAllSessions(
+                            natsu_core::transcript_export::ExportFormat::Markdown,
+                        ))
+                    }))
+                    .into_any_element(),
+                    secondary_button("export-all-json", tr("Export all as JSON…"), false, false)
+                        .child(tr("Export all as JSON…"))
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.emit(SettingsEvent::ExportAllSessions(
+                                natsu_core::transcript_export::ExportFormat::Json,
+                            ))
+                        }))
+                        .into_any_element(),
+                ],
+            ),
+        ];
         vec![
             self.group(
                 None,

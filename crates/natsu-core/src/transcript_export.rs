@@ -6,7 +6,7 @@ use crate::{
 };
 use chrono::{DateTime, SecondsFormat};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fmt::Write as _, path::Path};
+use std::{collections::HashSet, fmt::Write as _, io::Write as _, path::Path};
 
 /// Schema version embedded in exported JSON payloads.
 pub const EXPORT_SCHEMA_VERSION: u32 = 1;
@@ -27,19 +27,44 @@ impl ExportFormat {
     }
 }
 
-/// Options controlling Markdown transcript rendering.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MarkdownExportOptions {
+/// Shared by both formats and every export entry point.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExportOptions {
     pub include_tools: bool,
     pub include_reasoning: bool,
+    pub include_metadata: bool,
 }
+impl ExportOptions {
+    pub const FULL: Self = Self {
+        include_tools: true,
+        include_reasoning: true,
+        include_metadata: true,
+    };
 
-impl Default for MarkdownExportOptions {
-    fn default() -> Self {
-        Self {
-            include_tools: true,
-            include_reasoning: true,
-        }
+    fn messages(self, transcript: &Transcript) -> Vec<ExportMessage> {
+        aggregate_rows(&transcript.rows)
+            .into_iter()
+            .filter_map(|mut message| {
+            match message.role.as_str() {
+                "user" | "assistant" => (),
+                "reasoning" if self.include_reasoning => (),
+                "tool" if self.include_tools => {
+                    // Never pass through an opaque tool envelope, panel or display metadata.
+                    let tool: ToolCall = serde_json::from_str(&message.text).ok()?;
+                    message.text = serde_json::json!({
+                        "name":tool.name, "input":tool.input, "output":tool.output, "state":tool.state
+                    }).to_string();
+                }
+                _ => return None,
+            }
+            if !self.include_metadata {
+                message.sent_at = None;
+                message.delivered = false;
+            }
+            Some(message)
+        })
+            .collect()
     }
 }
 
@@ -58,39 +83,34 @@ pub struct ExportMessage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionExport {
     pub schema_version: u32,
-    pub exported_at: u64,
-    pub session: Session,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exported_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionMetadata>,
     pub messages: Vec<ExportMessage>,
 }
 
-/// Details of a session that could not be exported during a batch run.
+// Deliberately exclude provider resume IDs, work items and future Session fields.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BatchExportFailure {
-    pub session_id: i64,
-    pub title: String,
-    pub error: String,
-}
-
-/// Multi-session JSON export archive payload.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BatchExport {
-    pub schema_version: u32,
-    pub exported_at: u64,
-    pub sessions: Vec<SessionExport>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub failed: Vec<BatchExportFailure>,
+pub struct SessionMetadata {
+    id: i64,
+    title: String,
+    provider: String,
+    cwd: String,
+    updated_at: u64,
+    archived: bool,
 }
 
 /// Summary of a batch export run.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BatchExportReport {
     pub exported: usize,
-    pub failed: Vec<BatchExportFailure>,
+    pub failed: usize,
 }
 
 /// Groups consecutive `Row` chunks into logical messages by `Row.first` and role transitions,
 /// preserving full UTF-8 text without truncation.
-pub fn aggregate_rows(rows: &[Row]) -> Vec<ExportMessage> {
+fn aggregate_rows(rows: &[Row]) -> Vec<ExportMessage> {
     let mut messages = Vec::new();
     let mut start = 0;
     while start < rows.len() {
@@ -119,17 +139,7 @@ pub fn aggregate_rows(rows: &[Row]) -> Vec<ExportMessage> {
 
 /// Loads the complete transcript for `session_id`, including any earlier paged turns.
 pub fn load_full_transcript(store: &Store, session_id: i64) -> Result<Transcript, String> {
-    let recent = store.load(session_id)?;
-    let Some(before) = store.history_before(session_id)? else {
-        return Ok(recent);
-    };
-    let older = store.load_before(session_id, before, true)?;
-    if older.rows.is_empty() {
-        return Ok(recent);
-    }
-    let mut rows = older.rows;
-    rows.extend(recent.rows);
-    Ok(Transcript { rows })
+    store.export_transcript(session_id)
 }
 
 /// Formats a Unix millisecond timestamp as an RFC 3339 UTC string.
@@ -169,43 +179,16 @@ fn role_heading(role: &str) -> String {
 }
 
 fn render_tool_markdown(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if let Ok(tool) = serde_json::from_str::<ToolCall>(trimmed) {
-        let (action, target) = tool.summary();
-        let target = target.split_whitespace().collect::<Vec<_>>().join(" ");
-        let summary_text = format!("{action} {target}").trim().to_string();
-        let summary = if summary_text.is_empty() {
-            format!("Tool: {}", tool.name)
-        } else {
-            format!("Tool: {summary_text}")
-        };
-        let mut body = String::new();
-        let input = tool.input_detail();
-        let input = input.trim();
-        if !input.is_empty() {
-            let lang = if serde_json::from_str::<serde_json::Value>(input).is_ok() {
-                "json"
-            } else {
-                ""
-            };
-            body.push_str(&fenced_block(lang, input));
-        }
-        let output = tool.output.trim();
-        if !output.is_empty() {
-            if !body.is_empty() {
-                body.push_str("\n\n");
-            }
-            body.push_str(&fenced_block("", output));
-        }
-        if body.is_empty() {
-            format!("<details>\n<summary>{summary}</summary>\n</details>\n")
-        } else {
-            format!("<details>\n<summary>{summary}</summary>\n\n{body}\n\n</details>\n")
-        }
-    } else {
-        let block = fenced_block("", trimmed);
-        format!("<details>\n<summary>Tool</summary>\n\n{block}\n\n</details>\n")
-    }
+    let tool: serde_json::Value = serde_json::from_str(raw).expect("projected tool");
+    let name = tool["name"]
+        .as_str()
+        .unwrap_or_default()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let input = fenced_block("", tool["input"].as_str().unwrap_or_default());
+    let output = fenced_block("", tool["output"].as_str().unwrap_or_default());
+    format!("<details>\n<summary>Tool: {name}</summary>\n\n{input}\n\n{output}\n\n</details>\n")
 }
 
 fn render_reasoning_markdown(text: &str) -> String {
@@ -213,42 +196,32 @@ fn render_reasoning_markdown(text: &str) -> String {
     format!("<details>\n<summary>Reasoning</summary>\n\n{body}\n\n</details>\n")
 }
 
-/// Renders a session and its transcript as Markdown with default options (including collapsible
-/// tool calls and reasoning blocks).
-pub fn export_markdown(session: &Session, transcript: &Transcript) -> String {
-    export_markdown_with_options(session, transcript, &MarkdownExportOptions::default())
-}
-
-/// Renders a session and its transcript as Markdown with explicit options.
-pub fn export_markdown_with_options(
-    session: &Session,
-    transcript: &Transcript,
-    options: &MarkdownExportOptions,
-) -> String {
+fn export_markdown(session: &Session, transcript: &Transcript, options: ExportOptions) -> String {
     let mut out = String::new();
-    let title = session.title.trim();
-    let title = if title.is_empty() {
-        "Untitled session"
-    } else {
-        title
-    };
-    let _ = writeln!(out, "# {title}\n");
-    let _ = writeln!(out, "- **Session ID**: {}", session.id);
-    if !session.provider.trim().is_empty() {
-        let _ = writeln!(out, "- **Provider**: {}", session.provider.trim());
+    if options.include_metadata {
+        let title = session.title.trim();
+        let title = if title.is_empty() {
+            "Untitled session"
+        } else {
+            title
+        };
+        let _ = writeln!(out, "# {title}\n");
+        let _ = writeln!(out, "- **Session ID**: {}", session.id);
+        if !session.provider.trim().is_empty() {
+            let _ = writeln!(out, "- **Provider**: {}", session.provider.trim());
+        }
+        if !session.cwd.trim().is_empty() {
+            let _ = writeln!(out, "- **Working Directory**: `{}`", session.cwd.trim());
+        }
+        if let Some(updated) = format_timestamp_ms(session.updated_at) {
+            let _ = writeln!(out, "- **Updated**: {updated}");
+        }
+        if session.archived {
+            let _ = writeln!(out, "- **Archived**: yes");
+        }
+        out.push_str("\n---\n\n");
     }
-    if !session.cwd.trim().is_empty() {
-        let _ = writeln!(out, "- **Working Directory**: `{}`", session.cwd.trim());
-    }
-    if let Some(updated) = format_timestamp_ms(session.updated_at) {
-        let _ = writeln!(out, "- **Updated**: {updated}");
-    }
-    if session.archived {
-        let _ = writeln!(out, "- **Archived**: yes");
-    }
-    out.push_str("\n---\n\n");
-
-    let messages = aggregate_rows(&transcript.rows);
+    let messages = options.messages(transcript);
     let mut rendered_any = false;
     for message in messages {
         if message.text.trim().is_empty() {
@@ -256,9 +229,6 @@ pub fn export_markdown_with_options(
         }
         match message.role.as_str() {
             "tool" => {
-                if !options.include_tools {
-                    continue;
-                }
                 if rendered_any {
                     out.push('\n');
                 }
@@ -266,9 +236,6 @@ pub fn export_markdown_with_options(
                 rendered_any = true;
             }
             "reasoning" => {
-                if !options.include_reasoning {
-                    continue;
-                }
                 if rendered_any {
                     out.push('\n');
                 }
@@ -298,31 +265,23 @@ pub fn export_markdown_with_options(
     out
 }
 
-/// Builds a structured `SessionExport` value ready for JSON serialization.
-pub fn build_session_export(session: &Session, transcript: &Transcript) -> SessionExport {
-    SessionExport {
-        schema_version: EXPORT_SCHEMA_VERSION,
-        exported_at: crate::time::now_ms(),
-        session: session.clone(),
-        messages: aggregate_rows(&transcript.rows),
-    }
-}
-
-/// Serializes a session and its transcript as pretty-printed JSON.
-pub fn export_json(session: &Session, transcript: &Transcript) -> Result<String, String> {
-    let payload = build_session_export(session, transcript);
-    serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())
-}
-
-/// Serializes a session and its transcript in the requested format.
-pub fn export_session(
+fn build_session_export(
     session: &Session,
     transcript: &Transcript,
-    format: ExportFormat,
-) -> Result<String, String> {
-    match format {
-        ExportFormat::Markdown => Ok(export_markdown(session, transcript)),
-        ExportFormat::Json => export_json(session, transcript),
+    options: ExportOptions,
+) -> SessionExport {
+    SessionExport {
+        schema_version: EXPORT_SCHEMA_VERSION,
+        exported_at: options.include_metadata.then(crate::time::now_ms),
+        session: options.include_metadata.then(|| SessionMetadata {
+            id: session.id,
+            title: session.title.clone(),
+            provider: session.provider.clone(),
+            cwd: session.cwd.clone(),
+            updated_at: session.updated_at,
+            archived: session.archived,
+        }),
+        messages: options.messages(transcript),
     }
 }
 
@@ -394,18 +353,22 @@ pub fn sanitize_filename(title: &str, session_id: i64) -> String {
         return format!("session-{session_id}");
     }
     if is_windows_reserved_name(&trimmed) {
-        return format!("{trimmed}-{session_id}");
+        return format!("session-{session_id}-{trimmed}");
     }
     trimmed
 }
 
-/// Suggests a default filename (with extension) for exporting a single session.
-pub fn suggested_filename(session: &Session, format: ExportFormat) -> String {
-    format!(
-        "{}.{}",
-        sanitize_filename(&session.title, session.id),
-        format.extension()
-    )
+pub fn suggested_filename(
+    session: &Session,
+    format: ExportFormat,
+    options: ExportOptions,
+) -> String {
+    let base = if options.include_metadata {
+        sanitize_filename(&session.title, session.id)
+    } else {
+        "conversation".into()
+    };
+    format!("{base}.{}", format.extension())
 }
 
 /// Returns a case-insensitively unique filename within `used`, appending `-<session_id>` on collisions.
@@ -433,78 +396,104 @@ pub fn unique_filename(
     }
 }
 
-/// Exports every session in `store` as an individual Markdown file inside `dir`.
-/// Unreachable or unreadable sessions are skipped and recorded in `BatchExportReport::failed`.
-pub fn export_all_to_markdown_dir(store: &Store, dir: &Path) -> Result<BatchExportReport, String> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let sessions = store.sessions()?;
-    let mut used = HashSet::new();
-    let mut report = BatchExportReport::default();
-
-    for session in sessions {
-        match load_full_transcript(store, session.id) {
-            Ok(transcript) => {
-                let content = export_markdown(&session, &transcript);
-                let base = sanitize_filename(&session.title, session.id);
-                let filename = unique_filename(&base, session.id, "md", &mut used);
-                let target = dir.join(filename);
-                match std::fs::write(&target, content) {
-                    Ok(()) => report.exported += 1,
-                    Err(err) => report.failed.push(BatchExportFailure {
-                        session_id: session.id,
-                        title: session.title,
-                        error: err.to_string(),
-                    }),
-                }
-            }
-            Err(error) => report.failed.push(BatchExportFailure {
-                session_id: session.id,
-                title: session.title,
-                error,
-            }),
-        }
-    }
-
-    Ok(report)
+/// Reserve the destination atomically, even if the picker previously saw it as free.
+fn create(path: &Path) -> Result<std::fs::File, String> {
+    std::fs::File::create_new(path).map_err(|e| e.to_string())
 }
 
-/// Exports every session in `store` into a single JSON archive file at `path`.
-/// Unreachable or unreadable sessions are skipped and recorded in both the JSON `failed` array
-/// and `BatchExportReport::failed`.
-pub fn export_all_to_json_file(store: &Store, path: &Path) -> Result<BatchExportReport, String> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+pub fn export_single(
+    session: &Session,
+    transcript: &Transcript,
+    format: ExportFormat,
+    options: ExportOptions,
+    path: &Path,
+) -> Result<BatchExportReport, String> {
+    let mut file = create(path)?;
+    match format {
+        ExportFormat::Markdown => file
+            .write_all(export_markdown(session, transcript, options).as_bytes())
+            .map_err(|e| e.to_string())?,
+        ExportFormat::Json => {
+            serde_json::to_writer_pretty(file, &build_session_export(session, transcript, options))
+                .map_err(|e| e.to_string())?
         }
     }
-    let sessions = store.sessions()?;
-    let mut exported = Vec::new();
-    let mut failed = Vec::new();
-
-    for session in sessions {
-        match load_full_transcript(store, session.id) {
-            Ok(transcript) => exported.push(build_session_export(&session, &transcript)),
-            Err(error) => failed.push(BatchExportFailure {
-                session_id: session.id,
-                title: session.title,
-                error,
-            }),
-        }
-    }
-
-    let payload = BatchExport {
-        schema_version: EXPORT_SCHEMA_VERSION,
-        exported_at: crate::time::now_ms(),
-        sessions: exported,
-        failed: failed.clone(),
-    };
-    let json = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())?;
-
     Ok(BatchExportReport {
-        exported: payload.sessions.len(),
-        failed,
+        exported: 1,
+        failed: 0,
     })
+}
+
+/// Stream one conversation at a time. The loader holds the store lock only during reads.
+pub fn export_batch(
+    sessions: &[Session],
+    format: ExportFormat,
+    options: ExportOptions,
+    path: &Path,
+    load: impl Fn(i64) -> Result<Transcript, String>,
+) -> Result<BatchExportReport, String> {
+    let mut report = BatchExportReport::default();
+    let mut used = HashSet::new();
+    let mut archive = match format {
+        ExportFormat::Markdown => {
+            std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
+            for entry in std::fs::read_dir(path).map_err(|e| e.to_string())? {
+                used.insert(
+                    entry
+                        .map_err(|e| e.to_string())?
+                        .file_name()
+                        .to_string_lossy()
+                        .to_lowercase(),
+                );
+            }
+            None
+        }
+        ExportFormat::Json => {
+            let mut file = std::io::BufWriter::new(create(path)?);
+            write!(
+                file,
+                "{{\"schema_version\":{EXPORT_SCHEMA_VERSION},\"sessions\":["
+            )
+            .map_err(|e| e.to_string())?;
+            Some(file)
+        }
+    };
+    for (index, session) in sessions.iter().enumerate() {
+        let Ok(transcript) = load(session.id) else {
+            // Raw errors can include paths, session identifiers or fragments of content.
+            report.failed += 1;
+            continue;
+        };
+        if let Some(file) = archive.as_mut() {
+            if report.exported > 0 {
+                file.write_all(b",").map_err(|e| e.to_string())?;
+            }
+            serde_json::to_writer_pretty(
+                file,
+                &build_session_export(session, &transcript, options),
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            let ordinal = index as i64 + 1;
+            let base = if options.include_metadata {
+                sanitize_filename(&session.title, session.id)
+            } else {
+                "conversation".into()
+            };
+            let name = unique_filename(&base, ordinal, "md", &mut used);
+            if export_single(session, &transcript, format, options, &path.join(name)).is_err() {
+                report.failed += 1;
+                continue;
+            }
+        }
+        report.exported += 1;
+    }
+    if let Some(mut file) = archive {
+        file.write_all(b"]}")
+            .and_then(|()| file.flush())
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -580,7 +569,7 @@ mod tests {
             ],
         };
 
-        let md = export_markdown(&session, &transcript);
+        let md = export_markdown(&session, &transcript, ExportOptions::FULL);
         assert!(md.contains("# Legacy Session"));
         assert!(md.contains("- **Session ID**: 7"));
         assert!(!md.contains("**Updated**"));
@@ -633,7 +622,7 @@ mod tests {
             ],
         };
 
-        let md = export_markdown(&session, &transcript);
+        let md = export_markdown(&session, &transcript, ExportOptions::FULL);
         assert!(md.contains("<summary>Reasoning</summary>"));
         assert!(md.contains("Checking the workspace tests first."));
         assert!(md.contains("<summary>Tool:"));
@@ -642,14 +631,7 @@ mod tests {
         assert!(md.contains("## User (2023-11-14T22:13:20Z)"));
         assert!(md.contains("All tests pass."));
 
-        let stripped = export_markdown_with_options(
-            &session,
-            &transcript,
-            &MarkdownExportOptions {
-                include_tools: false,
-                include_reasoning: false,
-            },
-        );
+        let stripped = export_markdown(&session, &transcript, ExportOptions::default());
         assert!(!stripped.contains("<summary>Reasoning</summary>"));
         assert!(!stripped.contains("<summary>Tool:"));
         assert!(stripped.contains("All tests pass."));
@@ -664,10 +646,15 @@ mod tests {
         transcript.begin("assistant");
         transcript.append("It has core and gpui crates.");
 
-        let json = export_json(&session, &transcript).unwrap();
+        let json = serde_json::to_string(&build_session_export(
+            &session,
+            &transcript,
+            ExportOptions::FULL,
+        ))
+        .unwrap();
         let decoded: SessionExport = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded.schema_version, EXPORT_SCHEMA_VERSION);
-        assert_eq!(decoded.session, session);
+        assert_eq!(decoded.session.unwrap().title, session.title);
         assert_eq!(decoded.messages.len(), 2);
         assert_eq!(decoded.messages[0].text, "Explain architecture");
         assert_eq!(decoded.messages[1].text, "It has core and gpui crates.");
@@ -680,15 +667,15 @@ mod tests {
             "fix-path-to-file-name"
         );
         assert_eq!(sanitize_filename("   ...  ", 5), "session-5");
-        assert_eq!(sanitize_filename("CON", 8), "CON-8");
-        assert_eq!(sanitize_filename("nul.txt", 9), "nul.txt-9");
+        assert_eq!(sanitize_filename("CON", 8), "session-8-CON");
+        assert_eq!(sanitize_filename("nul.txt", 9), "session-9-nul.txt");
         assert_eq!(sanitize_filename("排查 / 日志", 3), "排查 日志");
     }
 
     #[test]
     fn exports_placeholder_for_empty_transcript() {
         let session = sample_session(1, "");
-        let md = export_markdown(&session, &Transcript::default());
+        let md = export_markdown(&session, &Transcript::default(), ExportOptions::FULL);
         assert!(md.contains("# Untitled session"));
         assert!(md.contains("_No messages._"));
     }
@@ -727,9 +714,16 @@ mod tests {
         store.write_rows(second.id, 0, &t2.rows).unwrap();
 
         let md_dir = dir.path().join("md-out");
-        let md_report = export_all_to_markdown_dir(&store, &md_dir).unwrap();
+        let md_report = export_batch(
+            &store.sessions().unwrap(),
+            ExportFormat::Markdown,
+            ExportOptions::FULL,
+            &md_dir,
+            |id| store.load(id),
+        )
+        .unwrap();
         assert_eq!(md_report.exported, 2);
-        assert!(md_report.failed.is_empty());
+        assert_eq!(md_report.failed, 0);
 
         let mut files: Vec<String> = std::fs::read_dir(&md_dir)
             .unwrap()
@@ -743,14 +737,114 @@ mod tests {
             .any(|name| name.starts_with("Incident Review-") && name.ends_with(".md")));
 
         let json_path = dir.path().join("all.json");
-        let json_report = export_all_to_json_file(&store, &json_path).unwrap();
+        let json_report = export_batch(
+            &store.sessions().unwrap(),
+            ExportFormat::Json,
+            ExportOptions::default(),
+            &json_path,
+            |id| store.load(id),
+        )
+        .unwrap();
         assert_eq!(json_report.exported, 2);
-        assert!(json_report.failed.is_empty());
+        assert_eq!(json_report.failed, 0);
 
-        let archive: BatchExport =
-            serde_json::from_str(&std::fs::read_to_string(&json_path).unwrap()).unwrap();
-        assert_eq!(archive.schema_version, EXPORT_SCHEMA_VERSION);
-        assert_eq!(archive.sessions.len(), 2);
-        assert!(archive.failed.is_empty());
+        let archive: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&json_path).unwrap()).unwrap();
+        assert_eq!(archive["sessions"].as_array().unwrap().len(), 2);
+        assert!(!archive.to_string().contains("Incident"));
+    }
+
+    #[test]
+    fn transcript_export_all_option_combinations_and_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = sample_session(812, "私密标题");
+        let mut t = Transcript::default();
+        let mut tool = ToolCall::new("private-id", "shell");
+        tool.input = "工具参数".into();
+        tool.output = "工具结果".into();
+        tool.display = Some(serde_json::json!({"secret":"private-display"}));
+        let raw = serde_json::to_string(&tool).unwrap();
+        for (role, text) in [
+            ("user", "提问"),
+            ("assistant", "回复"),
+            ("tool", raw.as_str()),
+            ("tool", "private-malformed"),
+            ("reasoning", "推理过程"),
+            ("error", "private-error"),
+            ("system", "private-system"),
+            ("attachments", "private-path"),
+        ] {
+            t.begin(role);
+            t.append(text);
+        }
+        t.rows[1].delivered = true;
+        for bits in 0..8 {
+            let options = ExportOptions {
+                include_tools: bits & 1 != 0,
+                include_reasoning: bits & 2 != 0,
+                include_metadata: bits & 4 != 0,
+            };
+            for format in [ExportFormat::Json, ExportFormat::Markdown] {
+                let name = suggested_filename(&session, format, options);
+                assert_eq!(name.contains("私密标题"), options.include_metadata);
+                let path = dir.path().join(format!("{bits}-{name}"));
+                export_single(&session, &t, format, options, &path).unwrap();
+                let content = std::fs::read_to_string(&path).unwrap();
+                assert!(content.contains("提问") && content.contains("回复"));
+                assert!(!content.contains("private") && !content.contains("prov-123"));
+                for key in ["工具参数", "工具结果"] {
+                    assert_eq!(content.contains(key), options.include_tools);
+                }
+                assert_eq!(content.contains("推理过程"), options.include_reasoning);
+                for key in ["私密标题", "/tmp/demo-repo"] {
+                    assert_eq!(content.contains(key), options.include_metadata);
+                }
+                if format == ExportFormat::Json {
+                    for key in ["exported_at", "sent_at", "delivered", "\"session\""] {
+                        assert_eq!(content.contains(key), options.include_metadata);
+                    }
+                } else {
+                    assert_eq!(content.contains("## User ("), options.include_metadata);
+                }
+                assert!(
+                    export_single(&session, &Transcript::default(), format, options, &path)
+                        .is_err()
+                );
+                assert_eq!(std::fs::read_to_string(path).unwrap(), content);
+            }
+        }
+        let path = dir.path().join("all.json");
+        let sessions = [session, sample_session(900, "private-failed")];
+        for format in [ExportFormat::Markdown, ExportFormat::Json] {
+            let target = if format == ExportFormat::Markdown {
+                dir.path()
+            } else {
+                &path
+            };
+            let existing = dir.path().join("Conversation.md");
+            std::fs::write(&existing, "keep").unwrap();
+            let report = export_batch(&sessions, format, ExportOptions::default(), target, |id| {
+                if id == 812 {
+                    Ok(Transcript {
+                        rows: t.rows.clone(),
+                    })
+                } else {
+                    Err("private-error".into())
+                }
+            })
+            .unwrap();
+            assert_eq!((report.exported, report.failed), (1, 1));
+            assert_eq!(std::fs::read_to_string(existing).unwrap(), "keep");
+            let output = if format == ExportFormat::Markdown {
+                dir.path().join("conversation-1.md")
+            } else {
+                path.clone()
+            };
+            let content = std::fs::read_to_string(output).unwrap();
+            for key in ["private", "私密标题", "工具结果", "推理过程", "812"] {
+                assert!(!content.contains(key));
+            }
+            assert!(content.contains("提问"));
+        }
     }
 }

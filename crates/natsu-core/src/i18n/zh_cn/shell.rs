@@ -395,7 +395,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Export", "导出"),
     ("Export as Markdown…", "导出为 Markdown…"),
     ("Export as JSON…", "导出为 JSON…"),
-    ("Could not export conversation", "无法导出会话"),
     ("Remind me", "提醒我"),
     ("New folder", "新建文件夹"),
     ("Add to {folder}", "添加到 {folder}"),

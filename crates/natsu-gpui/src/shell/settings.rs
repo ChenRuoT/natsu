@@ -291,7 +291,7 @@ impl Shell {
                         m.update(cx, |m, cx| m.stop_session(*id, cx));
                     }
                 }
-                SettingsEvent::ExportAllSessions(format) => this.export_all_sessions(*format, cx),
+                SettingsEvent::ExportAllSessions(format) => this.export_sessions(None, *format, cx),
             },
         ));
         // This dialog is painted at the window root, like React's portal.
@@ -473,105 +473,85 @@ impl Shell {
             })
         });
     }
-    fn export_all_sessions(
+    /// None means all sessions. Never widen an empty sidebar selection to all.
+    pub(super) fn export_sessions(
         &mut self,
+        selection: Option<Vec<Session>>,
         format: natsu_core::transcript_export::ExportFormat,
         cx: &mut Context<Self>,
     ) {
+        use natsu_core::transcript_export::{self as export, ExportFormat};
+        let options = self.workspace.preferences.transcript_export;
+        let single = match selection.as_deref() {
+            Some([]) => return,
+            Some([session]) => Some(session),
+            _ => None,
+        };
         let store = self.store.clone();
-        match format {
-            natsu_core::transcript_export::ExportFormat::Markdown => {
+        let directory = single.map_or(&self.workspace.project, |s| &s.cwd);
+        let directory = if Path::new(directory).is_dir() {
+            std::path::PathBuf::from(directory)
+        } else {
+            crate::data_dir()
+        };
+        type PickedPath = Result<Option<std::path::PathBuf>, String>;
+        let picker: std::pin::Pin<Box<dyn std::future::Future<Output = PickedPath>>> =
+            if single.is_none() && format == ExportFormat::Markdown {
                 let prompt = cx.prompt_for_paths(PathPromptOptions {
                     files: false,
                     directories: true,
                     multiple: false,
-                    prompt: Some(tr("Export all as Markdown").into()),
+                    prompt: Some(tr("Export as Markdown…").into()),
                 });
-                cx.spawn(async move |this, cx| {
-                    let dir = match prompt.await {
-                        Ok(Ok(Some(paths))) => match paths.into_iter().next() {
-                            Some(path) => path,
-                            None => return,
-                        },
-                        Ok(Ok(None)) => return,
-                        Ok(Err(error)) => {
-                            let message = error.to_string();
-                            let _ = this.update_in(cx, |_, window, cx| {
-                                let dialog = window.prompt(
-                                    gpui::PromptLevel::Critical,
-                                    tr("Could not export conversations"),
-                                    Some(&message),
-                                    &[tr("OK")],
-                                    cx,
-                                );
-                                cx.spawn(async move |_, _| {
-                                    let _ = dialog.await;
-                                })
-                                .detach();
-                            });
-                            return;
-                        }
-                        Err(_) => return,
-                    };
-                    let result = cx
-                        .background_executor()
-                        .spawn(async move {
-                            let guard = locked(&store)?;
-                            natsu_core::transcript_export::export_all_to_markdown_dir(&guard, &dir)
-                        })
-                        .await;
-                    let _ = this.update_in(cx, |_, window, cx| {
-                        Self::show_batch_export_result(result, window, cx);
-                    });
+                Box::pin(async move {
+                    prompt
+                        .await
+                        .unwrap_or(Ok(None))
+                        .map(|paths| paths.and_then(|p| p.into_iter().next()))
+                        .map_err(|e| e.to_string())
                 })
-                .detach();
-            }
-            natsu_core::transcript_export::ExportFormat::Json => {
-                let directory = if !self.workspace.project.is_empty()
-                    && Path::new(&self.workspace.project).is_dir()
-                {
-                    std::path::PathBuf::from(&self.workspace.project)
-                } else {
-                    crate::data_dir()
-                };
-                let prompt = cx.prompt_for_new_path(&directory, Some("natsu-conversations.json"));
-                cx.spawn(async move |this, cx| {
-                    let path = match prompt.await {
-                        Ok(Ok(Some(path))) => path,
-                        Ok(Ok(None)) => return,
-                        Ok(Err(error)) => {
-                            let message = error.to_string();
-                            let _ = this.update_in(cx, |_, window, cx| {
-                                let dialog = window.prompt(
-                                    gpui::PromptLevel::Critical,
-                                    tr("Could not export conversations"),
-                                    Some(&message),
-                                    &[tr("OK")],
-                                    cx,
-                                );
-                                cx.spawn(async move |_, _| {
-                                    let _ = dialog.await;
-                                })
-                                .detach();
-                            });
-                            return;
-                        }
-                        Err(_) => return,
-                    };
-                    let result = cx
-                        .background_executor()
+            } else {
+                let name = single.map_or_else(
+                    || "natsu-conversations.json".into(),
+                    |s| export::suggested_filename(s, format, options),
+                );
+                let prompt = cx.prompt_for_new_path(&directory, Some(&name));
+                Box::pin(async move { prompt.await.unwrap_or(Ok(None)).map_err(|e| e.to_string()) })
+            };
+        cx.spawn(async move |this, cx| {
+            let result = match picker.await {
+                Ok(None) => return,
+                Err(e) => Err(e),
+                Ok(Some(path)) => {
+                    cx.background_executor()
                         .spawn(async move {
-                            let guard = locked(&store)?;
-                            natsu_core::transcript_export::export_all_to_json_file(&guard, &path)
+                            let load = |id| {
+                                let guard = locked(&store)?;
+                                export::load_full_transcript(&guard, id)
+                            };
+                            if let Some([session]) = selection.as_deref() {
+                                return export::export_single(
+                                    session,
+                                    &load(session.id)?,
+                                    format,
+                                    options,
+                                    &path,
+                                );
+                            }
+                            let sessions = match selection {
+                                Some(sessions) => sessions,
+                                None => locked(&store)?.sessions()?,
+                            };
+                            export::export_batch(&sessions, format, options, &path, load)
                         })
-                        .await;
-                    let _ = this.update_in(cx, |_, window, cx| {
-                        Self::show_batch_export_result(result, window, cx);
-                    });
-                })
-                .detach();
-            }
-        }
+                        .await
+                }
+            };
+            let _ = this.update_in(cx, |_, window, cx| {
+                Self::show_batch_export_result(result, window, cx)
+            });
+        })
+        .detach();
     }
     fn show_batch_export_result(
         result: Result<natsu_core::transcript_export::BatchExportReport, String>,
@@ -579,7 +559,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let (level, title, detail) = match result {
-            Ok(report) if report.failed.is_empty() => (
+            Ok(report) if report.failed == 0 => (
                 gpui::PromptLevel::Info,
                 tr("Conversations exported"),
                 tr_fmt(
@@ -594,7 +574,7 @@ impl Shell {
                     "Exported {exported} conversations ({failed} skipped).",
                     &[
                         ("exported", &report.exported.to_string()),
-                        ("failed", &report.failed.len().to_string()),
+                        ("failed", &report.failed.to_string()),
                     ],
                 ),
             ),
