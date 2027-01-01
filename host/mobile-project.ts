@@ -1,7 +1,6 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promisify } from "node:util";
-import { hostWorktrees, resolveHostWorktreeAsync } from "./git-worktrees";
+import { resolveHostWorktreeAsync, worktreePickerItems } from "./git-worktrees";
+import { hostOpenPr, invalidateHostPrCache } from "./pr-status";
 import {
   buildUnifiedFile,
   type UnifiedLine,
@@ -12,15 +11,13 @@ import {
   hostFileDiff,
   hostGitAction,
   hostGitAheadCount,
-  hostGitIndex,
+  hostGitSyncStatus,
   hostGitWorkingTreeFiles,
   indexHostFiles,
   listHostFiles,
   mapWithConcurrency,
   readHostFile,
 } from "./workspace";
-
-const exec = promisify(execFile);
 
 /** What one reply spends on diffs; further files are listed without theirs. */
 const DIFF_CHARS = 1_000_000;
@@ -206,47 +203,22 @@ async function fileDiff(root: string, params: Record<string, unknown>) {
   };
 }
 
-/** The branch's open pull request, when `gh` is here and signed in. */
-async function openPr(
-  root: string,
-): Promise<{ number: number; url: string } | null> {
-  try {
-    const { stdout } = await exec(
-      "gh",
-      ["pr", "view", "--json", "number,url,state"],
-      {
-        cwd: root,
-        timeout: 8_000,
-        windowsHide: true,
-        env: {
-          ...process.env,
-          GH_PROMPT_DISABLED: "1",
-          GIT_TERMINAL_PROMPT: "0",
-        },
-      },
-    );
-    const pr = JSON.parse(stdout) as {
-      number: number;
-      url: string;
-      state: string;
-    };
-    return pr.state === "OPEN" ? { number: pr.number, url: pr.url } : null;
-  } catch {
-    return null;
-  }
-}
-
 async function status(root: string) {
-  const [index, pr] = await Promise.all([hostGitIndex(root), openPr(root)]);
+  const summary = await hostGitSyncStatus(root);
+  const pr = await hostOpenPr(root, {
+    branch: summary.branch,
+    remote: summary.remote,
+    defaultBranch: summary.defaultBranch,
+  });
   return {
-    branch: index.branch ?? "",
-    files: index.files.length,
-    remote: !!index.remote,
-    upstream: !!index.upstream,
-    defaultBranch: index.defaultBranch ?? "",
-    ahead: index.ahead,
-    behind: index.behind,
-    aheadOfDefault: index.aheadOfDefault,
+    branch: summary.branch ?? "",
+    files: summary.files,
+    remote: !!summary.remote,
+    upstream: !!summary.upstream,
+    defaultBranch: summary.defaultBranch ?? "",
+    ahead: summary.ahead,
+    behind: summary.behind,
+    aheadOfDefault: summary.aheadOfDefault,
     // Writing a commit message with a provider is the desktop's for now.
     canGenerate: false,
     pr,
@@ -260,15 +232,7 @@ export async function readProject(
   params: Record<string, unknown>,
 ): Promise<unknown> {
   if (method === "project.worktrees") {
-    const { worktrees } = await hostWorktrees(cwd);
-    return {
-      worktrees: worktrees
-        .filter((tree) => !tree.isMain && !tree.missing)
-        .map((tree) => ({
-          path: tree.path,
-          name: tree.branch ?? basename(tree.path),
-        })),
-    };
+    return { worktrees: await worktreePickerItems(cwd) };
   }
   const root = await resolveHostWorktreeAsync(cwd, params.worktreePath);
   switch (method) {
@@ -332,17 +296,29 @@ export async function runGitAction(
       await hostGitAction(root, params.action);
       return {};
     case "commit":
-      await hostGitAction(root, "commit", undefined, params.message);
-      if (params.push !== true && params.createPr !== true) return {};
-      await hostGitAction(root, "push");
-      return params.createPr === true ? pullRequest() : {};
-    case "sync":
-      await hostGitAction(root, "sync");
-      return {};
-    case "pr":
-      if ((await hostGitAheadCount(root)) > 0)
+      try {
+        await hostGitAction(root, "commit", undefined, params.message);
+        if (params.push !== true && params.createPr !== true) return {};
         await hostGitAction(root, "push");
-      return pullRequest();
+        return params.createPr === true ? await pullRequest() : {};
+      } finally {
+        invalidateHostPrCache(root);
+      }
+    case "sync":
+      try {
+        await hostGitAction(root, "sync");
+        return {};
+      } finally {
+        invalidateHostPrCache(root);
+      }
+    case "pr":
+      try {
+        if ((await hostGitAheadCount(root)) > 0)
+          await hostGitAction(root, "push");
+        return await pullRequest();
+      } finally {
+        invalidateHostPrCache(root);
+      }
     default:
       throw new Error("Unsupported git action");
   }
