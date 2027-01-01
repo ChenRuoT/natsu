@@ -17,7 +17,6 @@ import { Icon, type IconName } from "@/ui/Icon";
 import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 
 import type { GitAction, GitStatus } from "@/features/connection/useProjectGit";
-import { pillStyles } from "@/ui/pills";
 import { withAlpha, themedStyles, useColors, useScheme } from "@/ui/theme";
 
 import { formatCount } from "./diffTheme";
@@ -479,7 +478,6 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
     gap: 10,
     minHeight: HEADER,
-    paddingVertical: 4,
     paddingHorizontal: 4,
   },
   headerText: {
@@ -507,7 +505,6 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
     gap: 10,
     minHeight: BUTTON,
-    paddingVertical: 8,
     paddingHorizontal: 4,
   },
   // Takes whatever room the buttons leave, at least its own height, and no
@@ -546,13 +543,17 @@ const useStyles = themedStyles((colors) => ({
     gap: GAP,
   },
   button: {
-    ...pillStyles.primary,
     flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 8,
+    minHeight: BUTTON,
     // More on the right than the left: the icon makes the label read right of
     // centre, so the pair sits a little left to look centred.
     paddingLeft: 16,
     paddingRight: 28,
+    borderRadius: BUTTON / 2,
   },
   primary: {
     backgroundColor: colors.inverseSurface,

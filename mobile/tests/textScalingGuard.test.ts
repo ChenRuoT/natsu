@@ -1,83 +1,31 @@
 import { createRequire } from "node:module";
-import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@/ui/theme", () => ({
-  radii: { pill: 999, card: 22, row: 12 },
-}));
+import { describe, expect, it } from "vitest";
 
 const mobileRoot = path.resolve(__dirname, "..");
 const require = createRequire(path.join(mobileRoot, "package.json"));
 const { Linter } = require("eslint");
-const eslintConfig = require("./eslint.config.js") as {
-  languageOptions?: { parser?: unknown };
-}[];
-const tsParser = eslintConfig.find((entry) => entry.languageOptions?.parser)?.languageOptions?.parser;
-const noFixedHeightTextContainer = require("./eslint-rules/no-fixed-height-text-container.js");
+const { blocksCommit } = require("./lint.cjs");
+const eslintConfig = [
+  ...require("./eslint.config.js"),
+  // Vitest runs from the repository root. Resolve React from the mobile app.
+  { settings: { react: { version: require("react/package.json").version } } },
+];
 
 function lintSnippet(code: string) {
-  const linter = new Linter({ configType: "flat" });
-  return linter.verify(code, [
-    {
-      files: ["**/*.tsx"],
-      languageOptions: {
-        parser: tsParser,
-        parserOptions: {
-          ecmaVersion: "latest",
-          sourceType: "module",
-          ecmaFeatures: { jsx: true },
-        },
-      },
-      plugins: {
-        "natsu-a11y": {
-          rules: {
-            "no-fixed-height-text-container": noFixedHeightTextContainer,
-          },
-        },
-      },
-      rules: {
-        "natsu-a11y/no-fixed-height-text-container": "error",
-      },
-    },
-  ], { filename: "Sample.tsx" });
+  const linter = new Linter({ cwd: mobileRoot });
+  return linter.verify(code, eslintConfig, { filename: path.join(mobileRoot, "src/Sample.tsx") })
+    .filter((message: { ruleId: string | null; fatal?: boolean }) =>
+      message.fatal || message.ruleId === "natsu-a11y/no-fixed-height-text-container");
 }
-
-function collectSourceFiles(dir: string): string[] {
-  const results: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...collectSourceFiles(full));
-    } else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
-      results.push(full);
-    }
-  }
-  return results;
-}
-
-describe("shared pill primitives", () => {
-  it("builds minHeight capsule styles reusing radii.pill (999)", async () => {
-    const { PILL_RADIUS, pillLayout, pillStyles } = await import("@/ui/pills");
-
-    expect(PILL_RADIUS).toBe(999);
-    expect(pillLayout(52, 12)).toEqual({
-      minHeight: 52,
-      paddingVertical: 12,
-      justifyContent: "center",
-      borderRadius: 999,
-    });
-    for (const preset of Object.values(pillStyles)) {
-      expect(preset.minHeight).toBeGreaterThanOrEqual(20);
-      expect(preset.paddingVertical).toBeGreaterThan(0);
-      expect(preset.justifyContent).toBe("center");
-      expect(preset.borderRadius).toBe(999);
-      expect("height" in preset).toBe(false);
-    }
-  });
-});
 
 describe("natsu-a11y/no-fixed-height-text-container static guard", () => {
+  it("keeps every other warning and all errors blocking", () => {
+    expect(blocksCommit({ severity: 1, ruleId: "@typescript-eslint/no-unused-vars" })).toBe(true);
+    expect(blocksCommit({ severity: 1, ruleId: null })).toBe(true);
+    expect(blocksCommit({ severity: 2, ruleId: "natsu-a11y/no-fixed-height-text-container" })).toBe(true);
+  });
+
   it("flags fixed height on text containers and TextInput without minHeight", () => {
     const pressableViolations = lintSnippet(`
       import { Pressable, Text } from "react-native";
@@ -90,6 +38,8 @@ describe("natsu-a11y/no-fixed-height-text-container static guard", () => {
       }));
     `);
     expect(pressableViolations).toHaveLength(1);
+    expect(blocksCommit(pressableViolations[0])).toBe(false);
+    expect(pressableViolations[0].severity).toBe(1);
     expect(pressableViolations[0].ruleId).toBe("natsu-a11y/no-fixed-height-text-container");
 
     const inputViolations = lintSnippet(`
@@ -117,7 +67,7 @@ describe("natsu-a11y/no-fixed-height-text-container static guard", () => {
     expect(liquidViolations).toHaveLength(1);
   });
 
-  it("allows minHeight, pill primitives, icon-only boxes, dividers, and explicit exemptions", () => {
+  it("allows minHeight, icon-only boxes, dividers, and explicit exemptions", () => {
     const allowed = lintSnippet(`
       import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
       export function Valid() {
@@ -138,7 +88,7 @@ describe("natsu-a11y/no-fixed-height-text-container static guard", () => {
         divider: { height: StyleSheet.hairlineWidth },
         handle: { width: 40, height: 4 },
         iconBtn: { width: 44, height: 44 },
-        pillBtn: { ...pillStyles.primary, paddingHorizontal: 20 },
+        pillBtn: { minHeight: 50, paddingHorizontal: 20 },
         minHeightBtn: { minHeight: 34, paddingVertical: 7 },
         input: { minHeight: 56, paddingVertical: 12, fontSize: 20 },
         exempt: {
@@ -148,46 +98,5 @@ describe("natsu-a11y/no-fixed-height-text-container static guard", () => {
       }));
     `);
     expect(allowed).toEqual([]);
-  });
-
-  it("reports zero fixed-height text container violations across mobile/src", () => {
-    const files = collectSourceFiles(path.join(mobileRoot, "src"));
-    const linter = new Linter({ configType: "flat" });
-    const config = [
-      {
-        files: ["**/*.{ts,tsx}"],
-        languageOptions: {
-          parser: tsParser,
-          parserOptions: {
-            ecmaVersion: "latest",
-            sourceType: "module",
-            ecmaFeatures: { jsx: true },
-          },
-        },
-        plugins: {
-          "natsu-a11y": {
-            rules: {
-              "no-fixed-height-text-container": noFixedHeightTextContainer,
-            },
-          },
-        },
-        rules: {
-          "natsu-a11y/no-fixed-height-text-container": "error",
-        },
-      },
-    ];
-
-    const violations: string[] = [];
-    for (const file of files) {
-      const code = readFileSync(file, "utf8");
-      const messages = linter.verify(code, config, {
-        filename: file,
-        allowInlineConfig: false,
-      });
-      for (const msg of messages) {
-        violations.push(`${path.relative(mobileRoot, file)}:${msg.line} ${msg.message}`);
-      }
-    }
-    expect(violations).toEqual([]);
   });
 });

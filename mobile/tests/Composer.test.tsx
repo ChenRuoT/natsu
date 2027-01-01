@@ -13,6 +13,7 @@ import { ComposerDraftContext, ComposerDrafts } from "@/features/sessions/compos
 
 const runtime = vi.hoisted(() => ({
   os: "android",
+  measureLine: undefined as undefined | ((event: { nativeEvent: { lines: { height: number }[] } }) => void),
   offline: false,
   values: [] as { get: () => unknown; set: (value: unknown) => void }[],
   photos: vi.fn(async () => []),
@@ -48,7 +49,10 @@ vi.mock("react-native", () => {
         <div style={contentContainerStyle}>{children}</div>
       </div>
     ),
-    Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+    Text: ({ children, onTextLayout }: { children?: ReactNode; onTextLayout?: typeof runtime.measureLine }) => {
+      if (onTextLayout) runtime.measureLine = onTextLayout;
+      return <span>{children}</span>;
+    },
     Image: ({
       accessible,
       accessibilityRole,
@@ -283,6 +287,16 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+});
+
+it("grows the resting input for a doubled line and returns to the compact height", () => {
+  render();
+  const dock = container.firstElementChild as HTMLElement;
+  expect(dock.style.height).toBe("50px");
+  act(() => runtime.measureLine!({ nativeEvent: { lines: [{ height: 44 }] } }));
+  expect(dock.style.height).toBe("72px");
+  act(() => runtime.measureLine!({ nativeEvent: { lines: [{ height: 22 }] } }));
+  expect(dock.style.height).toBe("50px");
 });
 
 it("excludes the hidden model from Android touches, then permits only its control after expansion", async () => {

@@ -168,7 +168,6 @@ const useStyles = themedStyles((colors) => ({
   },
   header: {
     minHeight: 56,
-    paddingVertical: 12,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,

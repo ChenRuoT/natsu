@@ -15,7 +15,6 @@ import { useWorkspaceActions } from "@/features/workspace/WorkspaceProvider";
 import { t as tNow, useT, type TFunction } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
-import { pillStyles } from "@/ui/pills";
 import { radii, themedStyles, useColors, useScheme } from "@/ui/theme";
 
 // The desktop's CUSTOM_OPTION_ID (src/features/sessions/model/userQuestion.ts).
@@ -468,8 +467,11 @@ const useStyles = themedStyles((colors) => ({
     fontSize: 14,
   },
   continue: {
-    ...pillStyles.action,
+    minHeight: 34,
     paddingHorizontal: 16,
+    borderRadius: radii.pill,
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.content,
   },
   continueLabel: {

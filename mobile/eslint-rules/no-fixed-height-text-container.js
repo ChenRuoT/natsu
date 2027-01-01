@@ -191,7 +191,7 @@ const noFixedHeightTextContainer = {
     schema: [],
     messages: {
       fixedHeight:
-        "Avoid fixed `height` on text container style `{{name}}`; use `minHeight` with vertical padding (or `pillLayout`/`pillStyles` from `@/ui/pills`) so text scales to 200% without clipping. Add `// allow-fixed-height` if intentionally exempt.",
+        "Avoid fixed `height` on text container style `{{name}}`; use `minHeight` with vertical padding so text scales to 200% without clipping. Add `// allow-fixed-height` if intentionally exempt.",
     },
   },
   create(context) {
@@ -211,14 +211,7 @@ const noFixedHeightTextContainer = {
           let hasMinHeight = false;
           let hasFontSize = false;
           for (const inner of prop.value.properties) {
-            if (inner.type === "SpreadElement") {
-              // Spreads like `...pillLayout(...)` or `...pillStyles.badge` provide minHeight.
-              const src = sourceCode.getText(inner.argument);
-              if (src.includes("pillLayout") || src.includes("pillStyles")) {
-                hasMinHeight = true;
-              }
-              continue;
-            }
+            if (inner.type !== "Property") continue;
             const key = getPropertyKeyName(inner);
             if (key === "height") heightProp = inner;
             else if (key === "minHeight") hasMinHeight = true;

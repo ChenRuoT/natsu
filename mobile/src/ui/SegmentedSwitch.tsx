@@ -11,12 +11,10 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { LiquidView } from "./LiquidView";
-import { PILL_RADIUS } from "./pills";
 import { themedStyles } from "./theme";
 
 const HEIGHT = 44;
 const INSET = 4;
-const SEGMENT_PADDING_VERTICAL = 6;
 const PAD_COLLAPSED = 12;
 const PAD_EXPANDED = 16;
 const GAP = 8;
@@ -78,7 +76,6 @@ export function SegmentedSwitch<T extends string>({
   const [labelWidths, setLabelWidths] = useState<number[]>(() =>
     known(segments.map((segment) => labelKey(segment.label))),
   );
-  const [labelHeight, setLabelHeight] = useState(0);
   const measure = (set: typeof setIconWidths, index: number, key: string) => (event: LayoutChangeEvent) => {
     const width = Math.ceil(event.nativeEvent.layout.width);
     measured.set(key, width);
@@ -88,11 +85,6 @@ export function SegmentedSwitch<T extends string>({
       next[index] = width;
       return next;
     });
-  };
-  const measureLabel = (index: number, key: string) => (event: LayoutChangeEvent) => {
-    measure(setLabelWidths, index, key)(event);
-    const height = Math.ceil(event.nativeEvent.layout.height);
-    if (height > 0) setLabelHeight((prev) => (height > prev ? height : prev));
   };
 
   const count = segments.length;
@@ -133,10 +125,9 @@ export function SegmentedSwitch<T extends string>({
             label={segment.label}
             icon={segment.icon}
             labelWidth={labelWidths[index] ?? 0}
-            labelHeight={labelHeight}
             selected={index === selectedIndex}
             onIconLayout={measure(setIconWidths, index, iconKey(segment.value))}
-            onLabelLayout={measureLabel(index, labelKey(segment.label))}
+            onLabelLayout={measure(setLabelWidths, index, labelKey(segment.label))}
             onPress={() => {
               if (index === selectedIndex) return;
               void Haptics.selectionAsync();
@@ -161,7 +152,6 @@ function Segment({
   label,
   icon,
   labelWidth,
-  labelHeight,
   selected,
   onIconLayout,
   onLabelLayout,
@@ -172,7 +162,6 @@ function Segment({
   label: string;
   icon: ReactNode;
   labelWidth: number;
-  labelHeight: number;
   selected: boolean;
   onIconLayout: (event: LayoutChangeEvent) => void;
   onLabelLayout: (event: LayoutChangeEvent) => void;
@@ -208,13 +197,7 @@ function Segment({
         <Animated.View onLayout={onIconLayout} style={iconStyle}>
           {icon}
         </Animated.View>
-        <Animated.View
-          style={[
-            styles.labelWindow,
-            labelHeight > 0 ? { minHeight: labelHeight } : null,
-            labelStyle,
-          ]}
-        >
+        <Animated.View style={[styles.labelWindow, labelStyle]}>
           <View style={styles.labelMeasure}>
             <Animated.Text
               onLayout={onLabelLayout}
@@ -248,27 +231,23 @@ const useStyles = themedStyles((colors) => ({
     top: 0,
     bottom: 0,
     left: 0,
-    borderRadius: PILL_RADIUS,
+    borderRadius: (HEIGHT - INSET * 2) / 2,
     borderCurve: "continuous",
     backgroundColor: colors.thumb,
   },
   segment: {
     minHeight: HEIGHT - INSET * 2,
-    paddingVertical: SEGMENT_PADDING_VERTICAL,
-    borderRadius: PILL_RADIUS,
     flexDirection: "row",
     alignItems: "center",
   },
   labelWindow: {
-    alignSelf: "stretch",
     justifyContent: "center",
     overflow: "hidden",
   },
   // Wide enough for any label, so the text lays out at its natural width
   // whatever the window around it is doing.
   labelMeasure: {
-    position: "absolute",
-    left: GAP,
+    marginLeft: GAP,
     width: LABEL_MAX + 1,
     flexDirection: "row",
     alignItems: "center",

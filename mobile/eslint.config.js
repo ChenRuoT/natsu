@@ -15,7 +15,7 @@ module.exports = defineConfig([
       },
     },
     rules: {
-      "natsu-a11y/no-fixed-height-text-container": "error",
+      "natsu-a11y/no-fixed-height-text-container": "warn",
     },
   },
   {

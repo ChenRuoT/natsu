@@ -58,7 +58,8 @@ export function SessionsPage({
   const { rememberSession } = useWorkspaceActions();
   const { pageTop, dockBottom } = useSessionLayout();
   // Room for the search bar where the composer rests, and the blur under it.
-  const bottom = dockBottom + SEARCH_BAR + 16;
+  const [searchHeight, setSearchHeight] = useState(SEARCH_BAR);
+  const bottom = dockBottom + Math.max(SEARCH_BAR, searchHeight) + 16;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SessionFilter>(NO_FILTER);
   const needle = query.trim().toLowerCase();
@@ -183,6 +184,7 @@ export function SessionsPage({
         ) : null}
         <GradualBlur edge="bottom" height={bottom} color={colors.background} />
         <FileSearchBar
+          onHeightChange={setSearchHeight}
           value={query}
           onChange={setQuery}
           placeholder={t("sessions.sessionsPage.searchPlaceholder")}

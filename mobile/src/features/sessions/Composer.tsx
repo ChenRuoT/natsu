@@ -21,7 +21,6 @@ import { t as tNow, useT, type MessageKey } from "@/i18n/i18n";
 import { Icon, type IconName } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
 import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
-import { pillLayout } from "@/ui/pills";
 import { themedStyles, useColors, useScheme } from "@/ui/theme";
 
 import {
@@ -62,6 +61,7 @@ const STRIP = THUMB + 10;
 /** The message being replied to, as an outlined pill above the field. */
 const REPLY_ROW = 44;
 const BOTTOM_ROW = BUTTON + EDGE * 2;
+const INPUT_LINE = 22;
 const INPUT_MIN = 64;
 /** A compact field's least height once it has its own row: two lines. */
 const INPUT_MIN_COMPACT = 60;
@@ -164,6 +164,7 @@ export function Composer({
   const hasText = text.length > 0 || attachments.length > 0;
   // A compact draft past the pill's one line, measured at the pill's width so
   // the wider row it moves to can't fold it straight back.
+  const [lineHeight, setLineHeight] = useState(INPUT_LINE);
   const [wraps, setWraps] = useState(false);
   const opens = compact ? wraps || attachments.length > 0 || !!reply : hasText || !!reply;
 
@@ -216,17 +217,22 @@ export function Composer({
     hasLiveRegion: true,
   });
 
-  const strip = attachments.length > 0 ? STRIP : 0;
+  const [stripHeight, setStripHeight] = useState(STRIP);
+  const [modelHeight, setModelHeight] = useState(BUTTON);
+  const [dictationHeight, setDictationHeight] = useState(BUTTON);
+  const bottomRow = Math.max(BOTTOM_ROW, (dictating ? dictationHeight : compact ? BUTTON : modelHeight) + EDGE * 2);
+  const strip = attachments.length > 0 ? stripHeight : 0;
   const replyRow = reply ? measuredReplyRow : 0;
   // A Mono's chat has no project or branch to name; the card closes up.
   const hasTopRow = !compact && !!(workspace || context || branch);
   const topRow = hasTopRow ? measuredTopRow : TOP_BARE;
   // A compact card keeps the pill's inset, so the pill's line measures true.
   const marginExpanded = compact ? MARGIN_COLLAPSED : MARGIN_EXPANDED;
-  const expandedHeight = topRow + replyRow + strip + inputHeight + BOTTOM_ROW;
+  const restingHeight = dictating ? bottomRow : COLLAPSED + Math.max(0, lineHeight - INPUT_LINE);
+  const expandedHeight = topRow + replyRow + strip + inputHeight + bottomRow;
 
   const containerStyle = useAnimatedStyle(() => ({
-    height: interpolate(progress.get(), [0, 1], [COLLAPSED, expandedHeight]),
+    height: interpolate(progress.get(), [0, 1], [restingHeight, expandedHeight]),
     marginHorizontal: interpolate(progress.get(), [0, 1], [MARGIN_COLLAPSED, marginExpanded]),
   }));
   // The field slides from between the pill's buttons to its own band in the card.
@@ -236,7 +242,7 @@ export function Composer({
       left: interpolate(p, [0, 1], [EDGE + BUTTON + 8, 18]),
       right: interpolate(p, [0, 1], [EDGE + BUTTON + 8, 18]),
       top: interpolate(p, [0, 1], [EDGE - 1, topRow + replyRow + strip]),
-      bottom: interpolate(p, [0, 1], [EDGE, BOTTOM_ROW]),
+      bottom: interpolate(p, [0, 1], [EDGE, bottomRow]),
     };
   });
   // Dictation takes over the bottom row: its buttons, and the pill's field.
@@ -427,6 +433,7 @@ export function Composer({
         >
           <ScrollView
             horizontal
+            onContentSizeChange={(_, height) => setStripHeight(Math.max(STRIP, Math.ceil(height)))}
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.stripContent}
@@ -520,21 +527,23 @@ export function Composer({
         />
       </Animated.View>
 
-      {compact ? (
-        // Lays the draft out at the pill field's width, unseen, to tell when it wraps.
-        <Text
-          aria-hidden
-          pointerEvents="none"
-          style={[styles.input, styles.measure]}
-          onTextLayout={(event) => setWraps(event.nativeEvent.lines.length > 1)}
-        >
-          {text || " "}
-        </Text>
-      ) : null}
+      {/* Measure one scaled line at rest. Compact drafts also need to detect wrapping. */}
+      <Text
+        aria-hidden
+        pointerEvents="none"
+        style={[styles.input, styles.measure]}
+        onTextLayout={({ nativeEvent: { lines } }) => {
+          setLineHeight(Math.ceil(lines[0]?.height ?? INPUT_LINE));
+          if (compact) setWraps(lines.length > 1);
+        }}
+      >
+        {(compact && text) || " "}
+      </Text>
 
       {compact ? null : (
       <Animated.View
         style={[styles.modelChip, expandedOnly]}
+        onLayout={({ nativeEvent }) => setModelHeight(Math.ceil(nativeEvent.layout.height))}
       >
         <Pressable
           accessibilityRole="button"
@@ -590,6 +599,7 @@ export function Composer({
           entering={FadeIn.duration(DICTATION_FADE.duration)}
           exiting={FadeOut.duration(DICTATION_FADE.duration)}
           style={styles.dictation}
+          onLayout={({ nativeEvent }) => setDictationHeight(Math.ceil(nativeEvent.layout.height))}
         >
           <DictationBar onClose={endDictation} />
         </Animated.View>
@@ -762,7 +772,6 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
     gap: 6,
     minHeight: 30,
-    paddingVertical: 4,
     paddingHorizontal: 6,
   },
   context: {
@@ -779,15 +788,16 @@ const useStyles = themedStyles((colors) => ({
     position: "absolute",
   },
   reply: {
-    ...pillLayout(REPLY_ROW - 8, 6),
     position: "absolute",
     left: 12,
     right: 12,
+    minHeight: REPLY_ROW - 8,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     paddingLeft: 16,
     paddingRight: 14,
+    borderRadius: (REPLY_ROW - 8) / 2,
     borderCurve: "continuous",
     borderWidth: StyleSheet.hairlineWidth * 2,
     borderColor: colors.stroke,
@@ -804,7 +814,7 @@ const useStyles = themedStyles((colors) => ({
     zIndex: Platform.OS === "android" ? 1 : undefined,
     left: 0,
     right: 0,
-    height: STRIP,
+    minHeight: STRIP,
   },
   stripContent: {
     alignItems: "center",
@@ -813,7 +823,7 @@ const useStyles = themedStyles((colors) => ({
   },
   thumb: {
     width: THUMB,
-    // allow-fixed-height: square image thumbnail container (no text)
+    // allow-fixed-height: only image attachments use this square thumbnail.
     height: THUMB,
   },
   thumbImage: {
@@ -827,7 +837,6 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
     gap: 6,
     minHeight: THUMB,
-    paddingVertical: 6,
     maxWidth: 180,
     paddingLeft: 10,
     paddingRight: Platform.OS === "android" ? 28 : 14,
@@ -861,7 +870,7 @@ const useStyles = themedStyles((colors) => ({
     paddingBottom: 8,
     color: colors.content,
     fontSize: 17,
-    lineHeight: 22,
+    lineHeight: INPUT_LINE,
     textAlignVertical: "top",
   },
   measure: {
@@ -888,7 +897,7 @@ const useStyles = themedStyles((colors) => ({
     left: EDGE,
     right: EDGE,
     bottom: EDGE,
-    height: BUTTON,
+    minHeight: BUTTON,
   },
   modelChip: {
     position: "absolute",
@@ -899,12 +908,13 @@ const useStyles = themedStyles((colors) => ({
   },
   // Shaped like the round buttons beside it: their height, tint and full rounding.
   modelPill: {
-    ...pillLayout(BUTTON, 6),
     flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    minHeight: BUTTON,
     paddingHorizontal: 12,
+    borderRadius: BUTTON / 2,
     backgroundColor: colors.fill,
   },
   model: {

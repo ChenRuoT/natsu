@@ -26,7 +26,6 @@ import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
 import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { monoStatusLabelKey } from "@/ui/StatusIndicator";
-import { pillLayout } from "@/ui/pills";
 import { withAlpha, radii, themedStyles, useColors } from "@/ui/theme";
 import { useConnection } from "./ConnectionProvider";
 import { connectionStyleSheet } from "./ConnectScreen";
@@ -462,10 +461,10 @@ const useStyles = themedStyles((colors) => {
       textAlign: "center",
     },
     save: {
-      ...pillLayout(52, 12),
+      minHeight: 52,
       minWidth: 200,
       paddingHorizontal: 32,
-      alignItems: "center",
+      justifyContent: "center",
     },
     saveLabel: {
       color: colors.inverse,

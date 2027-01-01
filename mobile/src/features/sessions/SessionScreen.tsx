@@ -59,7 +59,6 @@ import { DitherLoading } from "@/ui/DitherLoading";
 import { useDrawerActions, useSceneSwapping, useSceneSwitching } from "@/ui/ScenePager";
 import { UnreadDot, useAnyUnread } from "@/features/workspace/UnreadDot";
 import { useT } from "@/i18n/i18n";
-import { pillLayout } from "@/ui/pills";
 import { themedStyles, useColors } from "@/ui/theme";
 
 export const HEADER_HEIGHT = 44;
@@ -1044,7 +1043,6 @@ const useStyles = themedStyles((colors) => ({
     left: 0,
     right: 0,
     minHeight: BELOW_HEIGHT,
-    paddingVertical: 2,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
@@ -1054,7 +1052,6 @@ const useStyles = themedStyles((colors) => ({
     left: 0,
     right: 0,
     minHeight: HEADER_HEIGHT,
-    paddingVertical: 4,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
@@ -1100,8 +1097,8 @@ const useStyles = themedStyles((colors) => ({
     fontSize: 12,
   },
   pill: {
-    ...pillLayout(HEADER_HEIGHT, 6),
     gap: 10,
+    minHeight: HEADER_HEIGHT,
     paddingLeft: 12,
     paddingRight: 18,
   },

@@ -21,7 +21,6 @@ import { AccessibleModal } from "@/ui/AccessibleModal";
 import { LiquidView } from "@/ui/LiquidView";
 import { ChoiceMenu } from "@/ui/ChoiceMenu";
 import { useContentWidth } from "@/ui/ContentPane";
-import { pillStyles } from "@/ui/pills";
 import { themedStyles, useColors } from "@/ui/theme";
 
 import { useSessionActions } from "./useSessionActions";
@@ -401,13 +400,16 @@ const useStyles = themedStyles((colors) => ({
     justifyContent: "center",
   },
   badge: {
-    ...pillStyles.badge,
     position: "absolute",
     top: 0,
     right: 40,
     minWidth: 20,
-    paddingHorizontal: 5,
+    minHeight: 20,
+    paddingHorizontal: 4,
+    borderRadius: 10,
     backgroundColor: "#ff3b30",
+    alignItems: "center",
+    justifyContent: "center",
   },
   badgeText: { color: "#ffffff", fontSize: 12, fontWeight: "600" },
   renameBackdrop: {

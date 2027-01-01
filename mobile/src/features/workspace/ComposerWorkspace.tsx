@@ -2,7 +2,6 @@ import { Pressable, Text, View } from "react-native";
 
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
-import { pillStyles } from "@/ui/pills";
 import { themedStyles, useColors } from "@/ui/theme";
 
 import type { Workspace } from "./WorkspaceMenu";
@@ -77,9 +76,10 @@ const useStyles = themedStyles((colors) => ({
     gap: 6,
   },
   choice: {
-    ...pillStyles.choice,
     marginLeft: -6,
+    minHeight: 30,
     paddingHorizontal: 10,
+    borderRadius: 15,
     backgroundColor: colors.fill,
   },
   label: {

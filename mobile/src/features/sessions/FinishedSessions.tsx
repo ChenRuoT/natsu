@@ -24,7 +24,6 @@ import {
   usePopStyle,
 } from "@/ui/LiquidView";
 import { GLASS_MIN_OPACITY } from "@/ui/SceneFade";
-import { pillLayout, pillStyles } from "@/ui/pills";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 import { ProviderLogo } from "./ProviderLogo";
@@ -181,7 +180,7 @@ export function FinishedSessions({
             spread={spread}
             open={open}
             cardHeight={cardHeight}
-            onCardLayout={index === 0 ? (next) => setCardHeight((prev) => (prev === next ? prev : next)) : undefined}
+            onCardLayout={index === 0 ? setCardHeight : undefined}
             onPress={() => {
               if (!open && count > 1) {
                 void Haptics.selectionAsync();
@@ -288,7 +287,9 @@ function Card({
     <Animated.View
       style={[styles.cardSlot, place]}
       pointerEvents="box-none"
-      onLayout={onCardLayout ? (event) => onCardLayout(Math.max(CARD, Math.ceil(event.nativeEvent.layout.height))) : undefined}
+      onLayout={onCardLayout && (({ nativeEvent }) =>
+        onCardLayout(Math.max(CARD, Math.ceil(nativeEvent.layout.height)))
+      )}
     >
       <Animated.View style={liftStyle} exiting={ZoomOut.duration(200)}>
         <Pressable
@@ -343,7 +344,6 @@ const useStyles = themedStyles((colors) => ({
     left: 4,
     right: 0,
     minHeight: HEADER - GAP,
-    paddingVertical: 2,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
@@ -355,9 +355,12 @@ const useStyles = themedStyles((colors) => ({
     fontWeight: "600",
   },
   clear: {
-    ...pillStyles.compact,
+    minHeight: 22,
     minWidth: 22,
     paddingHorizontal: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 11,
     backgroundColor: colors.fill,
   },
   clearLabel: {
@@ -375,7 +378,7 @@ const useStyles = themedStyles((colors) => ({
     bottom: 0,
   },
   card: {
-    ...pillLayout(CARD, 8),
+    minHeight: CARD,
     paddingHorizontal: 8,
   },
   cardFace: {
@@ -416,9 +419,11 @@ const useStyles = themedStyles((colors) => ({
     fontVariant: ["tabular-nums"],
   },
   more: {
-    ...pillStyles.compact,
     marginRight: 2,
     paddingHorizontal: 8,
+    minHeight: 22,
+    justifyContent: "center",
+    borderRadius: 11,
     backgroundColor: colors.fill,
   },
   moreLabel: {

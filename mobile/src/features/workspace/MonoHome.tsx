@@ -216,7 +216,8 @@ export function MonoHome() {
   }));
 
   const footerBottom = Math.max(insets.bottom, 12);
-  const footerTop = footerBottom + FOOTER_HEIGHT + 12;
+  const [footerHeight, setFooterHeight] = useState(FOOTER_HEIGHT);
+  const footerTop = footerBottom + footerHeight + 12;
   // The search rides its own keyboard, resting just above it.
   const search = useRef<TextInput>(null);
   const lift = useKeyboardLift(footerBottom - 10, search);
@@ -312,7 +313,10 @@ export function MonoHome() {
         </>
       )}
 
-      <Animated.View style={[styles.foot, { bottom: footerBottom }, lift]}>
+      <Animated.View
+        style={[styles.foot, { bottom: footerBottom }, lift]}
+        onLayout={({ nativeEvent }) => setFooterHeight(Math.max(FOOTER_HEIGHT, Math.ceil(nativeEvent.layout.height)))}
+      >
         <View style={styles.footer}>
           <CircleButton
             icon="settings"
@@ -630,7 +634,6 @@ const useStyles = themedStyles((colors) => ({
   },
   search: {
     minHeight: FOOTER_HEIGHT,
-    paddingVertical: 6,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -638,7 +641,7 @@ const useStyles = themedStyles((colors) => ({
   },
   searchInput: {
     flex: 1,
-    minHeight: FOOTER_HEIGHT - 12,
+    minHeight: FOOTER_HEIGHT,
     paddingVertical: 6,
     textAlignVertical: "center",
     color: colors.content,

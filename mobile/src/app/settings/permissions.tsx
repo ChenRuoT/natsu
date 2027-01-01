@@ -14,7 +14,6 @@ import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
-import { pillStyles } from "@/ui/pills";
 import { themedStyles, useColors } from "@/ui/theme";
 
 // Permissions, after the desktop's access picker: the mode new sessions from
@@ -155,10 +154,14 @@ const useStyles = themedStyles((colors) => ({
     marginHorizontal: 4,
   },
   button: {
-    ...pillStyles.primary,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 8,
+    minHeight: 50,
     marginTop: 24,
-    paddingHorizontal: 20,
+    borderRadius: 25,
+    borderCurve: "continuous",
     backgroundColor: colors.surface,
   },
   buttonLabel: {

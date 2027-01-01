@@ -21,7 +21,6 @@ import { monoCreated } from "@/features/workspace/newMono";
 import { HeaderBlur, HeaderButton } from "@/features/files/codeScreen";
 import { useT } from "@/i18n/i18n";
 import { GradualBlur } from "@/ui/GradualBlur";
-import { pillLayout } from "@/ui/pills";
 import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors, useScheme } from "@/ui/theme";
 
@@ -315,10 +314,11 @@ const useStyles = themedStyles((colors) => ({
     paddingTop: 12,
   },
   button: {
-    ...pillLayout(BUTTON_HEIGHT, 12),
+    minHeight: BUTTON_HEIGHT,
+    borderRadius: BUTTON_HEIGHT / 2,
     borderCurve: "continuous",
     alignItems: "center",
-    paddingHorizontal: 20,
+    justifyContent: "center",
   },
   buttonLabel: {
     fontSize: 17,

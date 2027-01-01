@@ -11,7 +11,6 @@ import Animated, {
 import { useSessionLayout } from "@/features/sessions/SessionScreen";
 import { useT } from "@/i18n/i18n";
 import { LiquidView } from "@/ui/LiquidView";
-import { pillStyles } from "@/ui/pills";
 import { StatusBanner, useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
@@ -169,10 +168,9 @@ export function PulsingDot() {
 const DOT = 7;
 
 const useStyles = themedStyles((colors) => ({
-  // Matches the compact line under the header at 100% scale, while expanding
-  // smoothly under larger system font sizes without clipping text.
+  // Match the compact header line until larger text needs more room.
   status: {
-    ...pillStyles.compact,
+    minHeight: 22,
     gap: 7,
     paddingLeft: 9,
     paddingRight: 11,

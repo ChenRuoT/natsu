@@ -357,7 +357,6 @@ const useTitleStyles = themedStyles((colors) => ({
     alignItems: "center",
     gap: 10,
     minHeight: HEADER_HEIGHT,
-    paddingVertical: 6,
     paddingLeft: 12,
     paddingRight: 18,
   },
