@@ -2,6 +2,9 @@
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("New", "新建"),
+    ("The CLI cannot preserve plan or read-only restrictions.","CLI 无法保留计划模式或只读限制。"),
+    ("Resume in the terminal using the CLI’s own permission settings","在终端中继续，使用 CLI 自身的权限设置"),
+    ("Terminal history is separate. Rewinding this chat could remove CLI messages.","终端历史独立保存，回退此会话可能删除 CLI 消息。"),
     ("Terminal text preview · Not imported · Dismiss","终端文本预览 · 未导入 · 关闭"),
     ("Fork to Terminal","分叉到终端"),
     ("New Codex session. Both sessions share the same files.","创建独立的 Codex 会话。两个会话共享同一组文件。"),
@@ -11,7 +14,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Wait for the session to become idle and try again.", "请等待会话空闲后重试。"),
     ("Natsu has control. Terminal messages remain in CLI history only. Check queued messages before sending.", "已回到 Natsu。终端消息只保留在 CLI 历史中，请在发送前检查队列。"),
     ("Continue in Terminal", "在终端中继续"),
-    ("Resume this session in the integrated terminal", "在集成终端中恢复此会话"),
     ("CLI resume is unavailable for remote sessions", "远程会话无法使用 CLI 恢复"),
     ("Send a message first to start a resumable CLI session", "请先发送一条消息以创建可恢复的 CLI 会话"),
     ("{provider} does not support CLI resume", "{provider} 不支持 CLI 恢复"),

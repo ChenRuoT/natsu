@@ -1061,6 +1061,11 @@ impl Conversation {
             .update(cx, |input, cx| input.set_text(prompt, cx));
         self.send(cx);
     }
+    #[cfg(test)]
+    pub(crate) fn terminal_test_status(&self) -> &str {
+        &self.status
+    }
+
     pub(crate) fn terminal_owned(&self) -> bool {
         if self.is_remote() || self.summary.provider_id.is_none() {
             return false;
@@ -1070,7 +1075,8 @@ impl Conversation {
             .unwrap_or(true)
     }
     pub(crate) fn terminal_busy(&self) -> bool {
-        self.busy
+        !self.history_ready()
+            || self.busy
             || self.stopping
             || self.controls.is_some()
             || self.account_switching
@@ -1084,8 +1090,10 @@ impl Conversation {
             || self.writing_handoff_summary()
             || self.needs_approval()
             || !self.questions.is_empty()
-            || self.loading
             || self.workspace_waiting()
+    }
+    pub(crate) fn terminal_permission_blocked(&self) -> bool {
+        self.settings.plan || self.settings.access == natsu_core::agent::AccessMode::ReadOnly
     }
     fn terminal_guard(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.terminal_owned() {
@@ -1098,6 +1106,10 @@ impl Conversation {
         true
     }
     pub(crate) fn return_from_terminal(&mut self, cx: &mut Context<Self>) {
+        if self.needs_history_restore() {
+            self.defer_history_action(|v, cx| v.return_from_terminal(cx), cx);
+            return;
+        }
         let result = (|| {
             let _lock = crate::runtime::ForkLock::acquire(&self.store, self.summary.id)?;
             if self.terminal_busy() {
@@ -3381,7 +3393,9 @@ impl Conversation {
                 let handoff_action = match &handoff {
                     Ok(_) => MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
                         .icon("terminal")
-                        .description(tr("Resume this session in the integrated terminal")),
+                        .description(tr(
+                            "Resume in the terminal using the CLI’s own permission settings",
+                        )),
                     Err(reason) => {
                         MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
                             .icon("terminal")

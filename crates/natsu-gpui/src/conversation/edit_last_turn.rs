@@ -149,6 +149,17 @@ impl Conversation {
         cx.notify();
     }
     fn hard_edit_blocker(&self, cx: &gpui::App) -> Option<String> {
+        if !self.is_remote()
+            && self.summary.provider_id.is_some()
+            && locked(&self.store)
+                .and_then(|db| db.terminal_returned(&self.summary))
+                .unwrap_or(true)
+        {
+            return Some(
+                tr("Terminal history is separate. Rewinding this chat could remove CLI messages.")
+                    .into(),
+            );
+        }
         if self.terminal_owned() {
             return Some(tr("Return to Natsu").into());
         }

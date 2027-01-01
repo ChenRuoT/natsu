@@ -394,6 +394,9 @@ impl Shell {
         }
         let reservation = (|| -> Result<_, String> {
             let guard = crate::runtime::ForkLock::acquire(&self.store, id)?;
+            if view.read(cx).terminal_permission_blocked() {
+                return Err(tr("The CLI cannot preserve plan or read-only restrictions.").into());
+            }
             if busy || view.read(cx).terminal_busy() || self.forking.contains(&id) {
                 return Err(tr("Wait for the session to become idle and try again.").into());
             }

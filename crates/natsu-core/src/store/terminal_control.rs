@@ -12,7 +12,7 @@ use std::{
     path::Path,
 };
 
-pub(super) fn init(conn: &Connection) -> Result<(), String> {
+fn init(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS terminal_control(
         session TEXT PRIMARY KEY, provider TEXT NOT NULL, thread TEXT NOT NULL,
@@ -41,7 +41,7 @@ impl Binding {
     /// A read-only view, never replayed as prompts. Either show all supported
     /// text in this interval or explicitly report that the preview failed.
     fn preview(&self, checkpoint: &str) -> Result<String, String> {
-        let unavailable="Terminal history changed or is unsupported. No messages imported. Review the CLI transcript.";
+        let unavailable = "Terminal history changed or is unsupported. No messages imported. Review the CLI transcript.";
         let mut parts = checkpoint.split(':');
         if parts.next() != Some(&self.key) {
             return Err(unavailable.into());
@@ -194,21 +194,61 @@ fn exited(pid: u32) -> bool {
 }
 
 impl Store {
+    pub(super) fn require_terminal_release(&self, key: &str) -> Result<(), String> {
+        if !super::shared::has_table(&self.conn, "terminal_control")? {
+            return Ok(());
+        }
+        let held: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM terminal_control WHERE session=?1)",
+                [key],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if held {
+            return Err("Return to Natsu before deleting this session or its worktree".into());
+        }
+        Ok(())
+    }
     pub fn terminal_returned(&self, s: &Session) -> Result<bool, String> {
-        if s.id < 0 || s.provider_id.is_none() {
+        if s.id < 0
+            || s.provider_id.is_none()
+            || !super::shared::has_table(&self.conn, "terminal_returns")?
+        {
             return Ok(false);
         }
         self.conn.query_row("SELECT EXISTS(SELECT 1 FROM terminal_returns WHERE session=?1 AND provider=?2 AND thread=?3)",
             params![self.persisted_session_id(s.id)?,s.provider,s.provider_id],|r|r.get(0)).map_err(|e|e.to_string())
     }
     pub fn terminal_owned(&self, s: &Session) -> Result<bool, String> {
-        if s.id < 0 {
+        if s.id < 0 || !super::shared::has_table(&self.conn, "terminal_control")? {
             return Ok(false);
         }
         self.conn.query_row("SELECT EXISTS(SELECT 1 FROM terminal_control WHERE session=?1 OR (provider=?2 AND thread=?3))",
             params![self.persisted_session_id(s.id)?,s.provider,s.provider_id],|r|r.get(0)).map_err(|e|e.to_string())
     }
     pub fn claim_terminal(&self, s: &Session, binding: &str) -> Result<(), String> {
+        // Opening legacy databases must not change their schema.
+        init(&self.conn)?;
+        // Two local chats bound to the same native ID cannot be independently
+        // reserved with the per-chat runtime lock.
+        let sql = if self.shared.is_some() {
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE harness=?1 AND provider_session_id=?2 AND id<>?3)"
+        } else {
+            "SELECT EXISTS(SELECT 1 FROM native_sessions WHERE provider=?1 AND provider_id=?2 AND id<>?3)"
+        };
+        let alias: bool = self
+            .conn
+            .query_row(
+                sql,
+                params![s.provider, s.provider_id, self.persisted_session_id(s.id)?],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if alias {
+            return Err("Multiple chats reference this provider session".into());
+        }
         self.conn
             .execute(
                 "INSERT INTO terminal_control(session,provider,thread,binding) VALUES(?1,?2,?3,?4)",
@@ -299,12 +339,17 @@ mod tests {
     fn terminal_control_reopens_fails_closed_and_releases_once() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("test.db");
-        let db = Store::open_natsu(&path).unwrap();
+        let mut db = Store::open_natsu(&path).unwrap();
         let mut s = db.create("codex", tmp.path().to_str().unwrap()).unwrap();
         s.provider_id = Some("synthetic-id".into());
         db.provider_id(s.id, "synthetic-id").unwrap();
         db.claim_terminal(&s, "profile").unwrap();
+        assert!(db.delete(s.id).is_err());
+        assert!(db.detach_worktree(&s.cwd, "other").is_err());
         assert!(db.release_terminal(&s, "profile").is_err());
+        assert!(db
+            .require_terminal_release(&db.persisted_session_id(s.id).unwrap())
+            .is_err());
         db.record_terminal_start(s.id, None).unwrap();
         assert!(!db.terminal_owned(&s).unwrap());
         db.claim_terminal(&s, "profile").unwrap();
@@ -327,6 +372,9 @@ mod tests {
         assert!(db.release_terminal(&alias, "profile").is_err());
         db.release_terminal(&s, "profile").unwrap();
         assert!(db.terminal_returned(&s).unwrap());
+        db.provider_id(alias.id, "synthetic-id").unwrap();
+        assert!(db.claim_terminal(&s, "profile").is_err());
+        db.reset_provider_id(alias.id).unwrap();
         assert!(db.release_terminal(&s, "profile").is_err());
         db.claim_terminal(&s, "profile").unwrap();
         db.record_terminal_start(s.id, Some(std::process::id()))

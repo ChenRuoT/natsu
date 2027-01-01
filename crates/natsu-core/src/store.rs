@@ -172,7 +172,6 @@ impl Store {
           CREATE TABLE IF NOT EXISTS native_reminders(session_id INTEGER PRIMARY KEY REFERENCES native_sessions(id),
             due_at INTEGER NOT NULL, fired_at INTEGER);").map_err(|e| e.to_string())?;
         teams::ensure_tables(&conn)?;
-        terminal_control::init(&conn)?;
         let columns = conn
             .prepare("PRAGMA table_info(native_sessions)")
             .map_err(|e| e.to_string())?
@@ -1350,9 +1349,20 @@ impl Store {
     }
     /// Deletes the conversation, its settings, reminder and folder for good.
     pub fn delete(&mut self, id: i64) -> Result<(), String> {
+        let key = self.persisted_session_id(id).ok();
+        if let Some(key) = key.as_deref() {
+            self.require_terminal_release(key)?;
+        }
         // Resolve the folder first; the persisted id is gone after deletion.
         let dir = self.thread_dir(id).ok().flatten();
         self.delete_rows(id)?;
+        if let Some(key) =
+            key.filter(|_| shared::has_table(&self.conn, "terminal_returns").unwrap_or(false))
+        {
+            self.conn
+                .execute("DELETE FROM terminal_returns WHERE session=?1", [key])
+                .map_err(|e| e.to_string())?;
+        }
         thread_files::remove_dir(dir);
         Ok(())
     }
@@ -1516,6 +1526,16 @@ impl Store {
     ) -> Result<Vec<(Session, crate::agent::Settings)>, String> {
         if candidates.is_empty() {
             return Ok(Vec::new());
+        }
+        for candidate in &candidates {
+            if candidate.in_memory_new_chat {
+                continue;
+            }
+            let key = match &candidate.persisted_id {
+                Some(key) => key.clone(),
+                None => self.persisted_session_id(candidate.session.id)?,
+            };
+            self.require_terminal_release(&key)?;
         }
         if self.shared.is_some() {
             return self.shared_detach_worktree_candidates(candidates, path, main);

@@ -1862,6 +1862,12 @@ impl Shell {
     }
     fn fork_latest(&mut self, id: i64, to_terminal: bool, cx: &mut Context<Self>) {
         if let Some(view) = self.sessions.get(&id).cloned() {
+            if to_terminal && view.read(cx).terminal_permission_blocked() {
+                self.error =
+                    Some(tr("The CLI cannot preserve plan or read-only restrictions.").into());
+                cx.notify();
+                return;
+            }
             let blocker = view.read(cx).fork_blocker(cx);
             if let Some(reason) = blocker {
                 self.error = Some(reason);
@@ -6418,10 +6424,14 @@ impl Shell {
                     let summary = self.session_metadata(id, cx).summary;
                     let handoff = natsu_core::provider::check_terminal_handoff_eligibility(summary);
                     let action = match &handoff {
-                        Ok(_) => {
-                            MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
-                                .icon("terminal")
-                        }
+                        Ok(_) => MenuAction::new(
+                            "continue-in-terminal",
+                            tr("Continue in Terminal"),
+                        )
+                        .icon("terminal")
+                        .description(tr(
+                            "Resume in the terminal using the CLI’s own permission settings",
+                        )),
                         Err(reason) => {
                             MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
                                 .icon("terminal")
@@ -14544,6 +14554,10 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let (window, a, _) = same_project_window(cx);
+        window
+            .update(cx, |shell, w, cx| shell.open(a, w, cx))
+            .unwrap();
+        cx.run_until_parked();
         let account_root = std::env::temp_dir().join(format!(
             "natsu-claude-{}-{}",
             std::process::id(),
@@ -14636,7 +14650,7 @@ mod tests {
                 std::fs::write(&log,format!("{header}\n{reply}\n")).unwrap();
                 shell.run_menu(MenuTarget::Tab(a),"return-to-natsu",None,w,cx);
                 let v=shell.sessions[&a].read(cx);
-                assert!(!v.terminal_owned());
+                assert!(!v.terminal_owned(),"{}",v.terminal_test_status());
                 assert_eq!(v.input.read(cx).content,"saved draft");
                 assert_eq!(v.summary.provider_id.as_deref(),Some("sess_auth_42"));
                 assert_eq!(v.terminal_preview.as_deref(),Some("assistant · terminal reply"));
@@ -14654,6 +14668,10 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let (window, a, _) = same_project_window(cx);
+        window
+            .update(cx, |shell, w, cx| shell.open(a, w, cx))
+            .unwrap();
+        cx.run_until_parked();
         let root = std::env::temp_dir().join(format!(
             "natsu-codex-{}-{}",
             std::process::id(),
@@ -14692,7 +14710,13 @@ mod tests {
             .update(cx, |shell, w, cx| {
                 assert!(shell.sessions[&a].read(cx).busy);
                 assert!(shell.terminal_pane_views.is_empty());
-                shell.sessions[&a].update(cx, |v, _| v.busy = false);
+                shell.sessions[&a].update(cx, |v, _| {
+                    v.busy = false;
+                    v.settings.plan = true;
+                });
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+                assert!(shell.terminal_pane_views.is_empty());
+                shell.sessions[&a].update(cx, |v, _| v.settings.plan = false);
                 shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
                 assert_eq!(shell.terminal_pane_views.len(), 1);
                 let (&pane_id, term) = shell.terminal_pane_views.iter().next().unwrap();

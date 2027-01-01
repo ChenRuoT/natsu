@@ -610,7 +610,6 @@ impl Store {
             // The tables the desktop app restores on every open, so Swarm and
             // the team sidebar work on a file only GPUI has opened since.
             super::teams::ensure_shared_schema(&conn, &columns)?;
-            super::terminal_control::init(&conn)?;
         }
         let search_backfill = (!read_only
             && !memory
