@@ -141,7 +141,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("tab", Indent, Some("CodeEditor")),
         KeyBinding::new("shift-tab", Outdent, Some("CodeEditor")),
         KeyBinding::new(
-            crate::focus_escape::tab_moves_focus_keybinding(),
+            crate::keyboard_focus::tab_moves_focus_keybinding(),
             ToggleTabMovesFocus,
             Some("CodeEditor"),
         ),
@@ -2023,8 +2023,9 @@ impl Render for Input {
             })
             .aria_label(self.label())
             .when(self.code.is_some(), |d| {
-                d.aria_description(crate::focus_escape::code_editor_aria_description(
+                d.aria_description(crate::keyboard_focus::code_editor_aria_description(
                     self.tab_moves_focus,
+                    cx,
                 ))
             })
             .aria_value(if self.secret {
@@ -2941,7 +2942,9 @@ mod native_input_tests {
                     let mut node = gpui::accesskit::Node::new(Role::MultilineTextInput);
                     rendered.into_element().write_a11y_info(&mut node);
                     let desc = node.description().expect("CodeEditor aria_description");
-                    assert!(desc.contains(crate::focus_escape::tab_moves_focus_shortcut()));
+                    assert!(desc.contains(&crate::settings::shortcut_label(
+                        crate::keyboard_focus::tab_moves_focus_keybinding()
+                    )));
                     assert!(desc.contains("F6"));
                     w.focus(&input.focus_handle(cx), cx);
                 });
@@ -2961,7 +2964,7 @@ mod native_input_tests {
         // Toggle Tab-moves-focus mode via platform shortcut.
         cx.simulate_keystrokes(
             window.into(),
-            crate::focus_escape::tab_moves_focus_keybinding(),
+            crate::keyboard_focus::tab_moves_focus_keybinding(),
         );
         cx.run_until_parked();
         window
@@ -2997,7 +3000,7 @@ mod native_input_tests {
         cx.run_until_parked();
         cx.simulate_keystrokes(
             window.into(),
-            crate::focus_escape::tab_moves_focus_keybinding(),
+            crate::keyboard_focus::tab_moves_focus_keybinding(),
         );
         cx.run_until_parked();
         cx.simulate_keystrokes(window.into(), "tab");
@@ -3009,5 +3012,43 @@ mod native_input_tests {
                 assert!(editor.focus_handle(cx).is_focused(w));
             })
             .unwrap();
+
+        cx.simulate_keystrokes(window.into(), "shift-tab");
+        cx.run_until_parked();
+        cx.update(|cx| assert!(editor.read(cx).content.is_empty()));
+        let mut prefs = crate::settings::Preferences::default();
+        for binding in [Some("ctrl-shift-f9".to_string()), None] {
+            prefs
+                .keybindings
+                .insert("Editor: Toggle Tab Moves Focus".into(), binding.clone());
+            cx.update(|cx| {
+                crate::settings::apply_keybindings(&prefs, cx);
+                assert_eq!(
+                    crate::keyboard_focus::code_editor_status_hint(false, cx).contains("F9"),
+                    binding.is_some()
+                );
+            });
+            cx.simulate_keystrokes(
+                window.into(),
+                crate::keyboard_focus::tab_moves_focus_keybinding(),
+            );
+            cx.run_until_parked();
+            cx.update(|cx| assert!(!editor.read(cx).tab_moves_focus()));
+            cx.simulate_keystrokes(window.into(), "ctrl-shift-f9");
+            cx.run_until_parked();
+            cx.update(|cx| assert_eq!(editor.read(cx).tab_moves_focus(), binding.is_some()));
+            if binding.is_some() {
+                cx.simulate_keystrokes(window.into(), "shift-tab");
+                cx.run_until_parked();
+                window
+                    .update(cx, |_, w, cx| {
+                        assert!(after.is_focused(w));
+                        w.focus(&editor.focus_handle(cx), cx);
+                    })
+                    .unwrap();
+                cx.simulate_keystrokes(window.into(), "ctrl-shift-f9");
+                cx.run_until_parked();
+            }
+        }
     }
 }

@@ -550,6 +550,18 @@ impl Shell {
             this.focus_neighbor(Edge::Bottom, window, cx)
         }))
         .on_action(
+            cx.listener(|this, _: &crate::terminal::LeaveFocus, window, cx| {
+                // Avoid cycling into a second terminal (e.g. split pane + dock).
+                if this.dock_focused(window, cx).is_some() && !this.active_is_terminal_pane() {
+                    this.focus_main_content(window, cx);
+                } else if this.visible_regions(cx).contains(&WorkspaceRegion::Sidebar) {
+                    window.focus(&this.sidebar_focus, cx);
+                } else {
+                    window.focus(&this.titlebar_focus, cx);
+                }
+            }),
+        )
+        .on_action(
             cx.listener(|this, _: &FocusNextRegion, window, cx| this.cycle_region(1, window, cx)),
         )
         .on_action(cx.listener(|this, _: &FocusPreviousRegion, window, cx| {
@@ -823,14 +835,15 @@ mod tests {
             })
             .unwrap();
 
-        // Forward cycling with F6: Sidebar -> Main -> RightPanel -> TerminalDock -> Sidebar.
-        for expected in [
-            WorkspaceRegion::Main,
-            WorkspaceRegion::RightPanel,
-            WorkspaceRegion::TerminalDock,
-            WorkspaceRegion::Sidebar,
+        // Only the terminal's own shortcut moves focus out of the dock.
+        for (key, expected) in [
+            ("f6", WorkspaceRegion::Main),
+            ("f6", WorkspaceRegion::RightPanel),
+            ("f6", WorkspaceRegion::TerminalDock),
+            ("ctrl-shift-f6", WorkspaceRegion::Main),
+            ("shift-f6", WorkspaceRegion::Sidebar),
         ] {
-            cx.simulate_keystrokes(window.into(), "f6");
+            cx.simulate_keystrokes(window.into(), key);
             cx.run_until_parked();
             window
                 .update(cx, |shell, w, cx| {
@@ -839,14 +852,14 @@ mod tests {
                 .unwrap();
         }
 
-        // Reverse cycling with Shift+F6: Sidebar -> TerminalDock -> RightPanel -> Main -> Sidebar.
-        for expected in [
-            WorkspaceRegion::TerminalDock,
-            WorkspaceRegion::RightPanel,
-            WorkspaceRegion::Main,
-            WorkspaceRegion::Sidebar,
+        for (key, expected) in [
+            ("shift-f6", WorkspaceRegion::TerminalDock),
+            ("ctrl-shift-f6", WorkspaceRegion::Main),
+            ("f6", WorkspaceRegion::RightPanel),
+            ("shift-f6", WorkspaceRegion::Main),
+            ("shift-f6", WorkspaceRegion::Sidebar),
         ] {
-            cx.simulate_keystrokes(window.into(), "shift-f6");
+            cx.simulate_keystrokes(window.into(), key);
             cx.run_until_parked();
             window
                 .update(cx, |shell, w, cx| {
@@ -1177,7 +1190,7 @@ mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes(
             window.into(),
-            crate::focus_escape::tab_moves_focus_keybinding(),
+            crate::keyboard_focus::tab_moves_focus_keybinding(),
         );
         cx.run_until_parked();
         cx.simulate_keystrokes(window.into(), "tab");
@@ -1194,9 +1207,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn terminal_dock_shows_escape_hint_when_focused_and_f6_leaves_terminal(
-        cx: &mut TestAppContext,
-    ) {
+    fn terminal_dock_forwards_f6_and_has_transient_focus_hint(cx: &mut TestAppContext) {
         use super::super::WorkspaceRegion;
 
         cx.update(|cx| {
@@ -1229,12 +1240,30 @@ mod tests {
             let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
             visual.run_until_parked();
             assert!(
-                visual.debug_bounds("terminal-escape-hint").is_some(),
+                visual.debug_bounds("terminal-focus-tip").is_some(),
                 "focused terminal dock must display visible focus-escape hint"
             );
+            visual
+                .executor()
+                .advance_clock(std::time::Duration::from_secs(5));
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("terminal-focus-tip").is_none());
         }
 
-        cx.simulate_keystrokes(window.into(), "f6");
+        cx.simulate_keystrokes(window.into(), "f6 shift-f6");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                let ix = shell.dock_focused(w, cx).unwrap();
+                assert_eq!(
+                    shell.terminals[&shell.workspace.project][ix]
+                        .read(cx)
+                        .test_input,
+                    b"\x1b[17~\x1b[17;2~"
+                );
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "ctrl-shift-f6");
         cx.run_until_parked();
         window
             .update(cx, |shell, w, cx| {
@@ -1244,5 +1273,123 @@ mod tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn terminal_focus_panel_title_split_rebind_and_disable(cx: &mut TestAppContext) {
+        use super::super::WorkspaceRegion;
+        use gpui::Focusable;
+        cx.update(|cx| {
+            crate::input::bind(cx);
+            crate::terminal::bind(cx);
+            super::bind_keys(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (window, session, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open(session, w, cx);
+                shell.focus_active(w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.simulate_keystrokes(
+            window.into(),
+            crate::keyboard_focus::tab_moves_focus_keybinding(),
+        );
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                let input = &shell.sessions[&session].read(cx).input;
+                assert!(input.focus_handle(cx).is_focused(w));
+                assert!(!input.read(cx).tab_moves_focus());
+            })
+            .unwrap();
+        for mode in ["panel", "title", "split"] {
+            let term = window
+                .update(cx, |shell, w, cx| {
+                    shell.open(session, w, cx);
+                    shell.workspace.classic_layout = false;
+                    shell.workspace.sidebar_visible = false;
+                    shell.workspace.right_panel_open = false;
+                    shell
+                        .workspace
+                        .preferences
+                        .set_terminal_placement(if mode == "panel" { "panel" } else { "title" });
+                    shell.layout_changed(cx);
+                    if mode == "panel" {
+                        shell.toggle_terminal(w, cx);
+                        shell.focus_terminal(w, cx);
+                        shell.terminals[&shell.workspace.project][0].clone()
+                    } else {
+                        if mode == "split" {
+                            shell.split_title_terminal(w, cx);
+                        } else {
+                            shell.new_title_terminal(w, cx);
+                        }
+                        shell.terminal_pane_views[&shell.workspace.active.unwrap()].clone()
+                    }
+                })
+                .unwrap();
+            cx.run_until_parked();
+            cx.refresh().unwrap();
+            cx.simulate_keystrokes(window.into(), "f6 shift-f6");
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, w, cx| {
+                    assert!(term.focus_handle(cx).is_focused(w), "{mode}");
+                    assert_eq!(term.read(cx).test_input, b"\x1b[17~\x1b[17;2~", "{mode}");
+                    if mode == "panel" {
+                        assert_eq!(
+                            shell.current_region(w, cx),
+                            Some(WorkspaceRegion::RightPanel)
+                        );
+                    }
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "ctrl-shift-f6");
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, w, cx| {
+                    assert!(!term.focus_handle(cx).is_focused(w), "{mode}");
+                    if mode != "panel" {
+                        assert!(shell.titlebar_focus.is_focused(w), "{mode}");
+                    }
+                })
+                .unwrap();
+            if mode != "split" {
+                continue;
+            }
+            for binding in [Some("ctrl-shift-f8".to_string()), None] {
+                window
+                    .update(cx, |shell, w, cx| {
+                        shell
+                            .workspace
+                            .preferences
+                            .keybindings
+                            .insert("Terminal: Move Focus Out".into(), binding.clone());
+                        crate::settings::apply_keybindings(&shell.workspace.preferences, cx);
+                        assert_eq!(
+                            crate::keyboard_focus::terminal_hint(cx).map(|h| h.contains("F8")),
+                            binding.as_ref().map(|_| true)
+                        );
+                        w.focus(&term.focus_handle(cx), cx);
+                    })
+                    .unwrap();
+                cx.run_until_parked();
+                cx.simulate_keystrokes(window.into(), "ctrl-shift-f6 ctrl-shift-f8");
+                cx.run_until_parked();
+                window
+                    .update(cx, |_, w, cx| {
+                        assert_eq!(term.focus_handle(cx).is_focused(w), binding.is_none());
+                        assert!(term.read(cx).test_input.ends_with(if binding.is_none() {
+                            b"\x1b[17;6~\x1b[19;6~"
+                        } else {
+                            b"\x1b[17;6~"
+                        }));
+                    })
+                    .unwrap();
+            }
+        }
     }
 }

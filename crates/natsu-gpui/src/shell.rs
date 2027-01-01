@@ -3141,7 +3141,7 @@ impl Shell {
             return self.mono_pane_surface(id, split, cx);
         }
         if self.workspace.terminal_panes.contains_key(&id) {
-            return self.terminal_pane_surface(id, split, window, cx);
+            return self.terminal_pane_surface(id, split, cx);
         }
         let in_split = split.is_some();
         let chat = self.sessions.get(&id).cloned();
@@ -3821,14 +3821,6 @@ impl Shell {
         let track = size * progress.unwrap_or(1.);
         let vertical = dock.side.vertical();
         let leading = matches!(dock.side, DockSide::Top | DockSide::Left);
-        let active_terminal = self
-            .terminals
-            .get(&project)
-            .and_then(|t| t.get(dock.active))
-            .cloned();
-        let terminal_focused = active_terminal
-            .as_ref()
-            .is_some_and(|t| t.focus_handle(cx).is_focused(window));
         let surface = div()
             .absolute()
             .flex()
@@ -3849,17 +3841,14 @@ impl Shell {
             .child(self.dock_header(&dock, false, window, cx))
             .child(
                 div().flex_1().min_h_0().min_w_0().children(
-                    active_terminal
+                    self.terminals
+                        .get(&project)
+                        .and_then(|t| t.get(dock.active))
                         // The grid shapes every line; redraw it only when the
                         // terminal itself changes.
-                        .map(|t| t.cached(StyleRefinement::default().size_full())),
+                        .map(|t| t.clone().cached(StyleRefinement::default().size_full())),
                 ),
-            )
-            .when(terminal_focused, |d| {
-                d.child(crate::focus_escape::terminal_escape_hint_bar(
-                    "dock-terminal-escape-hint",
-                ))
-            });
+            );
         let sash = div()
             .id("terminal-dock-sash")
             .debug_selector(|| "terminal-dock-sash".into())
@@ -4995,6 +4984,16 @@ impl Shell {
         }
     }
     fn cycle_region(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        // Workspace bindings also match ancestors of a focused Terminal.
+        // Let GPUI finish key dispatch to Terminal::key_down for PTY input.
+        if window
+            .context_stack()
+            .iter()
+            .any(|c| c.contains("Terminal"))
+        {
+            cx.propagate();
+            return;
+        }
         let regions = self.visible_regions(cx);
         if regions.is_empty() {
             return;

@@ -274,6 +274,27 @@ fn header_controls_are_keyboard_focusable_and_status_footer_reflects_tab_moves_f
             assert!(editor.input.read(cx).tab_moves_focus());
         })
         .unwrap();
-
+    cx.run_until_parked();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
+    for key in ["enter", "space"] {
+        let before = window
+            .update(&mut visual, |editor, _, cx| {
+                editor.input.read(cx).word_wrap()
+            })
+            .unwrap();
+        let keystroke = gpui::Keystroke::parse(key).unwrap();
+        visual.simulate_event(gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        visual.simulate_event(gpui::KeyUpEvent { keystroke });
+        visual.run_until_parked();
+        window
+            .update(&mut visual, |editor, _, cx| {
+                assert_ne!(editor.input.read(cx).word_wrap(), before)
+            })
+            .unwrap();
+    }
     std::fs::remove_file(path).unwrap();
 }

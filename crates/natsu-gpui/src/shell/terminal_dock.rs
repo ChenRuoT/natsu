@@ -9,7 +9,7 @@ use crate::{
     workspace::{DockSide, TerminalDock, project_name},
 };
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, EntityId, Focusable, MouseButton, MouseDownEvent,
+    AnyElement, App, Bounds, Context, Entity, EntityId, MouseButton, MouseDownEvent,
     MouseMoveEvent, Pixels, Point, Role, SharedString, StyleRefinement, Task, Window, div, point,
     prelude::*, px, rgb,
 };
@@ -265,14 +265,6 @@ impl Shell {
             .right_panel
             .as_ref()
             .map_or(0., |p| p.read(cx).top_inset());
-        let active_terminal = self
-            .terminals
-            .get(&project)
-            .and_then(|t| t.get(dock.active))
-            .cloned();
-        let terminal_focused = active_terminal
-            .as_ref()
-            .is_some_and(|t| t.focus_handle(cx).is_focused(window));
         div()
             .id("panel-terminal")
             .debug_selector(|| "panel-terminal".into())
@@ -293,17 +285,14 @@ impl Shell {
             .child(self.dock_header(&dock, true, window, cx))
             .child(
                 div().flex_1().min_h_0().min_w_0().children(
-                    active_terminal
+                    self.terminals
+                        .get(&project)
+                        .and_then(|t| t.get(dock.active))
                         // The grid shapes every line; redraw it only when the
                         // terminal itself changes.
-                        .map(|t| t.cached(StyleRefinement::default().size_full())),
+                        .map(|t| t.clone().cached(StyleRefinement::default().size_full())),
                 ),
             )
-            .when(terminal_focused, |d| {
-                d.child(crate::focus_escape::terminal_escape_hint_bar(
-                    "panel-terminal-escape-hint",
-                ))
-            })
             .into_any_element()
     }
     /// onToggleRunningTerminal: hide the open dock, else show it on `ix`.

@@ -40,8 +40,19 @@ mod context_menu;
 
 actions!(
     terminal,
-    [SendTab, SendBackTab, SendEscape, Copy, Paste, SelectAll]
+    [
+        LeaveFocus,
+        SendTab,
+        SendBackTab,
+        SendEscape,
+        Copy,
+        Paste,
+        SelectAll
+    ]
 );
+
+struct FocusHintShown;
+impl gpui::Global for FocusHintShown {}
 
 pub(crate) fn bind(cx: &mut App) {
     let m = if cfg!(target_os = "macos") {
@@ -52,6 +63,7 @@ pub(crate) fn bind(cx: &mut App) {
     let c = Some("Terminal");
     // The shell owns these keys while a terminal has focus.
     cx.bind_keys([
+        KeyBinding::new("ctrl-shift-f6", LeaveFocus, c),
         KeyBinding::new("tab", SendTab, c),
         KeyBinding::new("shift-tab", SendBackTab, c),
         KeyBinding::new("escape", SendEscape, c),
@@ -162,9 +174,9 @@ pub(crate) struct Terminal {
     /// Where the input method was last told the composition is.
     ime_anchor: Cell<Option<(usize, usize, usize)>>,
     pub(crate) visible: bool,
-    /// When false (default), bare `F6` and `Shift+F6` propagate out of the
-    /// terminal for workspace focus escape instead of sending `\x1b[17~`.
-    pty_f6_passthrough: bool,
+    showing_focus_hint: bool,
+    #[cfg(test)]
+    pub(crate) test_input: Vec<u8>,
     _events: Task<()>,
     _poll: Task<()>,
 }
@@ -443,7 +455,9 @@ impl Terminal {
             cursor_cell: Cell::new(None),
             ime_anchor: Cell::new(None),
             visible: true,
-            pty_f6_passthrough: false,
+            showing_focus_hint: false,
+            #[cfg(test)]
+            test_input: Vec::new(),
             _events: events,
             _poll: poll,
         }
@@ -539,6 +553,8 @@ impl Terminal {
             term.selection = None;
         }
         self.invalidate_hover();
+        #[cfg(test)]
+        self.test_input.extend_from_slice(&bytes);
         self.write(bytes);
         cx.notify();
     }
@@ -587,20 +603,10 @@ impl Terminal {
         }
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn set_pty_f6_passthrough(&mut self, enabled: bool) {
-        self.pty_f6_passthrough = enabled;
-    }
-
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         // Typed text, AltGr characters included, arrives through the input
         // handler, so an input method can compose it first.
         if types_text(event) {
-            return;
-        }
-        if !self.pty_f6_passthrough
-            && crate::focus_escape::is_terminal_focus_escape_keystroke(&event.keystroke)
-        {
             return;
         }
         let mode = *self.term.lock().mode();
@@ -941,11 +947,26 @@ impl Drop for Terminal {
 impl Render for Terminal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.is_focused(window);
+        let hint = crate::keyboard_focus::terminal_hint(cx);
+        if focused && hint.is_some() && !cx.has_global::<FocusHintShown>() {
+            cx.set_global(FocusHintShown);
+            self.showing_focus_hint = true;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(4)).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.showing_focus_hint = false;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         div()
             .id("terminal")
             .role(gpui::Role::Terminal)
-            .aria_label(crate::focus_escape::terminal_aria_label(&self.title))
-            .aria_description(crate::focus_escape::terminal_aria_description())
+            .aria_label(crate::keyboard_focus::terminal_aria_label(&self.title))
+            .aria_description(hint.clone().unwrap_or_else(|| {
+                natsu_core::i18n::tr("Terminal focus shortcut disabled.").into()
+            }))
             .key_context("Terminal")
             .track_focus(&self.focus)
             .size_full()
@@ -957,6 +978,20 @@ impl Render for Terminal {
                 this.hover_change(*hovered, cx);
             }))
             .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
+            .on_action(cx.listener(|this, _: &LeaveFocus, window, cx| {
+                if window
+                    .context_stack()
+                    .iter()
+                    .any(|c| c.contains("Workspace"))
+                {
+                    cx.propagate();
+                } else {
+                    window.focus_next(cx);
+                    if this.focus.is_focused(window) {
+                        window.blur(cx);
+                    }
+                }
+            }))
             .on_action(cx.listener(|this, _: &SendTab, _, cx| this.input(b"\t".to_vec(), cx)))
             .on_action(
                 cx.listener(|this, _: &SendBackTab, _, cx| this.input(b"\x1b[Z".to_vec(), cx)),
@@ -981,6 +1016,26 @@ impl Render for Terminal {
                 terminal: cx.entity(),
                 focused,
             })
+            .when_some(
+                hint.filter(|_| focused && self.showing_focus_hint),
+                |d, text| {
+                    d.child(
+                        div()
+                            .id("terminal-focus-tip")
+                            .debug_selector(|| "terminal-focus-tip".into())
+                            .absolute()
+                            .top_2()
+                            .right_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(background_base())
+                            .text_color(content(0.85))
+                            .text_size(px(11.))
+                            .child(text),
+                    )
+                },
+            )
             .children(self.editing_menu(cx))
     }
 }
@@ -2706,7 +2761,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn terminal_exposes_a11y_metadata_and_lets_f6_escape_by_default(cx: &mut gpui::TestAppContext) {
+    fn terminal_exposes_a11y_metadata_and_forwards_f6_by_default(cx: &mut gpui::TestAppContext) {
         use gpui::Element;
 
         struct StandaloneTerminalHost {
@@ -2759,26 +2814,76 @@ mod tests {
             .unwrap();
         cx.run_until_parked();
 
-        // Bare F6 and Shift+F6 must NOT be swallowed by Terminal::key_down.
-        cx.simulate_keystrokes(window.into(), "f6");
-        cx.simulate_keystrokes(window.into(), "shift-f6");
-        cx.run_until_parked();
-        assert_eq!(*bubbled.borrow(), vec!["f6".to_owned(), "f6".to_owned()]);
-
-        // Ctrl+F6 is still forwarded to the PTY (stopped at Terminal::key_down).
-        bubbled.borrow_mut().clear();
-        cx.simulate_keystrokes(window.into(), "ctrl-f6");
+        cx.simulate_keystrokes(window.into(), "f6 shift-f6 ctrl-f6");
         cx.run_until_parked();
         assert!(bubbled.borrow().is_empty());
-
-        // Opt-in PTY F6 passthrough restores forwarding of bare F6.
+        cx.update(|cx| {
+            assert_eq!(
+                terminal.read(cx).test_input,
+                b"\x1b[17~\x1b[17;2~\x1b[17;5~"
+            )
+        });
+        cx.simulate_keystrokes(window.into(), "ctrl-shift-f6");
+        cx.run_until_parked();
         window
-            .update(cx, |_, _, cx| {
-                terminal.update(cx, |t, _| t.set_pty_f6_passthrough(true));
+            .update(cx, |_, w, cx| {
+                assert!(!terminal.focus_handle(cx).is_focused(w))
             })
             .unwrap();
-        cx.simulate_keystrokes(window.into(), "f6");
-        cx.run_until_parked();
-        assert!(bubbled.borrow().is_empty());
+    }
+    // Manual probe: exercise a real Windows console reader, independently of
+    // GPUI's deterministic scheduler (which uses detached terminals).
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires a local Windows console and PowerShell"]
+    fn conpty_receives_bare_and_shift_f6() {
+        let script = r#"Write-Host READY; 1..2 | ForEach-Object { $k=[Console]::ReadKey($true); Write-Host ($k.Key.ToString() + '/' + [int]$k.Modifiers) }"#;
+        let launch = Launch::Program(
+            "powershell.exe".into(),
+            vec!["-NoProfile".into(), "-Command".into(), script.into()],
+        );
+        let child = spawn(
+            &std::env::temp_dir().to_string_lossy(),
+            launch,
+            GridSize {
+                columns: 80,
+                lines: 12,
+            },
+            3,
+        );
+        let sender = child.sender.expect("PowerShell started");
+        let mut sent = false;
+        let mut screen = String::new();
+        for _ in 0..600 {
+            while let Ok(event) = child.events.try_recv() {
+                if let TermEvent::PtyWrite(reply) = event {
+                    sender
+                        .send(Msg::Input(Cow::Owned(reply.into_bytes())))
+                        .unwrap();
+                }
+            }
+            screen = {
+                let term = child.term.lock();
+                let grid = term.grid();
+                (0..grid.screen_lines())
+                    .flat_map(|line| {
+                        (0..grid.columns()).map(move |c| grid[Line(line as i32)][Column(c)].c)
+                    })
+                    .collect::<String>()
+            };
+            if !sent && screen.contains("READY") {
+                for stroke in ["f6", "shift-f6"] {
+                    sender
+                        .send(Msg::Input(Cow::Owned(bytes(stroke).unwrap())))
+                        .unwrap();
+                }
+                sent = true;
+            }
+            if screen.contains("F6/0") && screen.contains("F6/2") {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("ConPTY did not report both keys (sent={sent}): {screen}");
     }
 }
