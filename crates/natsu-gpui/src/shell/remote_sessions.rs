@@ -92,6 +92,7 @@ impl Shell {
                             }
                             this.session_summaries.insert(id, entry.summary);
                         }
+                        this.mark_settings_context_dirty();
                         if this.workspace.project == project {
                             this.refresh_sidebar_structure(cx);
                             this.invalidate_chrome(cx);

@@ -13,7 +13,10 @@ impl Shell {
                     id,
                     project,
                     session,
-                } => this.select_provider_account(*kind, id, project, *session, cx),
+                } => {
+                    this.select_provider_account(*kind, id, project, *session, cx);
+                    this.mark_settings_context_dirty();
+                }
                 AccountEvent::Removing(kind, id) => {
                     for view in this.sessions.values() {
                         if view.read(cx).summary.provider == kind.id()
@@ -25,6 +28,7 @@ impl Shell {
                     if let Some(monos) = &this.monos {
                         monos.update(cx, |m, cx| m.account_changed(*kind, id, true, cx));
                     }
+                    this.mark_settings_context_dirty();
                 }
                 AccountEvent::Authenticated(kind, id) => {
                     for view in this.sessions.values() {
@@ -39,8 +43,12 @@ impl Shell {
                     }
                     this.update_usage_provider(cx);
                     this.rewarm_session_model(*kind, id, cx);
+                    this.mark_settings_context_dirty();
                 }
-                AccountEvent::Updated => this.update_usage_provider(cx),
+                AccountEvent::Updated => {
+                    this.update_usage_provider(cx);
+                    this.mark_settings_context_dirty();
+                }
                 AccountEvent::PickerDismiss | AccountEvent::AuthStarted => {}
                 AccountEvent::Manage => {
                     cx.spawn(async move |this, cx| {

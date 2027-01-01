@@ -423,6 +423,7 @@ impl Shell {
         let had_focus = self.dock_focused(window, cx).is_some();
         if let Some(live) = self.terminals.get_mut(project) {
             live.retain(|e| e == kept);
+            self.mark_settings_context_dirty();
         }
         if let Some(dock) = self.workspace.docks.get_mut(project) {
             dock.keep_only(ix);

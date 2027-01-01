@@ -1,6 +1,7 @@
 use super::*;
 impl Shell {
     pub(super) fn configure_quick_composer(&mut self, cx: &mut Context<Self>) {
+        let before = self.quick.error.clone();
         if let Some(receiver) = self.quick.configure(&self.workspace.preferences) {
             self.quick.task = Some(cx.spawn(async move |this, cx| {
                 while receiver.recv().await.is_ok() {
@@ -9,6 +10,9 @@ impl Shell {
                     });
                 }
             }));
+        }
+        if self.quick.error != before {
+            self.mark_settings_context_dirty();
         }
     }
     fn toggle_quick_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -126,7 +130,10 @@ impl Shell {
                 ));
                 self.quick.window = Some(handle);
             }
-            Err(e) => self.quick.error = Some(e.to_string()),
+            Err(e) => {
+                self.quick.error = Some(e.to_string());
+                self.mark_settings_context_dirty();
+            }
         }
     }
     fn launch_quick_composer(

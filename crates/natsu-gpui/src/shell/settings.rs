@@ -8,7 +8,20 @@ use std::path::Path;
 const KEEP_AWAKE_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Shell {
+    pub(super) fn mark_settings_context_dirty(&mut self) {
+        if self.settings.is_some() {
+            self.settings_context_dirty = true;
+        }
+    }
+    pub(super) fn mark_settings_prefs_dirty(&mut self) {
+        if self.settings.is_some() {
+            self.settings_prefs_dirty = true;
+        }
+    }
     fn settings_context(&self, cx: &App) -> SettingsContext {
+        #[cfg(test)]
+        self.settings_context_builds
+            .set(self.settings_context_builds.get() + 1);
         let mut archived: Vec<_> = self
             .order
             .iter()
@@ -171,6 +184,8 @@ impl Shell {
         let context = self.settings_context(cx);
         let prefs = self.workspace.preferences.clone();
         let view = cx.new(|cx| SettingsView::new(section, prefs, context, cx));
+        self.settings_context_dirty = false;
+        self.settings_prefs_dirty = false;
         self.settings_events = Some(cx.subscribe_in(
             &view,
             window,
@@ -333,13 +348,45 @@ impl Shell {
         }
         this_update(self, cx);
     }
+    pub(super) fn flush_dirty_settings(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.settings.clone() else {
+            self.settings_context_dirty = false;
+            self.settings_prefs_dirty = false;
+            return;
+        };
+        if !self.settings_context_dirty && !self.settings_prefs_dirty {
+            return;
+        }
+        let context =
+            std::mem::take(&mut self.settings_context_dirty).then(|| self.settings_context(cx));
+        let sync_prefs = std::mem::take(&mut self.settings_prefs_dirty);
+        #[cfg(test)]
+        if sync_prefs {
+            self.settings_prefs_syncs
+                .set(self.settings_prefs_syncs.get() + 1);
+        }
+        let prefs = &self.workspace.preferences;
+        view.update(cx, |v, cx| {
+            if let Some(context) = context {
+                v.set_context(context, cx);
+            }
+            if sync_prefs {
+                v.set_preferences(prefs, cx);
+            }
+        });
+    }
     pub(super) fn sync_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings_context_dirty = false;
+        self.settings_prefs_dirty = false;
         if let Some(view) = self.settings.clone() {
             let context = self.settings_context(cx);
-            let prefs = self.workspace.preferences.clone();
+            #[cfg(test)]
+            self.settings_prefs_syncs
+                .set(self.settings_prefs_syncs.get() + 1);
+            let prefs = &self.workspace.preferences;
             view.update(cx, |v, cx| {
                 v.set_context(context, cx);
-                v.set_preferences(&prefs, cx);
+                v.set_preferences(prefs, cx);
             });
         }
     }
@@ -347,6 +394,8 @@ impl Shell {
         self.settings = None;
         self.settings_events = None;
         self.settings_overlay_watch = None;
+        self.settings_context_dirty = false;
+        self.settings_prefs_dirty = false;
         // A code nobody can see should not stay usable.
         if self.mobile.invite.is_some() {
             self.mobile_cancel_invite(cx);
@@ -1058,6 +1107,349 @@ mod tests {
                 )
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn settings_idle_render_frames_do_not_rebuild_context_or_sync_preferences(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(super::super::bind_keys);
+        let (window, _, _) = window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open_settings(Section::General, w, cx)
+            })
+            .unwrap();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        let (renders_before, ctx_before, prefs_before) = window
+            .update(visual, |shell, _, _| {
+                assert!(!shell.settings_context_dirty);
+                assert!(!shell.settings_prefs_dirty);
+                (
+                    shell.render_passes,
+                    shell.settings_context_builds.get(),
+                    shell.settings_prefs_syncs.get(),
+                )
+            })
+            .unwrap();
+
+        // Trigger multiple consecutive Shell::render passes (simulating
+        // animation frames / scroll repaints) with no state changes.
+        for _ in 0..6 {
+            window.update(visual, |_, _, cx| cx.notify()).unwrap();
+            visual.refresh().unwrap();
+            visual.run_until_parked();
+        }
+
+        window
+            .update(visual, |shell, _, _| {
+                assert!(
+                    shell.render_passes >= renders_before + 6,
+                    "expected at least 6 render passes, got {} -> {}",
+                    renders_before,
+                    shell.render_passes
+                );
+                assert_eq!(
+                    shell.settings_context_builds.get(),
+                    ctx_before,
+                    "idle render frames must not rebuild SettingsContext"
+                );
+                assert_eq!(
+                    shell.settings_prefs_syncs.get(),
+                    prefs_before,
+                    "idle render frames must not re-sync Preferences"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn settings_dirty_flags_gate_context_and_preferences_independently(cx: &mut TestAppContext) {
+        cx.update(super::super::bind_keys);
+        let (window, _, active) = window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open_settings(Section::General, w, cx)
+            })
+            .unwrap();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        struct SettingsWatcher(#[allow(dead_code)] Subscription);
+        let notifications = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        let obs_count = notifications.clone();
+        let settings_view = window
+            .update(visual, |shell, _, _| shell.settings.clone().unwrap())
+            .unwrap();
+        let _watcher = visual.update(|_, cx| {
+            let view = settings_view.clone();
+            cx.new(move |cx| {
+                let sub = cx.observe(&view, move |_: &mut SettingsWatcher, _, _| {
+                    obs_count.set(obs_count.get() + 1);
+                });
+                SettingsWatcher(sub)
+            })
+        });
+
+        let assert_settings_matches_shell =
+            |visual: &mut gpui::VisualTestContext,
+             window: gpui::WindowHandle<Shell>,
+             settings_view: &Entity<SettingsView>,
+             notifications: &std::rc::Rc<std::cell::Cell<usize>>| {
+                let before = notifications.get();
+                window
+                    .update(visual, |shell, _, cx| {
+                        let expected_ctx = shell.settings_context(cx);
+                        let expected_prefs = shell.workspace.preferences.clone();
+                        settings_view.update(cx, |v, cx| {
+                            v.set_context(expected_ctx, cx);
+                            v.set_preferences(&expected_prefs, cx);
+                        });
+                    })
+                    .unwrap();
+                visual.run_until_parked();
+                assert_eq!(
+                    notifications.get(),
+                    before,
+                    "SettingsView must already match Shell's context and preferences"
+                );
+            };
+
+        // 1. Preferences-only change: syncs preferences without rebuilding SettingsContext.
+        let (ctx_before, prefs_before) = window
+            .update(visual, |shell, _, cx| {
+                let counts = (
+                    shell.settings_context_builds.get(),
+                    shell.settings_prefs_syncs.get(),
+                );
+                shell.workspace.preferences.autosave = !shell.workspace.preferences.autosave;
+                shell.mark_settings_prefs_dirty();
+                cx.notify();
+                counts
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, _, _| {
+                assert_eq!(shell.settings_context_builds.get(), ctx_before);
+                assert_eq!(shell.settings_prefs_syncs.get(), prefs_before + 1);
+            })
+            .unwrap();
+        assert_settings_matches_shell(visual, window, &settings_view, &notifications);
+
+        // 2. SessionChanged: rebuilds SettingsContext without re-syncing Preferences.
+        let (ctx_before, prefs_before) = window
+            .update(visual, |shell, _, cx| {
+                let counts = (
+                    shell.settings_context_builds.get(),
+                    shell.settings_prefs_syncs.get(),
+                );
+                let session = shell.sessions[&active].clone();
+                session.update(cx, |s, cx| {
+                    s.summary.title = "Updated session title".into();
+                    s.busy = true;
+                    cx.emit(crate::conversation::SessionChanged);
+                });
+                counts
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, _, _| {
+                assert_eq!(shell.settings_context_builds.get(), ctx_before + 1);
+                assert_eq!(shell.settings_prefs_syncs.get(), prefs_before);
+            })
+            .unwrap();
+        assert_settings_matches_shell(visual, window, &settings_view, &notifications);
+
+        // 3. monos::Changed: rebuilds SettingsContext without re-syncing Preferences.
+        let (ctx_before, prefs_before) = window
+            .update(visual, |shell, _, cx| {
+                let counts = (
+                    shell.settings_context_builds.get(),
+                    shell.settings_prefs_syncs.get(),
+                );
+                let monos = shell.monos.clone().unwrap();
+                monos.update(cx, |_, cx| cx.emit(crate::monos::Changed));
+                counts
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, _, _| {
+                assert_eq!(shell.settings_context_builds.get(), ctx_before + 1);
+                assert_eq!(shell.settings_prefs_syncs.get(), prefs_before);
+            })
+            .unwrap();
+        assert_settings_matches_shell(visual, window, &settings_view, &notifications);
+
+        // 4. Terminal add + TerminalEvent: rebuilds SettingsContext without re-syncing Preferences.
+        let (ctx_before, prefs_before) = window
+            .update(visual, |shell, _, cx| {
+                let counts = (
+                    shell.settings_context_builds.get(),
+                    shell.settings_prefs_syncs.get(),
+                );
+                let project = shell.workspace.project.clone();
+                let terminal = shell.spawn_terminal(project.clone(), None, cx);
+                terminal.update(cx, |t, cx| {
+                    t.foreground = Some("cargo".into());
+                    cx.emit(TerminalEvent::Changed);
+                });
+                shell.terminals.entry(project).or_default().push(terminal);
+                counts
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, _, _| {
+                assert_eq!(shell.settings_context_builds.get(), ctx_before + 1);
+                assert_eq!(shell.settings_prefs_syncs.get(), prefs_before);
+            })
+            .unwrap();
+        assert_settings_matches_shell(visual, window, &settings_view, &notifications);
+
+        // 5. Explicit sync_settings (mobile invite) updates immediately and clears dirty flags
+        //    so the subsequent render does not re-sync in the same frame.
+        window
+            .update(visual, |shell, _, cx| {
+                shell.select_settings(Section::Connections, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        let (ctx_after_sync, prefs_after_sync) = window
+            .update(visual, |shell, _, cx| {
+                shell.mobile.invite = Some(natsu_core::mobile::Invite {
+                    url: "natsu://pair?invite=test".into(),
+                    expires: natsu_core::time::now_ms() / 1000 + 900,
+                });
+                shell.mark_settings_context_dirty();
+                shell.mark_settings_prefs_dirty();
+                shell.sync_settings(cx);
+                assert!(!shell.settings_context_dirty);
+                assert!(!shell.settings_prefs_dirty);
+                assert!(settings_view.read(cx).mobile_overlay_open());
+                (
+                    shell.settings_context_builds.get(),
+                    shell.settings_prefs_syncs.get(),
+                )
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, _, _| {
+                assert_eq!(shell.settings_context_builds.get(), ctx_after_sync);
+                assert_eq!(shell.settings_prefs_syncs.get(), prefs_after_sync);
+            })
+            .unwrap();
+        assert_settings_matches_shell(visual, window, &settings_view, &notifications);
+    }
+
+    #[gpui::test]
+    fn settings_open_and_close_reset_dirty_flags(cx: &mut TestAppContext) {
+        cx.update(super::super::bind_keys);
+        let (window, _, _) = window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.settings_context_dirty = true;
+                shell.settings_prefs_dirty = true;
+                shell.open_settings(Section::General, w, cx);
+                assert!(!shell.settings_context_dirty);
+                assert!(!shell.settings_prefs_dirty);
+
+                shell.mark_settings_context_dirty();
+                shell.mark_settings_prefs_dirty();
+                assert!(shell.settings_context_dirty);
+                assert!(shell.settings_prefs_dirty);
+
+                shell.close_settings(w, cx);
+                assert!(!shell.settings_context_dirty);
+                assert!(!shell.settings_prefs_dirty);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    #[ignore = "benchmark comparison for 100 and 500 sessions"]
+    fn bench_settings_sync_vs_flush_dirty_per_frame(cx: &mut TestAppContext) {
+        cx.update(super::super::bind_keys);
+        let frames = 60usize;
+        for session_count in [100usize, 500usize] {
+            let (window, _, _) = window(cx);
+            window
+                .update(cx, |shell, w, cx| {
+                    let cwd = shell.workspace.project.clone();
+                    let template = shell.session_summaries.values().next().unwrap().clone();
+                    for i in 0..session_count {
+                        let id = 10_000 + i as i64;
+                        let mut summary = template.clone();
+                        summary.id = id;
+                        summary.title = format!("Session {i}");
+                        summary.provider = "claude".into();
+                        summary.cwd = cwd.clone();
+                        summary.archived = i % 5 == 0;
+                        summary.updated_at = 1_700_000_000_000 + i as u64;
+                        summary.has_messages = true;
+                        shell.order.push(id);
+                        shell.session_summaries.insert(id, summary);
+                    }
+                    shell.open_settings(Section::General, w, cx);
+                })
+                .unwrap();
+            let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+            visual.run_until_parked();
+
+            // Baseline: unconditional sync_settings(cx) every frame.
+            let before_start = std::time::Instant::now();
+            let (before_ctx, before_prefs) = window
+                .update(visual, |shell, _, cx| {
+                    let c0 = shell.settings_context_builds.get();
+                    let p0 = shell.settings_prefs_syncs.get();
+                    for _ in 0..frames {
+                        shell.sync_settings(cx);
+                    }
+                    (
+                        shell.settings_context_builds.get() - c0,
+                        shell.settings_prefs_syncs.get() - p0,
+                    )
+                })
+                .unwrap();
+            let before_elapsed = before_start.elapsed();
+
+            // After: dirty-flag gated flush_dirty_settings(cx) on unchanged frames.
+            let after_start = std::time::Instant::now();
+            let (after_ctx, after_prefs) = window
+                .update(visual, |shell, _, cx| {
+                    let c0 = shell.settings_context_builds.get();
+                    let p0 = shell.settings_prefs_syncs.get();
+                    for _ in 0..frames {
+                        shell.flush_dirty_settings(cx);
+                    }
+                    (
+                        shell.settings_context_builds.get() - c0,
+                        shell.settings_prefs_syncs.get() - p0,
+                    )
+                })
+                .unwrap();
+            let after_elapsed = after_start.elapsed();
+
+            println!(
+                "[bench] sessions={session_count} frames={frames} | BEFORE sync_settings: {:.2} us/frame (ctx_builds={before_ctx}, prefs_syncs={before_prefs}) | AFTER flush_dirty_settings: {:.4} us/frame (ctx_builds={after_ctx}, prefs_syncs={after_prefs})",
+                before_elapsed.as_secs_f64() * 1e6 / frames as f64,
+                after_elapsed.as_secs_f64() * 1e6 / frames as f64,
+            );
+            assert_eq!(before_ctx, frames);
+            assert_eq!(before_prefs, frames);
+            assert_eq!(after_ctx, 0);
+            assert_eq!(after_prefs, 0);
+        }
     }
 }
 

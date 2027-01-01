@@ -711,6 +711,12 @@ pub(crate) struct Shell {
     settings: Option<Entity<crate::settings::SettingsView>>,
     settings_events: Option<Subscription>,
     settings_overlay_watch: Option<Subscription>,
+    settings_context_dirty: bool,
+    settings_prefs_dirty: bool,
+    #[cfg(test)]
+    settings_context_builds: std::cell::Cell<usize>,
+    #[cfg(test)]
+    settings_prefs_syncs: std::cell::Cell<usize>,
     /// First-launch setup, shown in place of the workspace while open.
     onboarding: Option<onboarding_glue::State>,
     app_search: Option<search::Open>,
@@ -1186,6 +1192,12 @@ impl Shell {
             settings: None,
             settings_events: None,
             settings_overlay_watch: None,
+            settings_context_dirty: false,
+            settings_prefs_dirty: false,
+            #[cfg(test)]
+            settings_context_builds: std::cell::Cell::new(0),
+            #[cfg(test)]
+            settings_prefs_syncs: std::cell::Cell::new(0),
             onboarding: None,
             app_search: None,
             saved_search: None,
@@ -1331,6 +1343,7 @@ impl Shell {
             cx.subscribe(&monos, |this, _, _: &crate::monos::Changed, cx| {
                 this.sync_mono_search(cx);
                 this.update_usage_provider(cx);
+                this.mark_settings_context_dirty();
                 this.invalidate_chrome(cx);
                 cx.notify();
             }),
@@ -1571,6 +1584,7 @@ impl Shell {
                 this.notification_session_changed(id, cx);
                 this.update_usage_provider(cx);
                 this.update_chat_visibility(cx);
+                this.mark_settings_context_dirty();
                 this.invalidate_chrome(cx);
                 cx.notify();
             }));
@@ -1611,6 +1625,7 @@ impl Shell {
         if !self.order.contains(&id) {
             self.order.push(id);
         }
+        self.mark_settings_context_dirty();
     }
     /// SessionPane's reviewUndoLocked: another running session shares the checkout.
     fn sync_review_locks(&mut self, cx: &mut Context<Self>) {
@@ -1717,6 +1732,7 @@ impl Shell {
                             });
                         }
                         this.refresh_session_mark(id, cx);
+                        this.mark_settings_context_dirty();
                         let was_open = this.workspace.tab_of(id).is_some() || this.is_detached(id);
                         if archived && this.take_detached(id, cx) {
                             this.persist(cx);
@@ -2322,6 +2338,7 @@ impl Shell {
         self.seed_worktree(id, copy, cx);
         self.order.retain(|s| *s != id);
         self.order.insert(0, id);
+        self.mark_settings_context_dirty();
         Ok(id)
     }
     /// Explorer search previews reuse a clean file tab; explicit opens keep it.
@@ -3478,7 +3495,11 @@ impl Shell {
     ) -> Entity<Terminal> {
         let terminal = cx.new(|cx| Terminal::with_shell(cwd, shell, cx));
         self.observations
-            .push(cx.subscribe(&terminal, |_, _, _: &TerminalEvent, cx| cx.notify()));
+            .push(cx.subscribe(&terminal, |this, _, _: &TerminalEvent, cx| {
+                this.mark_settings_context_dirty();
+                cx.notify();
+            }));
+        self.mark_settings_context_dirty();
         terminal
     }
     /// A restored dock reopens its tabs as fresh shells once it is shown.
@@ -3717,6 +3738,7 @@ impl Shell {
             && ix < live.len()
         {
             live.remove(ix);
+            self.mark_settings_context_dirty();
         }
         let Some(dock) = self.workspace.docks.get_mut(project) else {
             return;
@@ -4550,8 +4572,12 @@ impl Shell {
     }
     fn persist(&mut self, cx: &mut Context<Self>) {
         // A terminal pane closed with its tab or pane stops its shell.
-        for pane in self.workspace.prune_terminal_panes() {
-            self.terminal_pane_views.remove(&pane);
+        let pruned = self.workspace.prune_terminal_panes();
+        if !pruned.is_empty() {
+            for pane in pruned {
+                self.terminal_pane_views.remove(&pane);
+            }
+            self.mark_settings_context_dirty();
         }
         if let Some(id) = self.workspace.active {
             self.refresh_session_mark(id, cx);
@@ -5101,6 +5127,7 @@ impl Shell {
             monos.update(cx, |m, cx| m.close(cx));
         }
         self.workspace.project = path.clone();
+        self.mark_settings_context_dirty();
         self.refresh_checkouts(path.clone(), None, cx);
         self.workspace.active = None;
         if let Some(ix) = self.workspace.projects.iter().position(|p| p == &path) {
@@ -9636,7 +9663,7 @@ impl Render for Shell {
             self.window_glass = Some(glass);
             window.set_background_appearance(crate::theme::window_backdrop(glass));
         }
-        self.sync_settings(cx);
+        self.flush_dirty_settings(cx);
         let window_title = self.current_window_title(cx);
         crate::window_title::sync_window_title(window, &window_title);
         if let Some(setup) = self.onboarding_root(window, cx) {
