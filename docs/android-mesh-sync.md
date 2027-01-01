@@ -17,6 +17,12 @@ A separate rendering problem can look similar. The Host can deliver a history pa
 5. A successful repair installs a new baseline and replaces the old patch stream. Reject a late read or regressing Host revision. A healthy idle stream needs no periodic transcript reads. Transient read failures have two automatic retries after 3 and 9 seconds. A refused read waits for explicit action or new evidence. A matching preview cannot restore a closed stream.
 6. Only a confirmed, visible Mono tail can consume a read marker. Check route focus, drawer state, scroll position and preview. Android leaves a reader in history when another device starts a turn. A local send or a tap on the jump control brings the reply back into view.
 
+## Actions during a turn
+
+`conversation.read` and live watch frames can include `followUp` for the current `runId`. A direct Host reports `wait`. GPUI can report `queue`, `steer` (try steering, with a queue fallback) or `switch` (a pending Mono Agent change can interrupt the turn). A mode-only update retains the transcript baseline. Never carry a mode from one run to another. Older owners may omit this field.
+
+Bind an in-conversation Stop to the connected owner, focused conversation and displayed run ID. If the named run has changed, refuse locally. The owner checks the ID again. Keep Stop pending through command acceptance until the owner reports the end or replacement of the run. A rejection releases the pending state for retry.
+
 ## Shared project read progress
 
 Each execution owner keeps one unread reply per session for the same user across the desktop and paired phones. A GPUI database and a natsu-host environment are independent owners. The existing single-owner pairing model has no global account or cloud read log. Mono's device-specific mark-unread action stays separate.
