@@ -568,8 +568,15 @@ fn hint(keys: &[&'static str], label: &'static str) -> gpui::Div {
         .children(keys.iter().map(|k| keycap(*k)))
         .child(div().pl(px(2.)).child(label))
 }
-fn empty_message(text: String) -> AnyElement {
-    div()
+fn empty_message(
+    id: impl Into<gpui::ElementId>,
+    text: String,
+    is_error: bool,
+    muted: bool,
+) -> AnyElement {
+    live_region(id, is_error)
+        .when(muted, |d| d.aria_live(gpui::Live::Off))
+        .aria_label(text.clone())
         .py(px(36.))
         .flex()
         .flex_col()
@@ -868,6 +875,7 @@ impl SearchView {
     }
 
     fn result_status(&self, cx: &mut Context<Self>) -> AnyElement {
+        let count = self.result_count();
         div()
             .debug_selector(|| "app-search-status".into())
             .w_full()
@@ -880,11 +888,12 @@ impl SearchView {
             .text_size(px(12.))
             .text_color(content(0.7))
             .child(
-                div()
+                live_status("app-search-count")
                     .debug_selector(|| "app-search-count".into())
+                    .aria_label(count.clone())
                     .min_w_0()
                     .truncate()
-                    .child(self.result_count()),
+                    .child(count),
             )
             .when(self.hits.len() < self.total, |d| {
                 d.child(
@@ -1130,19 +1139,29 @@ impl SearchView {
                     .track_scroll(&self.scroll)
                     .children(rows)
                     .when(self.hits.is_empty() && !loading, |d| {
+                        let is_error = self.error.is_some();
+                        let message = self.error.clone().unwrap_or_else(|| {
+                            if self.incomplete() {
+                                tr("No matches in the searched portion").into()
+                            } else {
+                                tr("No results").into()
+                            }
+                        });
                         d.child(
-                            div()
-                                .px_2()
-                                .py_1p5()
-                                .text_size(px(12.))
-                                .text_color(content(0.5))
-                                .child(self.error.clone().unwrap_or_else(|| {
-                                    if self.incomplete() {
-                                        tr("No matches in the searched portion").into()
-                                    } else {
-                                        tr("No results").into()
-                                    }
-                                })),
+                            live_region(
+                                if is_error {
+                                    "app-search-empty-compact-error"
+                                } else {
+                                    "app-search-empty-compact"
+                                },
+                                is_error,
+                            )
+                            .aria_label(message.clone())
+                            .px_2()
+                            .py_1p5()
+                            .text_size(px(12.))
+                            .text_color(content(0.5))
+                            .child(message),
                         )
                     })
                     .into_any_element()
@@ -1304,7 +1323,15 @@ impl SearchView {
                 .track_scroll(&self.scroll)
                 .children(list)
                 .when(self.hits.is_empty() && !(loading && !suggesting), |d| {
-                    d.child(empty_message(if suggesting {
+                    let is_error = !suggesting && self.error.is_some();
+                    let id = if suggesting {
+                        "app-search-empty-suggest"
+                    } else if is_error {
+                        "app-search-empty-panel-error"
+                    } else {
+                        "app-search-empty-panel"
+                    };
+                    let text = if suggesting {
                         match self.scope {
                             Scope::Projects => tr("No projects yet").into(),
                             _ => tr("Type to search conversations, files and projects").into(),
@@ -1317,7 +1344,8 @@ impl SearchView {
                                 tr_fmt("No results for “{query}”", &[("query", &self.query)])
                             }
                         })
-                    }))
+                    };
+                    d.child(empty_message(id, text, is_error, suggesting))
                 }),
         )
         .when(!suggesting, |d| d.child(self.result_status(cx)))
