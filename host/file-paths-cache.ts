@@ -1,7 +1,8 @@
 import { lstat, readFile, stat } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 
-export const FILE_PATHS_TTL_MS = 10_000;
+export const FILE_PATHS_TTL_MS = 2_000;
+const WATCHED_TTL_MS = 10_000;
 export const MAX_FILE_PATHS_CACHE_ENTRIES = 128;
 
 export type GitIndexStamp =
@@ -20,6 +21,9 @@ export type FilePathsLoader = (
 export type GitIndexStatFn = (indexPath: string) => Promise<GitIndexStamp>;
 
 export type FilePathsCacheOptions = {
+  /** Only a continuous recursive source may supply a token. Rotate it on
+   * changes, return undefined on loss/overflow, and never reuse after restart. */
+  coverage?: (root: string) => symbol | undefined;
   ttlMs?: number;
   maxEntries?: number;
   load: FilePathsLoader;
@@ -29,6 +33,7 @@ export type FilePathsCacheOptions = {
 
 type CacheEntry = {
   paths: readonly string[];
+  coverage: symbol | undefined;
   expiresAt: number;
   gitIndexPath: string | null;
   gitIndexStamp: GitIndexStamp | null;
@@ -111,7 +116,11 @@ function sameGitIndexStamp(
 
 export class FilePathsCache {
   private readonly cache = new Map<string, CacheEntry>();
-  private readonly inFlight = new Map<string, Promise<readonly string[]>>();
+  private readonly inFlight = new Map<
+    string,
+    { coverage: symbol | undefined; promise: Promise<readonly string[]> }
+  >();
+  private readonly coverage: FilePathsCacheOptions["coverage"];
   private readonly ttlMs: number;
   private readonly maxEntries: number;
   private readonly load: FilePathsLoader;
@@ -119,14 +128,18 @@ export class FilePathsCache {
   private readonly now: () => number;
 
   constructor(options: FilePathsCacheOptions) {
-    this.ttlMs = options.ttlMs ?? FILE_PATHS_TTL_MS;
+    this.coverage = options.coverage;
+    this.ttlMs = Math.min(
+      options.ttlMs ?? FILE_PATHS_TTL_MS,
+      FILE_PATHS_TTL_MS,
+    );
     this.maxEntries = Math.max(
       1,
       options.maxEntries ?? MAX_FILE_PATHS_CACHE_ENTRIES,
     );
     this.load = options.load;
     this.statIndex = options.statIndex ?? statGitIndex;
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? (() => Date.now());
   }
 
   private prune(now: number): void {
@@ -142,13 +155,15 @@ export class FilePathsCache {
     }
   }
 
-  async get(root: string): Promise<readonly string[]> {
+  async get(root: string, refresh = false): Promise<readonly string[]> {
     const normalized = resolve(root);
     const key = filePathsCacheKey(normalized);
+    if (refresh) this.invalidate(root);
+    const coverage = this.coverage?.(normalized);
     const now = this.now();
     const cached = this.cache.get(key);
     if (cached) {
-      if (cached.expiresAt <= now) {
+      if (cached.coverage !== coverage || cached.expiresAt <= now) {
         this.cache.delete(key);
       } else if (cached.gitIndexPath === null) {
         return cached.paths;
@@ -156,22 +171,26 @@ export class FilePathsCache {
         const currentStamp = await this.statIndex(cached.gitIndexPath).catch(
           () => null,
         );
+        // A refresh or notification may have replaced this snapshot during stat.
         if (
-          this.cache.get(key) === cached &&
+          this.cache.get(key) !== cached ||
+          this.coverage?.(normalized) !== coverage
+        )
+          return this.get(root);
+        if (
+          cached.expiresAt > this.now() &&
           currentStamp !== null &&
           sameGitIndexStamp(currentStamp, cached.gitIndexStamp)
         ) {
           return cached.paths;
         }
-        if (this.cache.get(key) === cached) {
-          this.cache.delete(key);
-        }
+        this.cache.delete(key);
       }
     }
 
     const pending = this.inFlight.get(key);
-    if (pending) {
-      return pending;
+    if (pending && pending.coverage === coverage) {
+      return pending.promise;
     }
 
     const promise = this.load(normalized)
@@ -179,14 +198,18 @@ export class FilePathsCache {
         const frozenPaths = Object.isFrozen(result.paths)
           ? result.paths
           : Object.freeze([...result.paths]);
-        if (this.inFlight.get(key) === promise) {
+        if (
+          this.inFlight.get(key)?.promise === promise &&
+          this.coverage?.(normalized) === coverage
+        ) {
           const completedAt = this.now();
           if (!this.cache.has(key) && this.cache.size >= this.maxEntries) {
             this.prune(completedAt);
           }
           this.cache.set(key, {
             paths: frozenPaths,
-            expiresAt: completedAt + this.ttlMs,
+            coverage,
+            expiresAt: completedAt + (coverage ? WATCHED_TTL_MS : this.ttlMs),
             gitIndexPath: result.gitIndexPath,
             gitIndexStamp: result.gitIndexStamp,
           });
@@ -194,12 +217,12 @@ export class FilePathsCache {
         return frozenPaths;
       })
       .finally(() => {
-        if (this.inFlight.get(key) === promise) {
+        if (this.inFlight.get(key)?.promise === promise) {
           this.inFlight.delete(key);
         }
       });
 
-    this.inFlight.set(key, promise);
+    this.inFlight.set(key, { coverage, promise });
     return promise;
   }
 
@@ -210,7 +233,17 @@ export class FilePathsCache {
       return;
     }
     const key = filePathsCacheKey(root);
-    this.cache.delete(key);
-    this.inFlight.delete(key);
+    // A workspace command may operate on a nested index or its parent.
+    const prefix = (path: string) => (path.endsWith(sep) ? path : path + sep);
+    for (const map of [this.cache, this.inFlight]) {
+      for (const candidate of map.keys()) {
+        if (
+          candidate === key ||
+          candidate.startsWith(prefix(key)) ||
+          key.startsWith(prefix(candidate))
+        )
+          map.delete(candidate);
+      }
+    }
   }
 }

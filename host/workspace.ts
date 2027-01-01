@@ -141,6 +141,8 @@ export async function listHostFiles(
   const dir = await existingPath(root, input, true);
   if (!(await stat(dir)).isDirectory())
     throw new Error("Path is not a directory");
+  // Existing desktop and phone clients re-list the root on tree refresh.
+  if (relative(root, dir) === "") invalidateHostFilePaths(root);
   const entries = await readdir(dir, { withFileTypes: true });
   if (entries.length > 5000)
     throw new Error("Directory has too many entries to display");
@@ -240,6 +242,8 @@ async function enumerateHostFilePaths(
 }
 
 const hostFilePathsCache = new FilePathsCache({
+  // Host receives tool and directory refresh signals, but no continuous
+  // recursive filesystem feed. GPUI watches only its own local checkouts.
   load: enumerateHostFilePaths,
 });
 
@@ -248,26 +252,28 @@ export function invalidateHostFilePaths(root?: string): void {
   hostFilePathsCache.invalidate(root);
 }
 
-/** Every file in the worktree, honoring .gitignore when it is a repository. */
-async function hostFilePaths(root: string): Promise<readonly string[]> {
-  return hostFilePathsCache.get(root);
-}
-
 /** Relative paths of the worktree's files, for fuzzy Go to File on the client. */
-export async function indexHostFiles(root: string): Promise<string[]> {
-  return (await hostFilePaths(root)).slice(0, MAX_INDEXED_FILES);
+export async function indexHostFiles(
+  root: string,
+  refresh = false,
+): Promise<string[]> {
+  return (await hostFilePathsCache.get(root, refresh)).slice(
+    0,
+    MAX_INDEXED_FILES,
+  );
 }
 
 /** Bounded filename search for the remote Explorer. */
 export async function searchHostFiles(
   root: string,
   input: unknown,
+  refresh = false,
 ): Promise<HostFileEntry[]> {
   if (typeof input !== "string" || input.length > 200)
     throw new Error("Invalid search");
   const query = input.trim().toLocaleLowerCase();
   if (!query) return [];
-  return (await hostFilePaths(root))
+  return (await hostFilePathsCache.get(root, refresh))
     .filter((path) => path.toLocaleLowerCase().includes(query))
     .slice(0, 200)
     .map((path) => ({
@@ -507,6 +513,7 @@ export async function writeHostFile(
   if (current !== expected)
     throw new Error("File changed on the host; reload before saving");
   await writeFile(path, content, "utf8");
+  invalidateHostFilePaths(root);
 }
 
 /** Create a new file or folder under an existing workspace directory. */

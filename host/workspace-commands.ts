@@ -232,7 +232,7 @@ export class WorkspaceCommands {
       case "list_dir":
         return this.listDir(input.path);
       case "list_project_files":
-        return this.listProjectFiles(input.cwd);
+        return this.listProjectFiles(input.cwd, input.refresh === true);
       case "read_text_file":
         return this.readText(input.path);
       case "read_binary_file":
@@ -439,10 +439,13 @@ export class WorkspaceCommands {
     }));
   }
 
-  private async listProjectFiles(input: unknown): Promise<ProjectFile[]> {
+  private async listProjectFiles(
+    input: unknown,
+    refresh: boolean,
+  ): Promise<ProjectFile[]> {
     const { path } = await this.existing(input, true);
     const cwd = input as string;
-    return (await indexHostFiles(path)).map((file) => ({
+    return (await indexHostFiles(path, refresh)).map((file) => ({
       name: file.split("/").pop() || file,
       path: joined(cwd, file),
       relative: file,
@@ -516,6 +519,7 @@ export class WorkspaceCommands {
       await rm(temporary, { force: true });
       throw reason;
     });
+    invalidateHostFilePaths(root);
   }
 
   private async statFiles(input: unknown): Promise<FileMtime[]> {

@@ -681,6 +681,7 @@ export function createHostServer(
             );
             result = await indexHostFiles(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
+              params.refresh === true,
             );
             break;
           }
@@ -707,6 +708,7 @@ export function createHostServer(
             result = await searchHostFiles(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
               params.query,
+              params.refresh === true,
             );
             break;
           }

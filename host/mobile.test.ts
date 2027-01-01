@@ -1221,6 +1221,18 @@ describe("a project's pages from a directly paired phone", () => {
     return { ...context, git, send };
   };
 
+  it("refreshes search explicitly and through legacy tree reloads", async () => {
+    const { send, directory } = await repository();
+    const search = async (refresh?: boolean) =>
+      (await send("project.search", { query: "external", refresh })).results;
+    expect(await search()).toEqual([]);
+    writeFileSync(join(directory, "external.ts"), "");
+    expect(await search(true)).toHaveLength(1);
+    rmSync(join(directory, "external.ts"));
+    await send("project.files", { path: "" });
+    expect(await search()).toEqual([]);
+  });
+
   it("reads files, changes and status, and nothing outside the project", async () => {
     const { send, directory } = await repository();
     writeFileSync(join(directory, "src", "main.ts"), "one\nthree\n");

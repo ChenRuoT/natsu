@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -990,4 +991,30 @@ it("runs hostGitSyncStatus in <= 4 git subprocesses with 0 untracked file reads 
     aheadOfDefault: detachedIndex.aheadOfDefault,
   });
   expect(detachedSync.calls.length).toBeLessThanOrEqual(4);
+});
+
+it("sees external untracked changes after two seconds or immediately on a tree refresh", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-external-")),
+  );
+  roots.push(root);
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    expect(await indexHostFiles(root)).toEqual([]);
+    writeFileSync(join(root, "external.ts"), "");
+    clock.mockReturnValue(2999);
+    expect(await indexHostFiles(root)).toEqual([]);
+    clock.mockReturnValue(3000);
+    expect(await indexHostFiles(root)).toEqual(["external.ts"]);
+    renameSync(join(root, "external.ts"), join(root, "renamed.ts"));
+    expect(
+      (await searchHostFiles(root, "renamed", true)).map((f) => f.path),
+    ).toEqual(["renamed.ts"]);
+    rmSync(join(root, "renamed.ts"));
+    await listHostFiles(root, "");
+    expect(await indexHostFiles(root)).toEqual([]);
+  } finally {
+    clock.mockRestore();
+  }
 });

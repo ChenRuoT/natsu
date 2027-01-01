@@ -38,6 +38,55 @@ function createGitRepo(): string {
 }
 
 describe("FilePathsCache", () => {
+  it("uses ten seconds only during continuous coverage and drops to two on loss", async () => {
+    let now = 0;
+    let token: symbol | undefined = Symbol();
+    const load = vi.fn(async () => ({
+      paths: [String(now)],
+      gitIndexPath: null,
+      gitIndexStamp: null,
+    }));
+    const cache = new FilePathsCache({
+      load,
+      coverage: () => token,
+      now: () => now,
+    });
+    expect(await cache.get(".")).toEqual(["0"]);
+    now = 9999;
+    expect(await cache.get(".")).toEqual(["0"]);
+    now++;
+    expect(await cache.get(".")).toEqual(["10000"]);
+    token = undefined;
+    now++;
+    expect(await cache.get(".")).toEqual(["10001"]);
+    now += 1999;
+    expect(await cache.get(".")).toEqual(["10001"]);
+    now++;
+    expect(await cache.get(".")).toEqual(["12001"]);
+    token = Symbol();
+    now++;
+    expect(await cache.get(".")).toEqual(["12002"]);
+    token = Symbol();
+    now++;
+    expect(await cache.get(".")).toEqual(["12003"]);
+  });
+
+  it("does not reuse an enumeration across a dropped watch", async () => {
+    let token: symbol | undefined = Symbol();
+    const load = vi.fn(async () => ({
+      paths: [token ? "old" : "new"],
+      gitIndexPath: null,
+      gitIndexStamp: null,
+    }));
+    const cache = new FilePathsCache({ load, coverage: () => token });
+    const first = cache.get(".");
+    token = undefined;
+    expect(await cache.get(".")).toEqual(["new"]);
+    await first;
+    expect(await cache.get(".")).toEqual(["new"]);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("normalizes trailing slashes, freezes cached snapshots, and refreshes after TTL expiry", async () => {
     let now = 1_000;
     const load = vi
@@ -102,40 +151,43 @@ describe("FilePathsCache", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it("does not cache stale result if invalidated while a load is in flight", async () => {
-    let releaseFirst!: () => void;
-    const firstGate = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    const load = vi
-      .fn()
-      .mockImplementationOnce(async () => {
-        await firstGate;
-        return {
-          paths: ["old.ts"],
+  it.each([true, false])(
+    "blocks late fills during refresh or invalidation (refresh=%s)",
+    async (refresh) => {
+      let releaseFirst!: () => void;
+      const firstGate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const load = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          await firstGate;
+          return {
+            paths: ["old.ts"],
+            gitIndexPath: null,
+            gitIndexStamp: null,
+          };
+        })
+        .mockResolvedValueOnce({
+          paths: ["new.ts"],
           gitIndexPath: null,
           gitIndexStamp: null,
-        };
-      })
-      .mockResolvedValueOnce({
-        paths: ["new.ts"],
-        gitIndexPath: null,
-        gitIndexStamp: null,
-      });
+        });
 
-    const cache = new FilePathsCache({ load });
-    const repo = join(tmpdir(), "natsu-file-inflight-invalidate");
+      const cache = new FilePathsCache({ load });
+      const repo = join(tmpdir(), "natsu-file-inflight-invalidate");
 
-    const first = cache.get(repo);
-    cache.invalidate(repo);
-    const second = cache.get(repo);
-    expect(await second).toEqual(["new.ts"]);
+      const first = cache.get(repo);
+      if (!refresh) cache.invalidate(repo);
+      const second = cache.get(repo, refresh);
+      expect(await second).toEqual(["new.ts"]);
 
-    releaseFirst();
-    expect(await first).toEqual(["old.ts"]);
-    expect(await cache.get(repo)).toEqual(["new.ts"]);
-    expect(load).toHaveBeenCalledTimes(2);
-  });
+      releaseFirst();
+      expect(await first).toEqual(["old.ts"]);
+      expect(await cache.get(repo)).toEqual(["new.ts"]);
+      expect(load).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("does not cache errors and allows subsequent retries to succeed", async () => {
     const load = vi

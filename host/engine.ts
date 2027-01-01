@@ -35,6 +35,7 @@ import type {
   HarnessSessionInput,
 } from "./shared/integrations/harness/core/types";
 import type { HostStore, SaveOptions } from "./store";
+import { invalidateHostFilePaths } from "./workspace";
 
 /** Only new visible prose in this turn counts. A later draft or a tool-only
  * command must not bring a previously read reply back. */
@@ -1017,6 +1018,8 @@ export class HostEngine {
         // Keep the session running until the old process has stopped. Otherwise
         // a follow-up can race cleanup and have its newly spawned child killed.
         await provider.stop(session.id);
+        // Commands and some providers report no structured paths.
+        invalidateHostFilePaths(session.cwd);
         this.flush(session.id);
         this.live.delete(session.id);
         const latest = this.store.session(session.id);
@@ -1074,6 +1077,14 @@ export class HostEngine {
     const live = this.live.get(id);
     if (!live || live.value.runId !== runId || live.value.status !== "running")
       return;
+    if (
+      (event.type === "tool.started" || event.type === "tool.updated") &&
+      (event.paths?.length ||
+        event.kind === "edit" ||
+        event.kind === "delete" ||
+        event.preview?.kind === "write")
+    )
+      invalidateHostFilePaths(live.value.session.cwd);
     const session = applyHarnessEvent(live.value.session, event);
     if (session === live.value.session) return;
     live.value = { ...live.value, session };

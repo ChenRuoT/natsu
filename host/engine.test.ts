@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +13,7 @@ import { HostEngine, parseCommand } from "./engine";
 import type { HostProvider } from "./providers";
 import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
+import { indexHostFiles } from "./workspace";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -270,6 +277,29 @@ describe("headless session ownership", () => {
     });
     expect(store.session(id).session.blocks).toEqual([]);
     expect(provider.send).not.toHaveBeenCalled();
+  });
+
+  it("invalidates the active checkout on tool edits and turn settlement", async () => {
+    const { engine, directory, id, turns, store } = await setup();
+    await engine.command({
+      type: "send",
+      commandId: "edit-turn",
+      sessionId: id,
+      text: "Edit",
+    });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    await indexHostFiles(directory);
+    writeFileSync(join(directory, "edited.ts"), "");
+    turns[0].input.onEvent({
+      type: "tool.updated",
+      callId: "edit",
+      paths: ["edited.ts"],
+    });
+    expect(await indexHostFiles(directory)).toContain("edited.ts");
+    writeFileSync(join(directory, "shell.ts"), "");
+    turns[0].finish();
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    expect(await indexHostFiles(directory)).toContain("shell.ts");
   });
 
   it("marks a reviewed host plan as built after its build turn", async () => {
