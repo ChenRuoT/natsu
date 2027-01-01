@@ -358,6 +358,7 @@ function BackgroundSection({ projectId }: { projectId: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t(settings.image ? "app.appearance.changePhoto" : "app.appearance.choosePhoto")}
+        accessibilityState={{ busy }}
         onPress={() => void controls.pickImage()}
         style={[styles.preview, { backgroundColor: colors.background }]}
       >

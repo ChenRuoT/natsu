@@ -143,6 +143,7 @@ export function LiquidView({
   row = true,
   tintColor,
   disabled = false,
+  busy,
   style,
   innerStyle,
   fill = false,
@@ -163,6 +164,7 @@ export function LiquidView({
   /** Glass tint, or the solid fill of the fallback surface. */
   tintColor?: string;
   disabled?: boolean;
+  busy?: boolean;
   /** Outer, animated container. */
   style?: StyleProp<ViewStyle>;
   /** The glass surface itself: padding, size, alignment. */
@@ -244,7 +246,7 @@ export function LiquidView({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityLiveRegion={accessibilityLiveRegion}
-      accessibilityState={{ disabled }}
+      accessibilityState={busy === undefined ? { disabled } : { disabled, busy }}
       disabled={disabled}
       hitSlop={4}
       onPressIn={() => {
