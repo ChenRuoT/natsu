@@ -887,7 +887,7 @@ impl Shell {
             "models.list" => self.mobile_models(request, cx),
             "accounts.usage" => self.mobile_usage(request, cx),
             "mono.document" => self.mobile_document(request, cx),
-            "mono.profile" | "mono.update" | "mono.reset" | "mono.delete" | "mono.create" => {
+            "mono.profile" | "mono.update" | "mono.reset" | "mono.delete" => {
                 self.mobile_mono(request, cx)
             }
             "mono.file" | "mono.saveFile" => self.mobile_mono_file(request, cx),
@@ -1533,6 +1533,19 @@ impl Shell {
             request.reply(result);
         };
         match request.method.as_str() {
+            // Unlike an update, replaying creation has a second, durable
+            // effect. Retain the new ID under the requesting phone's key.
+            "mono.create" => {
+                let result = self
+                    .monos
+                    .clone()
+                    .ok_or_else(|| "Mono is no longer available".to_string())
+                    .and_then(|monos| monos.update(cx, |monos, cx| monos.mobile_create(cx)));
+                if result.is_ok() {
+                    self.publish_mobile_catalog(cx);
+                }
+                finish(self, request, result);
+            }
             "session.start" => self.mobile_start(request, finish, cx),
             "conversation.send" => self.mobile_send(request, finish, cx),
             "session.decideApproval" => {
@@ -2406,13 +2419,7 @@ impl Shell {
         let Some(monos) = self.monos.clone() else {
             return request.reply(Err("Mono is no longer available".into()));
         };
-        let result = if request.method == "mono.create" {
-            let result = monos.update(cx, |monos, cx| monos.mobile_create(cx));
-            if result.is_ok() {
-                self.publish_mobile_catalog(cx);
-            }
-            result
-        } else if matches!(request.method.as_str(), "mono.reset" | "mono.delete") {
+        let result = if matches!(request.method.as_str(), "mono.reset" | "mono.delete") {
             let reset = request.method == "mono.reset";
             let result = monos.update(cx, |monos, cx| {
                 if reset {
@@ -3235,6 +3242,29 @@ mod tests {
                 unnamed.update(cx, |v, _| v.busy = true);
                 stop(&old_phone, Value::Null, cx);
                 assert!(!unnamed.read(cx).busy);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_repeated_mono_create_returns_the_original_phone_receipt(cx: &mut gpui::TestAppContext) {
+        let (window, _, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, window, cx| {
+                let (mut request, mut reply) = Request::fake("mono.create", json!({}));
+                request.command_id = "phone:create1".into();
+                let result = json!({"monoId": "already-created"});
+                shell.mobile.receipts.insert(
+                    request.command_id.clone(),
+                    Receipt::Done(json!(["mono.create", {}]).to_string(), Ok(result.clone())),
+                );
+                shell.handle_mobile_request(request, window, cx);
+                assert_eq!(reply.try_recv().unwrap().unwrap(), result);
+                let (status, _) = Request::fake("command.status", json!({"commandId": "create1"}));
+                assert_eq!(
+                    shell.mobile_command_status(&status).unwrap(),
+                    json!({"state":"done", "result":result})
+                );
             })
             .unwrap();
     }

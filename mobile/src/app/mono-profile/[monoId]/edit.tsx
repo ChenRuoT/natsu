@@ -14,7 +14,7 @@ import { useMonoFiles } from "@/features/connection/ConnectionProvider";
 import { useWorkspaceActions, useWorkspaceMonos, type MonoChange } from "@/features/workspace/WorkspaceProvider";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
-import { SWATCHES } from "@/features/workspace/monoLook";
+import { SWATCHES, SWATCH_NAMES } from "@/features/workspace/monoLook";
 import { setMonoAccent, useMonoAccent, type MonoAccent } from "@/features/workspace/monoAccent";
 import { useT } from "@/i18n/i18n";
 import { ACCENTS, paletteFor, radii, themedStyles, useColors, useScheme } from "@/ui/theme";
@@ -156,7 +156,8 @@ export default function EditMonoScreen() {
             key={name}
             accessibilityRole="radio"
             accessibilityLabel={name}
-            accessibilityState={{ selected: name === mascot }}
+            accessibilityState={{ checked: name === mascot, disabled: offline }}
+            disabled={offline}
             onPress={() => {
               if (name === mascot) return;
               void Haptics.selectionAsync();
@@ -175,8 +176,9 @@ export default function EditMonoScreen() {
           <Pressable
             key={swatch}
             accessibilityRole="radio"
-            accessibilityLabel={swatch}
-            accessibilityState={{ selected: swatch === color.toLowerCase() }}
+            accessibilityLabel={t(SWATCH_NAMES[swatch])}
+            accessibilityState={{ checked: swatch === color.toLowerCase(), disabled: offline }}
+            disabled={offline}
             hitSlop={4}
             onPress={() => {
               if (swatch === color.toLowerCase()) return;
