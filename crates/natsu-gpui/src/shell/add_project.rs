@@ -1481,94 +1481,91 @@ impl AddProjectDialog {
 
 impl Render for AddProjectDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut view = div()
-            .id("add-project-dialog")
-            .debug_selector(|| "add-project-dialog".into())
-            .role(Role::Dialog)
-            .aria_label(tr("Add project"))
-            .track_focus(&self.focus)
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .min_h_0()
-            .text_color(content(1.))
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    cx.emit(DialogEvent::Dismiss);
-                    return;
-                }
-                let primary_mod = if cfg!(target_os = "macos") {
-                    event.keystroke.modifiers.platform
-                } else {
-                    event.keystroke.modifiers.control
-                };
-                if primary_mod && event.keystroke.key.eq_ignore_ascii_case("o") {
-                    cx.stop_propagation();
-                    this.open_local_folder_picker(cx);
-                }
-            }))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(tr("Add project")),
-                    )
-                    .child(
-                        div()
-                            .id("add-project-close")
-                            .role(Role::Button)
-                            .aria_label(tr("Close"))
-                            .cursor_pointer()
-                            .size(px(24.))
-                            .rounded_sm()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(|s| s.bg(content(0.08)))
-                            .child(icon("close", 13.))
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Dismiss))),
-                    ),
-            )
-            .child(
-                div()
-                    .id("add-project-tabs")
-                    .role(Role::TabList)
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .p(px(3.))
-                    .rounded_lg()
-                    .bg(content(0.04))
-                    .child(self.tab_button(
-                        "add-project-tab-github",
-                        AddProjectTab::GitHub,
-                        "inbox-github",
-                        tr("GitHub"),
-                        cx,
-                    ))
-                    .child(self.tab_button(
-                        "add-project-tab-url",
-                        AddProjectTab::Url,
-                        "globe",
-                        tr("Clone URL"),
-                        cx,
-                    ))
-                    .child(self.tab_button(
-                        "add-project-tab-local",
-                        AddProjectTab::Local,
-                        "folder",
-                        tr("Local folder"),
-                        cx,
-                    )),
-            );
+        let mut view =
+            crate::modal::dialog_shell("add-project-dialog", tr("Add project"), &self.focus)
+                .debug_selector(|| "add-project-dialog".into())
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .min_h_0()
+                .text_color(content(1.))
+                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        cx.emit(DialogEvent::Dismiss);
+                        return;
+                    }
+                    let primary_mod = if cfg!(target_os = "macos") {
+                        event.keystroke.modifiers.platform
+                    } else {
+                        event.keystroke.modifiers.control
+                    };
+                    if primary_mod && event.keystroke.key.eq_ignore_ascii_case("o") {
+                        cx.stop_propagation();
+                        this.open_local_folder_picker(cx);
+                    }
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(tr("Add project")),
+                        )
+                        .child(
+                            div()
+                                .id("add-project-close")
+                                .role(Role::Button)
+                                .aria_label(tr("Close"))
+                                .cursor_pointer()
+                                .size(px(24.))
+                                .rounded_sm()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .hover(|s| s.bg(content(0.08)))
+                                .child(icon("close", 13.))
+                                .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Dismiss))),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("add-project-tabs")
+                        .role(Role::TabList)
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .p(px(3.))
+                        .rounded_lg()
+                        .bg(content(0.04))
+                        .child(self.tab_button(
+                            "add-project-tab-github",
+                            AddProjectTab::GitHub,
+                            "inbox-github",
+                            tr("GitHub"),
+                            cx,
+                        ))
+                        .child(self.tab_button(
+                            "add-project-tab-url",
+                            AddProjectTab::Url,
+                            "globe",
+                            tr("Clone URL"),
+                            cx,
+                        ))
+                        .child(self.tab_button(
+                            "add-project-tab-local",
+                            AddProjectTab::Local,
+                            "folder",
+                            tr("Local folder"),
+                            cx,
+                        )),
+                );
 
         if let Some(job) = self.active_clone.clone() {
             view = view.child(self.render_active_clone_banner(&job, cx));
