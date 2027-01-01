@@ -3,7 +3,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { SessionFrame } from "@/features/sessions/SessionScreen";
 import { ProjectScreen } from "@/features/workspace/ProjectScreen";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useNativeHeaderHeight } from "@/ui/useNativeHeaderHeight";
 
 // One of a project's sessions, pushed over the project: the stack's native,
@@ -14,7 +14,7 @@ export default function SessionRoute() {
     projectId: string;
     sessionId: string;
   }>();
-  const project = projectForRoute(useWorkspace().projects, projectId);
+  const project = projectForRoute(useWorkspaceProjects().projects, projectId);
   const headerHeight = useNativeHeaderHeight();
   if (!project) return <Redirect href="/" />;
   return (

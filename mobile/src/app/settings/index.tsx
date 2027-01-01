@@ -4,7 +4,7 @@ import { Alert, Linking, StyleSheet, Switch, Text, View } from "react-native";
 
 import { useT } from "@/i18n/i18n";
 import { richText } from "@/i18n/rich";
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "@/features/connection/ConnectionProvider";
 import { MONOS_ENABLED } from "@/features/connection/selection";
 import { useNotificationsBlocked } from "@/features/notifications/SessionNotifications";
 import { useAppearancePreference } from "@/features/settings/appearance";
@@ -22,7 +22,7 @@ import { useOpenSessionAfterStarting } from "@/features/settings/newSessions";
 import { useChangeLayout, useMonoOnlyLayout } from "@/features/settings/monoOnly";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { Icon, type IconName } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
 import { radii, themedStyles, THEMES, useColors, useTheme } from "@/ui/theme";
@@ -40,7 +40,7 @@ export default function SettingsScreen() {
   const t = useT();
   // The project open under settings, whose chat background it sets.
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
-  const project = projectForRoute(useWorkspace().projects, projectId);
+  const project = projectForRoute(useWorkspaceProjects().projects, projectId);
   const [appearance] = useAppearancePreference();
   const theme = THEMES[useTheme()].label;
   const defaultModel = useDefaultModel();
@@ -65,7 +65,8 @@ export default function SettingsScreen() {
   };
   // Both pages act on the project open under settings.
   const params = project ? { projectId: project.id } : {};
-  const connection = useConnection();
+  const connection = useConnectionState();
+  const actions = useConnectionActions();
   const selected = connection.selection;
   const disconnect = () =>
     Alert.alert(
@@ -77,7 +78,7 @@ export default function SettingsScreen() {
           text: t("app.settingsIndex.disconnect"),
           style: "destructive",
           onPress: () => {
-            void connection
+            void actions
               .disconnect()
               .then(() => router.replace("/"))
               .catch((reason) =>
@@ -125,7 +126,7 @@ export default function SettingsScreen() {
                   current
                     ? undefined
                     : () =>
-                        void connection
+                        void actions
                           .switchTo(desktop.fingerprint)
                           .then(() => router.replace("/"))
                 }
@@ -138,7 +139,7 @@ export default function SettingsScreen() {
           icon="add"
           label={t("app.settingsIndex.pairAnother")}
           showChevron={false}
-          onPress={() => connection.setAdding(true)}
+          onPress={() => actions.setAdding(true)}
         />
       </View>
 
@@ -286,7 +287,7 @@ export default function SettingsScreen() {
           icon="computer"
           label={t("app.settingsIndex.reconnect")}
           showChevron={false}
-          onPress={() => void connection.refresh()}
+          onPress={() => void actions.refresh()}
         />
       </View>
 

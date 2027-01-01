@@ -29,10 +29,15 @@ vi.mock("react-native-reanimated", () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 20, bottom: 24 }) }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({}), useMonoTools: () => true,
+  useConnection: () => ({}),
+  useConnectionState: () => ({}),
+  useConnectionActions: () => ({}),
+  useMonoTools: () => true,
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ projects: [], monos: [] }),
+  useWorkspaceProjects: () => ({ projects: [] }),
+  useWorkspaceMonos: () => ({ monos: [] }),
 }));
 vi.mock("@/features/workspace/monoSeen", () => ({ useUnreadMonos: () => new Set() }));
 vi.mock("@/features/workspace/newMono", () => ({ onMonoCreated: () => () => {} }));

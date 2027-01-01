@@ -1,11 +1,16 @@
-import { act } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   useConversation,
   useConversationTurns,
+  useNativeTranscript,
   useWorkspace,
+  useWorkspaceActions,
+  useWorkspaceMonos,
+  useWorkspaceProjects,
+  useWorkspaceSessions,
   WorkspaceProvider,
 } from "@/features/workspace/WorkspaceProvider";
 import { abandonReceipts, dismissUnsettled, receiptScope, resumeReceipts, useUnsettled } from "@/features/connection/receipts";
@@ -13,6 +18,8 @@ import type { Turn } from "@/features/workspace/types";
 
 const link = vi.hoisted(() => ({
   pairing: { desktop: { fingerprint: "desktop", name: "Tower" } },
+  projects: [{ id: "project" }] as object[],
+  selection: { projectIds: ["project"], monoIds: [] as string[] },
   sessions: [] as object[],
   monos: [] as object[],
   request: vi.fn(),
@@ -42,15 +49,22 @@ vi.mock("expo-sqlite/kv-store", () => ({
     removeItem: async (key: string) => void link.storage.delete(key),
   },
 }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const catalog = () => ({ projects: link.projects, monos: link.monos, sessions: link.sessions });
+  const value = () => ({
     pairing: link.pairing,
-    catalog: { projects: [{ id: "project" }], monos: link.monos, sessions: link.sessions },
-    selection: { projectIds: ["project"], monoIds: [] },
+    catalog: catalog(),
+    selection: link.selection,
     command: link.command,
     refresh: link.refresh,
-  }),
-}));
+  });
+  return {
+    useConnection: value,
+    useConnectionState: value,
+    useConnectionActions: value,
+    useCatalog: catalog,
+  };
+});
 vi.mock("@/features/connection/nativeLink", () => ({
   get hasNativeTranscript() { return link.nativeTranscript; },
   makeCommandId: () => "request-id",
@@ -97,6 +111,8 @@ describe("starting mobile sessions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     link.nativeTranscript = false;
+    link.projects = [{ id: "project" }];
+    link.selection = { projectIds: ["project"], monoIds: [] };
     link.sessions = [];
     link.monos = [];
     link.command.mockReset();
@@ -1310,6 +1326,132 @@ describe("starting mobile sessions", () => {
     expect(link.command).toHaveBeenLastCalledWith("session.resumeUsage", { conversationId: "session", token: usage.token }, "request-id");
     act(() => workspace.nativeTranscriptStatus("session", { ...status, usageLimit: null }));
     expect(conversation.usageLimit).toBeNull();
+  });
+
+  it("does not re-render non-session workspace subscribers on single-session catalog updates", async () => {
+    const initialSession = {
+      id: "s1",
+      projectId: "project",
+      title: "Alpha",
+      busy: false,
+      updatedAt: 100,
+    };
+    link.projects = [{ id: "project", name: "Natsu" }];
+    link.monos = [{ id: "m1", name: "Momo" }];
+    link.selection = { projectIds: ["project"], monoIds: ["m1"] };
+    link.sessions = [initialSession];
+
+    const counts = {
+      actions: 0,
+      projects: 0,
+      monos: 0,
+      sessions: 0,
+      conversation: 0,
+      turns: 0,
+      nativeTranscript: 0,
+    };
+    let latestProjects!: ReturnType<typeof useWorkspaceProjects>["projects"];
+    let latestMonos!: ReturnType<typeof useWorkspaceMonos>["monos"];
+    let latestSessions!: ReturnType<typeof useWorkspaceSessions>["sessions"];
+    let trigger!: () => void;
+
+    function ActionsProbe() {
+      useWorkspaceActions();
+      counts.actions++;
+      return null;
+    }
+    function ProjectsProbe() {
+      latestProjects = useWorkspaceProjects().projects;
+      counts.projects++;
+      return null;
+    }
+    function MonosProbe() {
+      latestMonos = useWorkspaceMonos().monos;
+      counts.monos++;
+      return null;
+    }
+    function SessionsProbe() {
+      latestSessions = useWorkspaceSessions().sessions;
+      counts.sessions++;
+      return null;
+    }
+    function ConversationProbe() {
+      useConversation("s1", false);
+      counts.conversation++;
+      return null;
+    }
+    function TurnsProbe() {
+      useConversationTurns("s1");
+      counts.turns++;
+      return null;
+    }
+    function NativeTranscriptProbe() {
+      useNativeTranscript("s1");
+      counts.nativeTranscript++;
+      return null;
+    }
+    function Harness({ children }: { children: ReactNode }) {
+      const [, setTick] = useState(0);
+      trigger = () => setTick((n) => n + 1);
+      return <WorkspaceProvider>{children}</WorkspaceProvider>;
+    }
+
+    const probes = (
+      <>
+        <ActionsProbe />
+        <ProjectsProbe />
+        <MonosProbe />
+        <SessionsProbe />
+        <ConversationProbe />
+        <TurnsProbe />
+        <NativeTranscriptProbe />
+      </>
+    );
+
+    await act(async () => {
+      root.render(<Harness>{probes}</Harness>);
+      await Promise.resolve();
+    });
+
+    const before = { ...counts };
+    const initialProjectsRef = latestProjects;
+    const initialMonosRef = latestMonos;
+    expect(latestSessions[0]?.busy).toBe(false);
+
+    link.sessions = [{ ...initialSession, busy: true, updatedAt: 200 }];
+    await act(async () => {
+      trigger();
+      await Promise.resolve();
+    });
+
+    expect(counts.actions - before.actions).toBe(0);
+    expect(counts.projects - before.projects).toBe(0);
+    expect(counts.monos - before.monos).toBe(0);
+    expect(counts.conversation - before.conversation).toBe(0);
+    expect(counts.turns - before.turns).toBe(0);
+    expect(counts.nativeTranscript - before.nativeTranscript).toBe(0);
+    expect(latestProjects).toBe(initialProjectsRef);
+    expect(latestMonos).toBe(initialMonosRef);
+    expect(counts.sessions - before.sessions).toBeGreaterThan(0);
+    expect(latestSessions[0]?.busy).toBe(true);
+    expect(latestSessions[0]?.updatedAt).toBe(200);
+  });
+
+  it("throws useWorkspace must be used inside WorkspaceProvider outside WorkspaceProvider", () => {
+    function Outside() {
+      useWorkspace();
+      return null;
+    }
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => {
+        act(() => {
+          root.render(<Outside />);
+        });
+      }).toThrow("useWorkspace must be used inside WorkspaceProvider");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
 });

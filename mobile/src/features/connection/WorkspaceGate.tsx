@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useColors } from "@/ui/theme";
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionState } from "./ConnectionProvider";
 import { ConnectScreen } from "./ConnectScreen";
 import { WorkspacePicker } from "./WorkspacePicker";
 export function WorkspaceGate({ children }: { children: ReactNode }) {
   const colors = useColors();
-  const connection = useConnection();
+  const connection = useConnectionState();
   if (connection.restoring)
     return (
       <View

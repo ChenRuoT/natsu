@@ -6,7 +6,7 @@ import { ProjectMascot } from "@/features/mascots/ProjectMascot";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { pickProject } from "@/features/workspace/projectPick";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { themedStyles, useColors } from "@/ui/theme";
@@ -22,7 +22,7 @@ export default function ProjectsScreen() {
   const styles = useStyles();
   const t = useT();
   const { current } = useLocalSearchParams<{ current?: string }>();
-  const { projects } = useWorkspace();
+  const { projects } = useWorkspaceProjects();
   const selected = projectForRoute(projects, current);
   const [switching, setSwitching] = useState<string | null>(null);
   const [query, setQuery] = useState("");

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions } from "@/features/connection/ConnectionProvider";
 import { CodeView, type CodeRow } from "@/features/files/CodeView";
 import {
   CodeHeaderTitle,
@@ -41,7 +41,7 @@ export function DiffScreen({
   const colors = useColors();
   const t = useT();
   const styles = useStyles();
-  const { command } = useConnection();
+  const { command } = useConnectionActions();
   const preloaded = (file?.lines?.length ?? 0) > 0;
   const targetPath = path ?? file?.relative;
   const canFetch = !preloaded && !!projectId && !!targetPath;

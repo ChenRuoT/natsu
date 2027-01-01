@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "@/features/connection/ConnectionProvider";
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { PIXEL_MASCOT_NAMES } from "@/features/mascots/pixelMascots";
 import { SWATCHES } from "@/features/workspace/monoLook";
@@ -34,7 +34,8 @@ const pick = <T,>(items: readonly T[]) => items[Math.floor(Math.random() * items
 // picked here, a name given, then Create makes it on the desktop with that
 // look and opens its chat. Opened from + on the Mono list and in the drawer.
 export default function NewMonoScreen() {
-  const { command, refresh, selection, select } = useConnection();
+  const { command, refresh, select } = useConnectionActions();
+  const { selection } = useConnectionState();
   const insets = useSafeAreaInsets();
   const styles = useStyles();
   const colors = useColors();

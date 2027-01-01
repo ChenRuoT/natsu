@@ -45,19 +45,25 @@ const mocks = vi.hoisted(() => ({
 vi.mock("expo-sqlite/kv-store", () => ({
   default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
 }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const value = () => ({
     command: mocks.command,
     pairing: mocks.pairingFingerprint
       ? { desktop: { fingerprint: mocks.pairingFingerprint } }
       : null,
-  }),
-}));
+  });
+  return {
+    useConnection: value,
+    useConnectionState: value,
+    useConnectionActions: value,
+  };
+});
 vi.mock("@/features/connection/nativeLink", () => ({
   makeCommandId: () => "cmd-1",
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ projects: mocks.projects }),
+  useWorkspaceProjects: () => ({ projects: mocks.projects }),
 }));
 vi.mock("@/features/sessions/SessionScreen", () => ({
   PageBottomBlur: () => null,

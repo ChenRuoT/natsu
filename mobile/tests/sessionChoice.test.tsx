@@ -14,21 +14,30 @@ const desktop = vi.hoisted(() => ({
   configure: vi.fn(),
 }));
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const value = () => ({
     pairing: { desktop: { fingerprint: desktop.fingerprint } },
-  }),
-}));
+  });
+  return {
+    useConnection: value,
+    useConnectionState: value,
+  };
+});
 vi.mock("@/features/settings/defaultModel", () => ({
   useDefaultModel: () => null,
   useDefaultRuntimeMode: () => null,
 }));
-vi.mock("@/features/workspace/WorkspaceProvider", () => ({
-  useWorkspace: () => ({
+vi.mock("@/features/workspace/WorkspaceProvider", () => {
+  const value = () => ({
     sessions: [{ id: "existing", runtimeMode: "full-access" }],
     configureSession: desktop.configure,
-  }),
-}));
+  });
+  return {
+    useWorkspace: value,
+    useWorkspaceSessions: value,
+    useWorkspaceActions: value,
+  };
+});
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }

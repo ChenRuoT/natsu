@@ -14,7 +14,7 @@ import Svg, { Circle, Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { SessionSummary } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { AccessibleModal } from "@/ui/AccessibleModal";
 import { LiquidView } from "@/ui/LiquidView";
@@ -123,7 +123,7 @@ export function SessionToolbar({
   changed: number;
   onSettings: () => void;
 }) {
-  const { archiveSession, deleteSession, renameSession } = useWorkspace();
+  const { archiveSession, deleteSession, renameSession } = useWorkspaceActions();
   const { rename } = useSessionActions(() => {});
   const styles = useStyles();
   const colors = useColors();

@@ -13,7 +13,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanim
 
 import { FileSearchBar, SEARCH_BAR } from "@/features/files/FileSearchBar";
 import type { Harness, SessionSummary, Worktree } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceSessions } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { AnimationsPaused } from "@/ui/AnimationsPaused";
 import { GradualBlur } from "@/ui/GradualBlur";
@@ -53,7 +53,8 @@ export function SessionsPage({
 }) {
   const colors = useColors();
   const styles = useStyles();
-  const { sessions, edited, rememberSession } = useWorkspace();
+  const { sessions, edited } = useWorkspaceSessions();
+  const { rememberSession } = useWorkspaceActions();
   const { pageTop, dockBottom } = useSessionLayout();
   // Room for the search bar where the composer rests, and the blur under it.
   const bottom = dockBottom + SEARCH_BAR + 16;

@@ -11,7 +11,7 @@ import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { useOffline } from "@/features/connection/ConnectionNotice";
 import { useMonoFiles } from "@/features/connection/ConnectionProvider";
-import { useWorkspace, type MonoChange } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceMonos, type MonoChange } from "@/features/workspace/WorkspaceProvider";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
 import { SWATCHES } from "@/features/workspace/monoLook";
@@ -26,7 +26,8 @@ const TILE_GAP = 10;
 // desktop behind it; without the desktop there it can't be changed.
 export default function EditMonoScreen() {
   const { monoId } = useLocalSearchParams<{ monoId: string }>();
-  const { monos, editMono } = useWorkspace();
+  const { monos } = useWorkspaceMonos();
+  const { editMono } = useWorkspaceActions();
   const mono = monos.find((m) => m.id === monoId);
   const offline = useOffline();
   const { model, harness } = useMonoModel(mono);

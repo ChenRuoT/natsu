@@ -12,7 +12,7 @@ import {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions } from "@/features/connection/ConnectionProvider";
 import { useOffline } from "@/features/connection/ConnectionNotice";
 import { HeaderButton } from "@/features/files/codeScreen";
 import { t as tNow, useT, type MessageKey } from "@/i18n/i18n";
@@ -37,7 +37,7 @@ export default function MonoFileScreen() {
     monoId: string;
     file: MonoFile;
   }>();
-  const { command } = useConnection();
+  const { command } = useConnectionActions();
   const offline = useOffline();
   const styles = useStyles();
   const colors = useColors();

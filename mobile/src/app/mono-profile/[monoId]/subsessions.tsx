@@ -8,7 +8,7 @@ import type { CatalogModel } from "@/features/models/types";
 import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import type { MonoSubsessions } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceMonos } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
@@ -18,7 +18,8 @@ import { radii, themedStyles, useColors } from "@/ui/theme";
 // the desktop: its own, or any provider's model, searched from the header.
 export default function MonoSubsessionsScreen() {
   const { monoId } = useLocalSearchParams<{ monoId: string }>();
-  const { monos, editMono } = useWorkspace();
+  const { monos } = useWorkspaceMonos();
+  const { editMono } = useWorkspaceActions();
   const mono = monos.find((m) => m.id === monoId);
   const colors = useColors();
   const styles = useStyles();

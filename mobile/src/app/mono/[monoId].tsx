@@ -17,7 +17,7 @@ import { useMonoModel } from "@/features/models/useMonoModel";
 import { useT } from "@/i18n/i18n";
 import { useDrawerActions, useDrawerOpen, useDrawerSwipe } from "@/ui/ScenePager";
 import { Timed } from "@/ui/Timed";
-import { useConnection, useMonoTools } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions, useConnectionState, useMonoTools } from "@/features/connection/ConnectionProvider";
 import { rememberPlace } from "@/features/workspace/lastPlace";
 import { markMonoSeen, markMonoUnread } from "@/features/workspace/monoSeen";
 import { Composer } from "@/features/sessions/Composer";
@@ -48,7 +48,8 @@ import {
   monoConversationId,
   useConversation,
   useConversationTurns,
-  useWorkspace,
+  useWorkspaceActions,
+  useWorkspaceMonos,
 } from "@/features/workspace/WorkspaceProvider";
 
 // A mono has one long-lived conversation, so its screen is that conversation.
@@ -72,7 +73,8 @@ function PushedMono() {
 
 function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
   const { monoId } = useLocalSearchParams<{ monoId: string }>();
-  const { monos, sendMessage, stop, clearMono } = useWorkspace();
+  const { monos } = useWorkspaceMonos();
+  const { sendMessage, stop, clearMono } = useWorkspaceActions();
   useDrawerSwipe(!monoOnly);
   const t = useT();
   const mono = monos.find((m) => m.id === monoId);
@@ -80,10 +82,11 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
   const focused = useIsFocused();
   const conversation = useConversation(conversationId, focused || hasNativeTranscript);
   // Where the app opens next time.
-  const { refresh, connected } = useConnection();
+  const { refresh } = useConnectionActions();
+  const { connected, pairing } = useConnectionState();
   // The older desktop app has no profile, reset or delete for a Mono.
   const tools = useMonoTools();
-  const desktop = useConnection().pairing?.desktop.fingerprint;
+  const desktop = pairing?.desktop.fingerprint;
   const placeId = mono?.id;
   useEffect(() => {
     if (placeId) rememberPlace(desktop, { kind: "mono", id: placeId });

@@ -25,7 +25,7 @@ import Animated, {
 import Svg, { Path } from "react-native-svg";
 
 import type { SessionSummary } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceSessions } from "@/features/workspace/WorkspaceProvider";
 import { t as tNow, useT, type TFunction } from "@/i18n/i18n";
 import {
   GlassPresence,
@@ -109,7 +109,7 @@ function LiveSessionsShown({
 }) {
   const { working, finished, arrivals } = useSessionActivity(projectId);
   // Titles as renamed here, ahead of the desktop.
-  const { sessions } = useWorkspace();
+  const { sessions } = useWorkspaceSessions();
   const live = useMemo(
     () =>
       working.map((session) => {
@@ -164,7 +164,7 @@ function NowWorking({
   swiping?: SharedValue<boolean>;
 }) {
   const styles = useStyles();
-  const { stop, rememberSession } = useWorkspace();
+  const { stop, rememberSession } = useWorkspaceActions();
   const ticker = useRef<TickerHandle>(null);
   const [active, setActive] = useState(0);
   // Keep the entire presentation, including titles, count and arrival subtitle,

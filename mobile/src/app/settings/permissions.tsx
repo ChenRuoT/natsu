@@ -8,7 +8,7 @@ import type { RuntimeMode } from "@/features/models/types";
 import { useDefaultModels } from "@/features/settings/defaultModel";
 import { SettingsPage } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
@@ -21,7 +21,7 @@ export default function PermissionsScreen() {
   const styles = useStyles();
   const t = useT();
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
-  const { projects } = useWorkspace();
+  const { projects } = useWorkspaceProjects();
   const project = projectForRoute(projects, projectId) ?? projects[0];
   const { defaults, setRuntimeMode } = useDefaultModels();
   const chosen = defaults.runtimeMode;

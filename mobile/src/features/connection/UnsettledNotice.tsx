@@ -4,7 +4,7 @@ import { useT, type MessageKey } from "@/i18n/i18n";
 import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { themedStyles } from "@/ui/theme";
 
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionState } from "./ConnectionProvider";
 import { dismissUnsettled, receiptScope, useUnsettled, type Unsettled } from "./receipts";
 
 const TEXT: Record<Unsettled["state"], MessageKey> = {
@@ -21,7 +21,7 @@ const TEXT: Record<Unsettled["state"], MessageKey> = {
 export function UnsettledNotice({ item }: { item: string }) {
   const styles = useStyles();
   const t = useT();
-  const fingerprint = useConnection().pairing?.desktop.fingerprint ?? "";
+  const fingerprint = useConnectionState().pairing?.desktop.fingerprint ?? "";
   const entries = useUnsettled(receiptScope(fingerprint, item));
   const announcement = entries
     .map((entry) => t(TEXT[entry.state], { name: entry.computer }))

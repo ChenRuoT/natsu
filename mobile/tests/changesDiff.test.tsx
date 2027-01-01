@@ -41,6 +41,8 @@ vi.mock("expo-sqlite/kv-store", () => ({
 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({ command: mocks.command }),
+  useConnectionState: () => ({}),
+  useConnectionActions: () => ({ command: mocks.command }),
 }));
 vi.mock("@/features/connection/useProjectGit", () => ({
   useProjectGit: () => {

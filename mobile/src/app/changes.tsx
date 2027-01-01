@@ -13,7 +13,7 @@ import {
 import { SheetLayout } from "@/features/sessions/SessionScreen";
 import type { ChangedFile, Project } from "@/features/workspace/types";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { useColors } from "@/ui/theme";
 
@@ -28,7 +28,7 @@ export default function ChangesRoute() {
     harness?: string;
   }>();
   // The route decodes the project's ID back to its path; the desktop wants the ID.
-  const project = projectForRoute(useWorkspace().projects, projectId);
+  const project = projectForRoute(useWorkspaceProjects().projects, projectId);
   if (!project) return <Redirect href="/" />;
   return (
     <ProjectChanges

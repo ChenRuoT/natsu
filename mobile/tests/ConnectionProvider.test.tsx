@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ConnectionProvider,
+  useCatalog,
   useConnection,
+  useConnectionActions,
+  useConnectionState,
+  useMonoFiles,
+  useMonoTools,
   type Catalog,
 } from "@/features/connection/ConnectionProvider";
 import type { Address, Desktop, Identity } from "@/features/connection/nativeLink";
@@ -547,5 +552,108 @@ describe("ConnectionProvider polling address updates", () => {
     expect(connection.connected).toBe(true);
     expect(JSON.parse(mocks.storage.get(PAIRING_KEY)!).addresses).toEqual(next);
     expect(JSON.parse(mocks.storage.get(PAIRINGS_KEY)!)[0].addresses).toEqual(next);
+  });
+
+  it("does not re-render non-catalog subscribers when a poll updates only a session", async () => {
+    const baseSession = {
+      id: "s1",
+      projectId: "p1",
+      title: "Build",
+      harness: "codex" as const,
+      busy: false,
+      updatedAt: 100,
+    };
+    let session = baseSession;
+    mocks.request.mockImplementation(async () => ({
+      ...makeCatalog(),
+      monoTools: true,
+      monoFiles: true,
+      sessions: [session],
+    }));
+
+    const counts = { actions: 0, state: 0, monoTools: 0, monoFiles: 0, catalog: 0 };
+    let latestCatalog!: Catalog;
+
+    function ActionsProbe() {
+      useConnectionActions();
+      counts.actions++;
+      return null;
+    }
+    function StateProbe() {
+      useConnectionState();
+      counts.state++;
+      return null;
+    }
+    function MonoToolsProbe() {
+      useMonoTools();
+      counts.monoTools++;
+      return null;
+    }
+    function MonoFilesProbe() {
+      useMonoFiles();
+      counts.monoFiles++;
+      return null;
+    }
+    function CatalogProbe() {
+      latestCatalog = useCatalog();
+      counts.catalog++;
+      return null;
+    }
+
+    const desktop = makeDesktop("fp-1", []);
+    mocks.storage.set(PAIRINGS_KEY, JSON.stringify([desktop]));
+    mocks.storage.set(ACTIVE_KEY, desktop.fingerprint);
+    mocks.storage.set(PAIRING_KEY, JSON.stringify(desktop));
+
+    await act(async () => {
+      root.render(
+        <ConnectionProvider>
+          <ActionsProbe />
+          <StateProbe />
+          <MonoToolsProbe />
+          <MonoFilesProbe />
+          <CatalogProbe />
+        </ConnectionProvider>,
+      );
+      await Promise.resolve();
+    });
+    for (let i = 0; i < 6; i++) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+
+    expect(latestCatalog.sessions[0]?.busy).toBe(false);
+    const before = { ...counts };
+
+    session = { ...baseSession, busy: true, updatedAt: 200 };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(counts.actions - before.actions).toBe(0);
+    expect(counts.state - before.state).toBe(0);
+    expect(counts.monoTools - before.monoTools).toBe(0);
+    expect(counts.monoFiles - before.monoFiles).toBe(0);
+    expect(counts.catalog - before.catalog).toBeGreaterThan(0);
+    expect(latestCatalog.sessions[0]?.busy).toBe(true);
+    expect(latestCatalog.sessions[0]?.updatedAt).toBe(200);
+  });
+
+  it("throws ConnectionProvider is missing when useConnection is called outside ConnectionProvider", () => {
+    function Outside() {
+      useConnection();
+      return null;
+    }
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => {
+        act(() => {
+          root.render(<Outside />);
+        });
+      }).toThrow("ConnectionProvider is missing");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

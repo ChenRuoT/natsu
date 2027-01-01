@@ -7,9 +7,11 @@ import type { SessionSummary } from "@/features/workspace/types";
 const app = vi.hoisted(() => ({ list: vi.fn(), catalog: [] as SessionSummary[] }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({ catalog: { sessions: app.catalog } }),
+  useCatalog: () => ({ sessions: app.catalog }),
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ listSessions: app.list }),
+  useWorkspaceActions: () => ({ listSessions: app.list }),
 }));
 
 const page = (ids: string[], hasMore = false) => ({
