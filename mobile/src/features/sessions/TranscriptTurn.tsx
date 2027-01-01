@@ -1,9 +1,10 @@
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { createContext, memo, use, useEffect, useRef, useState } from "react";
+import { createContext, memo, use, useEffect, useRef, useState, type RefObject } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PixelMascot } from "@/features/mascots/PixelMascot";
+import { isReply } from "@/features/workspace/replyVisibility";
 import { useCollapsedToolCalls } from "@/features/settings/toolCalls";
 import type {
   ToolIssue,
@@ -68,9 +69,11 @@ export const TranscriptTurn = memo(function TranscriptTurn({
   turn,
   agent,
   onError,
+  readTarget,
 }: {
   turn: Turn;
   agent?: TranscriptAgent;
+  readTarget?: { id: string; ref: RefObject<View | null> };
   onError: (notice: SessionErrorNotice) => void;
 }) {
   const styles = useStyles();
@@ -103,6 +106,7 @@ export const TranscriptTurn = memo(function TranscriptTurn({
             return (
               <View
                 key={item.id}
+                {...(readTarget && isReply(item, readTarget.id) ? { ref: readTarget.ref, collapsable: false } : {})}
                 style={[
                   styles.reply,
                   previous && previous.type !== "user" && previous.type !== "text"

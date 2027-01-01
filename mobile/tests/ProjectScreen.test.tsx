@@ -20,6 +20,11 @@ const desktop = vi.hoisted(() => ({
   cardMounts: 0,
   monoId: "first",
   drawerOpen: false, sync: "current", markSeen: vi.fn(),
+  owner: { desktop: { fingerprint:"box" } },
+  current: true, replyId: null as string | null,
+  read: undefined as undefined | { id: string; confirm: () => void },
+  command: vi.fn(), refresh: vi.fn(),
+  listeners: new Map<string, (state?:string)=>void>(),
   turns: [] as Turn[], visible: undefined as undefined | ((turns: Turn[]) => void),
   watched: null as string | null,
   pushStarted: true,
@@ -48,7 +53,8 @@ vi.mock("expo-sqlite/kv-store", () => ({
 vi.mock("@/ui/useNativeHeaderHeight", () => ({ useNativeHeaderHeight: () => 0 }));
 vi.mock("@/features/settings/monoOnly", () => ({ useMonoOnlyLayout: () => [false] }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({ connected: !desktop.offline }),
+  useConnection: () => ({ connected: !desktop.offline, pairing: desktop.owner,
+    command:desktop.command, refresh:desktop.refresh, isCurrent:(value:object) => desktop.current && value === desktop.owner }),
   useMonoTools: () => false,
 }));
 vi.mock("@/features/models/useMonoModel", () => ({ useMonoModel: () => ({}) }));
@@ -63,6 +69,13 @@ vi.mock("@/features/sessions/MonoMenu", () => ({ MonoMenu: () => null }));
 vi.mock("@/ui/Timed", () => ({ Timed: ({ children }: { children: ReactNode }) => children }));
 vi.mock("react-native-svg", () => ({ default: () => <svg />, Path: () => null }));
 vi.mock("react-native", () => ({
+  AppState: {
+    currentState:"active",
+    addEventListener: (event:string, handle:(state?: string)=>void) => {
+      desktop.listeners.set(event,handle);
+      return { remove: () => desktop.listeners.delete(event) };
+    },
+  },
   Platform: {
     get OS() {
       return desktop.os;
@@ -174,7 +187,7 @@ vi.mock("@/features/mascots/ProjectMascot", () => ({
 }));
 vi.mock("@/features/models/sessionChoice", () => ({
   useSessionChoice: (_project: Project, sessionId?: string) => ({
-    session: sessionId ? { id: sessionId, branch: "main" } : undefined,
+    session: sessionId ? { id: sessionId, projectId:"project", branch: "main", unreadReplyId:desktop.replyId } : undefined,
     accounts: {},
   }),
   useForgetChoiceOnLeave: () => {},
@@ -215,7 +228,7 @@ vi.mock("@/features/sessions/LiveSessions", () => ({
 vi.mock("@/features/sessions/NativeTranscript", () => ({
   NativeTranscript: () => null,
 }));
-vi.mock("@/features/sessions/Markdown", () => ({ FileOpener: () => null }));
+vi.mock("@/features/sessions/Markdown", () => ({ FileOpener: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/features/sessions/activityStore", () => ({
   markStartedHere: () => {},
   markViewing: () => () => {},
@@ -246,7 +259,8 @@ vi.mock("@/features/sessions/SessionToolbar", () => ({
   SessionToolbar: () => null,
 }));
 vi.mock("@/features/sessions/Transcript", () => ({
-  Transcript: ({ onTailVisible }: { onTailVisible?: (turns: Turn[]) => void }) => {
+  Transcript: ({ onTailVisible, read }: { onTailVisible?: (turns: Turn[]) => void; read?: typeof desktop.read }) => {
+    desktop.read = read;
     desktop.visible = onTailVisible;
     return null;
   },
@@ -311,7 +325,7 @@ vi.mock("@/ui/ScenePager", () => ({
 vi.mock("@/ui/DitherLoading", () => ({ DitherLoading: () => null }));
 vi.mock("@/features/workspace/UnreadDot", () => ({
   UnreadDot: () => null,
-  useAnyUnreadMono: () => false,
+  useAnyUnread: () => false,
 }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
 vi.mock("@/ui/LiquidView", async () => {
@@ -416,6 +430,11 @@ describe("new session composer workspace", () => {
     desktop.visible = undefined;
     desktop.sync = "current";
     desktop.markSeen.mockClear();
+    desktop.replyId = null;
+    desktop.current = true;
+    desktop.read = undefined;
+    desktop.command.mockReset().mockResolvedValue({changed:true});
+    desktop.refresh.mockReset().mockResolvedValue(undefined);
     container = document.createElement("div");
     root = createRoot(container);
   });
@@ -434,6 +453,67 @@ describe("new session composer workspace", () => {
     desktop.usageLimit = undefined;
     render("second");
     expect(container.querySelector("[data-usage-card]")).toBeNull();
+  });
+  it("requires the active computer, foreground and current route before confirming a project reply", async () => {
+    desktop.os = "android";
+    desktop.replyId = "reply";
+    desktop.sync = "checking";
+    render("first");
+    expect(desktop.read).toBeUndefined();
+    desktop.sync = "current";
+    desktop.drawerOpen = true;
+    render("first");
+    expect(desktop.read).toBeUndefined();
+    desktop.drawerOpen = false;
+    desktop.offline = true;
+    render("first");
+    expect(desktop.read).toBeUndefined();
+    desktop.offline = false;
+    render("first");
+    const first = desktop.read!;
+    act(() => desktop.listeners.get("blur")?.());
+    act(() => desktop.listeners.get("change")?.("active"));
+    first.confirm();
+    expect(desktop.read).toBeUndefined();
+    act(() => desktop.listeners.get("focus")?.());
+    const visible = desktop.read!;
+    act(() => desktop.listeners.get("change")?.("background"));
+    visible.confirm();
+    expect(desktop.command).not.toHaveBeenCalled();
+    act(() => desktop.listeners.get("change")?.("active"));
+    desktop.current = false;
+    desktop.read!.confirm();
+    expect(desktop.command).not.toHaveBeenCalled();
+    desktop.current = true;
+    const stale = desktop.read!;
+    desktop.replyId = "new";
+    render("second");
+    stale.confirm();
+    expect(desktop.command).not.toHaveBeenCalled();
+    await act(async () => { desktop.read!.confirm(); desktop.read!.confirm(); });
+    expect(desktop.command).toHaveBeenCalledExactlyOnceWith("conversation.markRead", {conversationId:"second", replyId:"new"});
+    expect(desktop.refresh).toHaveBeenCalledOnce();
+  });
+  it("only retries failed acknowledgements after the same reply is visible again", async () => {
+    vi.useFakeTimers();
+    try {
+      desktop.os = "android";
+      desktop.replyId = "reply";
+      desktop.command.mockRejectedValueOnce(new Error("link lost"));
+      render("first");
+      const before = desktop.read!;
+      await act(async () => before.confirm());
+      expect(desktop.refresh).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+      before.confirm();
+      expect(desktop.command).toHaveBeenCalledOnce();
+      expect(desktop.read).not.toBe(before);
+      await act(async () => desktop.read!.confirm());
+      expect(desktop.command).toHaveBeenCalledTimes(2);
+      expect(desktop.refresh).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("only marks the confirmed, visible Mono reply as seen", () => {
     const reply = (text: string): Turn => ({ id: "a", items: [{ id: "t", type: "text", text }] });

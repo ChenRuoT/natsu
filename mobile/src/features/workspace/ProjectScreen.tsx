@@ -72,11 +72,12 @@ import {
   type Workspace,
 } from "@/features/workspace/WorkspaceMenu";
 import { ComposerWorkspace } from "@/features/workspace/ComposerWorkspace";
-import { UnreadDot, useAnyUnreadMono } from "@/features/workspace/UnreadDot";
+import { UnreadDot, useAnyUnread } from "@/features/workspace/UnreadDot";
+import { useProjectRead } from "./projectRead";
 import { Icon } from "@/ui/Icon";
 import { androidBackHeader } from "@/ui/AndroidHeader";
 import { GlassBlurTarget, LiquidView } from "@/ui/LiquidView";
-import { useDrawerActions, useDrawerSwipe } from "@/ui/ScenePager";
+import { useDrawerActions, useDrawerOpen, useDrawerSwipe } from "@/ui/ScenePager";
 import { Timed } from "@/ui/Timed";
 import { useColors } from "@/ui/theme";
 import { usePushedIn, usePushStarted } from "@/ui/usePushedIn";
@@ -113,7 +114,8 @@ export function ProjectScreen({
   const colors = useColors();
   const drawer = useDrawerActions();
   // Read here: the native header's buttons render outside this tree.
-  const unread = useAnyUnreadMono();
+  const unread = useAnyUnread();
+  const drawerOpen = useDrawerOpen();
   // A session is pushed over its project and swipes back; only the project
   // itself swipes the drawer open.
   useDrawerSwipe(!sessionId);
@@ -144,6 +146,9 @@ export function ProjectScreen({
   // A session's reads from the desktop wait for its push, so their replies
   // don't re-render it as it slides in; meanwhile it shows the last ones.
   const pushedIn = usePushedIn(!!sessionId);
+  const read = useProjectRead(sessionId, session?.projectId === project.id && session?.id === sessionId
+    ? session?.unreadReplyId : undefined, focused && pushedIn && !drawerOpen && !conversation.busy &&
+    conversation.sync === "current" && !conversation.error);
   const { worktrees, loaded } = useProjectWorktrees(project.id, pushedIn);
   const { catalog } = useModelCatalog(
     pushedIn ? project.id : undefined,
@@ -478,6 +483,7 @@ export function ProjectScreen({
         {sessionId ? (
           <SessionTranscript
             sessionId={sessionId}
+            read={read}
             projectId={project.id}
             worktreePath={worktreePath}
             busy={conversation.busy}
@@ -561,12 +567,14 @@ function ProjectEmptySession({
  */
 function SessionTranscript({
   sessionId,
+  read,
   projectId,
   worktreePath,
   busy,
   loading,
 }: {
   sessionId: string;
+  read?: ReturnType<typeof useProjectRead>;
   projectId: string;
   /** The working copy the session's files are read from. */
   worktreePath?: string;
@@ -596,6 +604,7 @@ function SessionTranscript({
       {hasNativeTranscript ? <NativeTranscript key={sessionId} conversationId={sessionId} pushed /> : <Transcript
         key={sessionId}
         pushed
+        read={read}
         busy={busy}
         turns={turns}
         hasOlder={hasOlder}

@@ -1009,16 +1009,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // The sessions the workspace already lists, read as a session is opened.
   const listedRef = useRef<ReadonlySet<string>>(new Set());
   useLayoutEffect(() => {
-    listedRef.current = new Set([
-      ...selectedWorkspace(catalog, selection).sessions.map((session) => session.id),
-      ...Object.keys(remembered),
-    ]);
-  }, [catalog, selection, remembered]);
+    listedRef.current = new Set(selectedWorkspace(catalog, selection).sessions.map((session) => session.id));
+  }, [catalog, selection]);
   // Only a session the workspace doesn't list yet (one paged in) changes it:
   // opening a listed one must not re-render every screen as it is pushed.
   const rememberSession = useCallback((session: SessionSummary) => {
     if (listedRef.current.has(session.id)) return;
-    setRemembered((previous) => ({ ...previous, [session.id]: session }));
+    setRemembered((previous) => {
+      const known = previous[session.id];
+      return known && known.unreadReplyId === session.unreadReplyId ? previous : { ...previous, [session.id]: session };
+    });
   }, []);
   const nativeTranscriptStatus = useCallback((id: string, status: NativeTranscriptStatus) => {
     nativeUserCounts.current[id] = status.userCount;

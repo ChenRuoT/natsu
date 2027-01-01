@@ -67,17 +67,14 @@ export function SessionCard({
   const opened = useRef(false);
   const t = useT();
   const pending = requestLabel(session.waiting, t);
+  const status = pending ? t("sessions.liveSessions.openSession", { title: session.title, status: pending })
+    : session.busy ? t("sessions.sessionCard.busyLabel", { title: session.title }) : session.title;
 
   const row = (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active, busy: !pending && !!session.busy }}
-      accessibilityLabel={
-        pending ? t("sessions.liveSessions.openSession", { title: session.title, status: pending })
-        : session.busy
-          ? t("sessions.sessionCard.busyLabel", { title: session.title })
-          : session.title
-      }
+      accessibilityLabel={session.unreadReplyId ? `${status} · ${t("workspace.workspaceDrawer.filterUnread")}` : status}
       // A tap on a row with its actions out puts them away instead.
       onPress={() => (opened.current ? swipeable.current?.close() : onPress())}
       onLongPress={onLongPress}
@@ -103,7 +100,7 @@ export function SessionCard({
             )}
           </View>
           <View style={styles.summary}>
-            <Text style={styles.title} numberOfLines={1}>{session.title}</Text>
+            <Text style={styles.title} numberOfLines={1}>{session.unreadReplyId ? "● " : ""}{session.title}</Text>
             {pending ? <Text style={styles.pending}>{pending}</Text> : null}
           </View>
         </>
@@ -160,7 +157,7 @@ function SessionDetails({ session, pending }: { session: SessionSummary; pending
     <>
       <View style={styles.line}>
         <Text style={styles.cardTitle} numberOfLines={1}>
-          {session.title}
+          {session.unreadReplyId ? "● " : ""}{session.title}
         </Text>
         {pending ? <Text style={[styles.pending, styles.besideTitle]}>{pending}</Text> : session.busy ? (
           <View style={styles.status}>
