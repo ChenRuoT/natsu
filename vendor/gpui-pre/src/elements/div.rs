@@ -1334,6 +1334,14 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Mark a control disabled and suppress focus, click and accessibility
+    /// actions, including listeners added later in the builder chain.
+    /// Raw pointer handlers must still be gated by the caller.
+    fn disabled_control(mut self) -> Self {
+        self.interactivity().aria.disabled = true;
+        self
+    }
+
     /// Set the accessible description for this element. Unlike the label (which
     /// names the element), the description provides supplementary information
     /// that assistive technology announces after the name, role, and value -
@@ -2116,6 +2124,7 @@ impl IntoElement for Div {
 
 #[derive(Default)]
 pub(crate) struct AriaProperties {
+    disabled: bool,
     pub(crate) author_id: Option<SharedString>,
     pub(crate) label: Option<SharedString>,
     pub(crate) description: Option<SharedString>,
@@ -2281,6 +2290,13 @@ impl Interactivity {
                     if let Some(clicked_state) = element_state.clicked_state.as_ref() {
                         *clicked_state.borrow_mut() = ElementClickedState::default();
                     }
+                }
+
+                if self.aria.disabled {
+                    self.focusable = false;
+                    self.tracked_focus_handle = None;
+                    self.click_listeners.clear();
+                    self.a11y_action_listeners.clear();
                 }
 
                 // Ensure we store a focus handle in our element state if we're focusable.
@@ -2605,8 +2621,9 @@ impl Interactivity {
                                                     window.set_window_cursor_style(mouse_cursor);
                                                 }
                                             } else {
-                                                if let Some(mouse_cursor) =
-                                                    style.mouse_cursor.or_else(|| self.role_cursor())
+                                                if let Some(mouse_cursor) = style
+                                                    .mouse_cursor
+                                                    .or_else(|| self.role_cursor())
                                                 {
                                                     window.set_cursor_style(mouse_cursor, hitbox);
                                                 }
@@ -3638,6 +3655,10 @@ impl Interactivity {
         }
         if let Some(count) = self.aria.column_count {
             node.set_column_count(count);
+        }
+        if self.aria.disabled {
+            node.set_disabled();
+            return;
         }
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);

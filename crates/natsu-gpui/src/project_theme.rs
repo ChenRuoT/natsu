@@ -96,7 +96,7 @@ impl ThemeDialog {
             app,
             light,
             focus: cx.focus_handle(),
-            sliders: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
+            sliders: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             dragging: None,
             tracks: Default::default(),
             bounds: AnchorSlot::default(),
@@ -329,7 +329,7 @@ impl ThemeDialog {
                         .debug_selector(move || slider.id().into())
                         .aria_value(slider.display(value))
                         .track_focus(&self.sliders[ix])
-                        .when(disabled, |d| d.tab_stop(false))
+                        .when(disabled, |d| d.disabled_control())
                         .relative()
                         .w(px(172.))
                         .h(px(12.))

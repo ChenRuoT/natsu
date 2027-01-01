@@ -2643,6 +2643,7 @@ impl Changes {
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    .when(submitting, |d| d.disabled_control())
                     .when(!submitting, |d| d.cursor_pointer())
                     .child(
                         div()

@@ -1851,7 +1851,7 @@ impl QuickComposer {
                     {
                         let efforts_a11y = model.efforts.clone();
                         let entity = cx.weak_entity();
-                        crate::a11y::a11y_slider(
+                        crate::a11y::linear_slider(
                             "quick-effort",
                             if self.kind == Kind::Codex {
                                 tr("Reasoning")

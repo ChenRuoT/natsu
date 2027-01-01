@@ -175,24 +175,7 @@ pub(crate) fn step_focus_within(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if !container.contains_focused(window, cx) {
-        window.focus(container, cx);
-    }
-    let before = window.focused(cx);
-    for _ in 0..256 {
-        if back {
-            window.focus_prev(cx);
-        } else {
-            window.focus_next(cx);
-        }
-        if container.contains_focused(window, cx) {
-            return;
-        }
-        if window.focused(cx) == before {
-            break;
-        }
-    }
-    window.focus(container, cx);
+    window.focus_within(container, back, cx);
 }
 
 /// Base accessible dialog shell: sets `Role::Dialog`, a required localized
@@ -248,6 +231,7 @@ fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<
         .aria_label(label.clone())
         .focusable()
         .tab_index(0)
+        .focus_visible(crate::a11y::focus_ring)
         .flex()
         .flex_shrink_0()
         .items_center()
@@ -304,7 +288,7 @@ pub(crate) fn danger_button(
 /// Disables a dialog button without changing its size.
 pub(crate) fn disabled(button: Stateful<Div>, disabled: bool) -> Stateful<Div> {
     if disabled {
-        button.opacity(0.4).tab_stop(false)
+        button.opacity(0.4).disabled_control()
     } else {
         button.cursor_pointer()
     }
@@ -741,6 +725,8 @@ mod tests {
                         .tab_index(0)
                         .child("Background"),
                 )
+                // Wrapping must work even in a busy workspace with hundreds of stops.
+                .children((0usize..300).map(|i| div().id(("background", i)).tab_index(0)))
                 .when(self.open, |root| {
                     root.child(
                         dialog_shell("test-dialog", "Test dialog", &self.dialog)

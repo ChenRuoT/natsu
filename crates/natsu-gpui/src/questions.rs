@@ -327,7 +327,8 @@ impl QuestionCard {
                                 )
                             })
                     };
-                    base.debug_selector(move || format!("question-option-{ix}-{oi}"))
+                    base.when(!live, |d| d.disabled_control())
+                        .debug_selector(move || format!("question-option-{ix}-{oi}"))
                         .group("question-option")
                         .flex()
                         .items_start()

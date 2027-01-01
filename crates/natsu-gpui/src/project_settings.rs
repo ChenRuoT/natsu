@@ -553,7 +553,7 @@ impl BackgroundDialog {
             effect_focus: cx.focus_handle(),
             effect_trigger_focus: cx.focus_handle(),
             focus: cx.focus_handle(),
-            sliders: [cx.focus_handle(), cx.focus_handle()],
+            sliders: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             dragging: None,
             busy: false,
             error: None,

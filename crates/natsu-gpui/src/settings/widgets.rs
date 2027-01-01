@@ -396,6 +396,7 @@ impl SettingsView {
                 let _ = entity.update(cx, |this, cx| change(this, next, cx));
             },
         )
+        .when(disabled, |d| d.disabled_control())
         .debug_selector(move || format!("settings-toggle-{id}"))
         .relative()
         .h(px(20.))
@@ -503,7 +504,7 @@ impl SettingsView {
             .child(
                 {
                     let entity = cx.weak_entity();
-                    crate::a11y::a11y_slider(
+                    crate::a11y::linear_slider(
                         SharedString::from(format!("slider-{}", kind.id())),
                         kind.label(),
                         crate::a11y::SliderSpec {
@@ -526,7 +527,7 @@ impl SettingsView {
                     )
                 }
                 .debug_selector(move || format!("settings-slider-{}", kind.id()))
-                .when(disabled, |d| d.tab_stop(false))
+                .when(disabled, |d| d.disabled_control())
                 .min_w_0()
                 .flex_1()
                 .h(px(12.))

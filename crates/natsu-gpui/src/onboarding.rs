@@ -1165,6 +1165,7 @@ impl Onboarding {
                             let _ = entity.update(cx, |this, cx| this.toggle_project(&path, cx));
                         },
                     )
+                    .when(disabled, |d| d.disabled_control())
                     .debug_selector(move || format!("first-launch-project-{ix}"))
                     .w_full()
                     .min_w_0()

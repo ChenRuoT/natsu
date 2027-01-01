@@ -11,6 +11,17 @@ use gpui::{
     prelude::*,
 };
 
+/// Outline without changing measured layout.
+pub(crate) fn focus_ring(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    style.shadow(vec![gpui::BoxShadow {
+        color: crate::theme::content(0.85),
+        offset: Default::default(),
+        blur_radius: gpui::px(0.),
+        spread_radius: gpui::px(2.),
+        inset: false,
+    }])
+}
+
 /// Numeric value, bounds, and step for an accessible slider control.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SliderSpec {
@@ -99,6 +110,7 @@ pub(crate) fn a11y_slider(
         .aria_numeric_value_step(spec.step)
         .focusable()
         .tab_index(0)
+        .focus_visible(focus_ring)
         .on_a11y_action(AccessibleAction::Increment, move |_, window, cx| {
             inc(spec.incremented(), window, cx);
         })
@@ -110,6 +122,33 @@ pub(crate) fn a11y_slider(
                 set(next, window, cx);
             }
         })
+}
+
+/// Standard one-dimensional keyboard controls. Color pickers and other
+/// sliders with custom key mappings use the underlying builder directly.
+pub(crate) fn linear_slider(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    spec: SliderSpec,
+    change: impl Fn(f64, &mut Window, &mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let spec = spec.normalized();
+    a11y_slider(id, label, spec, change.clone()).on_key_down(move |event, window, cx| {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        let next = match event.keystroke.key.as_str() {
+            "right" | "up" => spec.incremented(),
+            "left" | "down" => spec.decremented(),
+            "home" => spec.min,
+            "end" => spec.max,
+            _ => return,
+        };
+        cx.stop_propagation();
+        if next != spec.value {
+            change(next, window, cx);
+        }
+    })
 }
 
 /// Shared accessible switch builder.
@@ -129,6 +168,8 @@ pub(crate) fn a11y_switch(
         .role(Role::Switch)
         .aria_label(aria_label.into())
         .aria_toggled(toggled(checked))
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .on_click(move |_, window, cx| click_toggle(!checked, window, cx))
         .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
             a11y_toggle(!checked, window, cx);
@@ -152,6 +193,8 @@ pub(crate) fn a11y_checkbox(
         .role(Role::CheckBox)
         .aria_label(aria_label.into())
         .aria_toggled(toggled(checked))
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .on_click(move |_, window, cx| click_toggle(!checked, window, cx))
         .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
             a11y_toggle(!checked, window, cx);
@@ -193,6 +236,7 @@ mod tests {
     }
 
     struct WidgetHarness {
+        activations: usize,
         switch_on: bool,
         checkbox_on: bool,
         slider_value: f64,
@@ -214,6 +258,7 @@ mod tests {
                         self.switch_on,
                         move |next, _, cx| {
                             let _ = switch_entity.update(cx, |this, cx| {
+                                this.activations += 1;
                                 this.switch_on = next;
                                 cx.notify();
                             });
@@ -230,6 +275,7 @@ mod tests {
                         self.checkbox_on,
                         move |next, _, cx| {
                             let _ = checkbox_entity.update(cx, |this, cx| {
+                                this.activations += 1;
                                 this.checkbox_on = next;
                                 cx.notify();
                             });
@@ -240,7 +286,15 @@ mod tests {
                     .h(gpui::px(20.)),
                 )
                 .child(
-                    a11y_slider(
+                    crate::modal::disabled(
+                        crate::modal::primary_button("disabled", "Disabled"),
+                        true,
+                    )
+                    .debug_selector(|| "disabled".into())
+                    .on_click(|_, _, _| panic!("disabled button activated")),
+                )
+                .child(
+                    linear_slider(
                         "test-slider",
                         "Opacity",
                         SliderSpec {
@@ -264,8 +318,40 @@ mod tests {
     }
 
     #[gpui::test]
+    fn keyboard_activation_is_single_and_disabled_controls_are_skipped(cx: &mut TestAppContext) {
+        let (view, visual) = cx.add_window_view(|_, _| WidgetHarness {
+            activations: 0,
+            switch_on: false,
+            checkbox_on: false,
+            slider_value: 50.0,
+        });
+        visual.run_until_parked();
+        let bounds = visual.debug_bounds("disabled").unwrap();
+        visual.simulate_click(bounds.center(), Default::default());
+        for (count, key) in [(1, "space"), (2, "enter")] {
+            visual.update(|window, cx| window.focus_next(cx));
+            visual.run_until_parked();
+            visual.simulate_keystrokes(key);
+            visual.simulate_event(gpui::KeyUpEvent {
+                keystroke: gpui::Keystroke::parse(key).unwrap(),
+            });
+            visual.run_until_parked();
+            assert_eq!(view.read_with(visual, |v, _| v.activations), count);
+        }
+        assert!(view.read_with(visual, |v, _| v.switch_on && v.checkbox_on));
+        visual.update(|window, cx| window.focus_next(cx));
+        visual.run_until_parked();
+        for (key, expected) in [("right", 60.), ("end", 100.), ("left", 90.), ("home", 0.)] {
+            visual.simulate_keystrokes(key);
+            visual.run_until_parked();
+            assert_eq!(view.read_with(visual, |v, _| v.slider_value), expected);
+        }
+    }
+
+    #[gpui::test]
     fn shared_switch_and_checkbox_toggle_on_click(cx: &mut TestAppContext) {
         let (view, visual) = cx.add_window_view(|_, _| WidgetHarness {
+            activations: 0,
             switch_on: false,
             checkbox_on: false,
             slider_value: 50.0,
