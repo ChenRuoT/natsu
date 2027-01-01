@@ -41,7 +41,7 @@ pub(crate) fn mark_row(row: &mut MarkdownRow, query: &str, current: bool) {
         for run in runs.drain(..) {
             let end = offset + run.text.len();
             let mut cuts = vec![offset, end];
-            for m in &matches {
+            for m in matches.iter().filter(|_| !run.style.math) {
                 if m.start > offset && m.start < end {
                     cuts.push(m.start);
                 }

@@ -1,7 +1,7 @@
 import * as Haptics from "expo-haptics";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useState } from "react";
-import { ActivityIndicator, StyleSheet, Switch, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 import {
   effortSetting,
@@ -14,12 +14,14 @@ import { EffortControl } from "@/features/models/ModelPicker";
 import type { ModelPick } from "@/features/models/types";
 import { useModelCatalog } from "@/features/models/useModelCatalog";
 import { useDefaultModels } from "@/features/settings/defaultModel";
-import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
+import { SettingsPage, SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import type { Harness } from "@/features/workspace/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 // A provider's models, from Providers: picking one starts new sessions from
@@ -31,7 +33,7 @@ export default function ModelsScreen() {
   const t = useT();
   const { projectId, harness } = useLocalSearchParams<{ projectId?: string; harness: Harness }>();
   const { projects } = useWorkspace();
-  const project = projectForRoute(projects, projectId) ?? projects[0];
+  const project = projectId ? projectForRoute(projects, projectId) : projects[0];
   const { catalog, error } = useModelCatalog(project?.id);
   const { defaults, setModel } = useDefaultModels();
   const [query, setQuery] = useState("");
@@ -88,6 +90,7 @@ export default function ModelsScreen() {
         }}
       />
       <SettingsPage>
+        <PreferenceStatus />
         {current && (effort || fast || others.length) ? (
           <>
             <View style={[styles.card, styles.settings]}>
@@ -100,27 +103,24 @@ export default function ModelsScreen() {
                 />
               ) : null}
               {fast ? (
-                <SettingsRow
+                <SettingsToggle
                   icon="automation"
                   label={t("app.settingsModels.fastMode")}
-                  accessory={
-                    <Switch
-                      value={settingValue(current, fast.setting) === fast.on}
-                      onValueChange={(on) => setSetting(fast.setting.id, on ? fast.on : fast.off)}
-                      trackColor={{ true: colors.accent }}
-                    />
-                  }
+                  checked={settingValue(current, fast.setting) === fast.on}
+                  change={on => setSetting(fast.setting.id, on ? fast.on : fast.off)}
                 />
               ) : null}
             </View>
             {others.map((setting) => (
               <View key={setting.id}>
-                <Text style={styles.heading}>{setting.label}</Text>
+                <SectionHeading style={styles.heading}>{setting.label}</SectionHeading>
                 <View style={styles.card}>
                   {setting.options.map((option) => (
                     <SettingsRow
                       key={option.value}
                       label={option.label}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: settingValue(current, setting) === option.value }}
                       showChevron={false}
                       accessory={settingValue(current, setting) === option.value ? check : null}
                       onPress={() => setSetting(setting.id, option.value)}
@@ -129,7 +129,7 @@ export default function ModelsScreen() {
                 </View>
               </View>
             ))}
-            <Text style={styles.heading}>{t("app.settingsModels.modelsHeading")}</Text>
+            <SectionHeading style={styles.heading}>{t("app.settingsModels.modelsHeading")}</SectionHeading>
           </>
         ) : null}
 
@@ -140,6 +140,8 @@ export default function ModelsScreen() {
                 {index > 0 ? <View style={styles.divider} /> : null}
                 <SettingsRow
                   label={entry.name}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: entry.id === chosen?.pick.model }}
                   value={entry.provider}
                   showChevron={false}
                   accessory={entry.id === chosen?.pick.model ? check : null}
@@ -154,6 +156,8 @@ export default function ModelsScreen() {
               ? t("app.settingsModels.noMatch")
               : t("app.settingsModels.noModels")}
           </Text>
+        ) : !project ? (
+          <Text style={styles.empty}>{t("app.settingsProviders.noProject")}</Text>
         ) : error ? (
           <Text style={styles.error}>{error}</Text>
         ) : (

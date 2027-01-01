@@ -1034,13 +1034,20 @@ export async function hostGitDiffStats(root: string): Promise<{
 }
 
 export async function hostGitWorkingTreeFiles(root: string): Promise<{
+  repository: boolean;
   branch: string | null;
   files: GitChangedFile[];
   additions: number;
   deletions: number;
 }> {
   if (!(await isInsideWorkTree(root))) {
-    return { branch: null, files: [], additions: 0, deletions: 0 };
+    return {
+      repository: false,
+      branch: null,
+      files: [],
+      additions: 0,
+      deletions: 0,
+    };
   }
   const [branch, statusText, numstat] = await Promise.all([
     hostGitBranch(root),
@@ -1064,7 +1071,7 @@ export async function hostGitWorkingTreeFiles(root: string): Promise<{
     untrackedEntries,
     untrackedCounts,
   );
-  return { branch, files, additions, deletions };
+  return { repository: true, branch, files, additions, deletions };
 }
 
 async function hostGitUpstream(root: string): Promise<string | null> {

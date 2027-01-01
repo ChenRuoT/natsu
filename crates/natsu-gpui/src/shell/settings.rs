@@ -300,6 +300,7 @@ impl Shell {
         let mut overlay_was_open = false;
         // The search lives in the cached rail, so redraw it as the query moves.
         let mut search_was = view.read(cx).search_state();
+        let mut section_was = view.read(cx).section;
         self.settings_overlay_watch = Some(cx.observe(&view, move |this, view, cx| {
             let open = view.read(cx).mobile_overlay_open();
             if open || overlay_was_open {
@@ -310,6 +311,11 @@ impl Shell {
             if search != search_was {
                 search_was = search;
                 this.invalidate_chrome(cx);
+                cx.notify();
+            }
+            let section = view.read(cx).section;
+            if section != section_was {
+                section_was = section;
                 cx.notify();
             }
         }));
@@ -439,8 +445,9 @@ impl Shell {
         }
         if let Some(handle) = self.quick.window {
             let prefs = self.workspace.preferences.clone();
-            let _ = handle.update(cx, |view, _, cx| {
+            let _ = handle.update(cx, |view, window, cx| {
                 view.apply_preferences(&prefs, cx);
+                crate::window_title::sync_window_title(window, &view.window_title(cx));
             });
         }
         self.usage_footer.update(cx, |footer, cx| {
@@ -763,6 +770,19 @@ mod tests {
         visual.simulate_click(add.center(), Default::default());
         visual.run_until_parked();
         assert!(visual.debug_bounds("settings-management-dialog").is_some());
+        let scope = visual.debug_bounds("settings-select-mcp-scope").unwrap();
+        let mut trigger = None;
+        for key in ["tab", "shift-tab", "escape"] {
+            visual.simulate_click(scope.center(), Default::default());
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("settings-list-mcp-scope").is_some());
+            visual.simulate_keystrokes(key);
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("settings-list-mcp-scope").is_none());
+            assert!(visual.debug_bounds("settings-management-dialog").is_some());
+            let restored = visual.update(|w, cx| w.focused(cx).unwrap());
+            assert_eq!(trigger.get_or_insert(restored.clone()), &restored);
+        }
         visual.simulate_keystrokes("escape");
         visual.run_until_parked();
         window

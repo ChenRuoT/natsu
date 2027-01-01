@@ -370,6 +370,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "highlight bubble send button tint",
     ),
     (
+        "window-title",
+        Section::Appearance,
+        "System window title",
+        "privacy switcher project session mono 窗口标题 隐私 项目 会话",
+    ),
+    (
         "language",
         Section::Appearance,
         "Language",

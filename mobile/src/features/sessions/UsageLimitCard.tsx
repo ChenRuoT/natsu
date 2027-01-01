@@ -4,6 +4,7 @@ import { useConnection } from "@/features/connection/ConnectionProvider";
 import type { UsageLimitState } from "@/features/workspace/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
+import { StatusBanner } from "@/ui/StatusAnnouncement";
 import { themedStyles } from "@/ui/theme";
 
 /** Eligibility, reset wording and scheduling belong to the desktop. */
@@ -36,8 +37,13 @@ export function UsageLimitCard({
     }
   };
   const disabled = sending || !connected;
+  const announcement = error
+    ? t("sessions.usageLimitCard.errorRetry", { error })
+    : !connected
+      ? t("sessions.usageLimitCard.reconnectHint")
+      : `${t("sessions.usageLimitCard.title")}. ${t("sessions.usageLimitCard.saved", { resetLabel: state.resetLabel })}`;
   return (
-    <View style={styles.card} accessibilityLiveRegion="polite">
+    <StatusBanner message={announcement} politeness="polite" style={styles.card}>
       <Text style={styles.title}>{t("sessions.usageLimitCard.title")}</Text>
       <Text style={styles.text}>
         {t("sessions.usageLimitCard.saved", { resetLabel: state.resetLabel })}
@@ -83,7 +89,7 @@ export function UsageLimitCard({
           </Text>
         </Pressable>
       </View>
-    </View>
+    </StatusBanner>
   );
 }
 const useStyles = themedStyles((colors) => ({

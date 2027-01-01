@@ -1,7 +1,8 @@
 import MaskedView from "@react-native-masked-view/masked-view";
-import { Image, StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { NATSU_MARK, NATSU_MARK_INVERSE } from "@/ui/brand";
+import { DecorativeImage, DecorativeView } from "@/ui/DecorativeImage";
 
 /**
  * The Natsu mark cut into the background image, lit from above: a darker
@@ -11,14 +12,14 @@ import { NATSU_MARK, NATSU_MARK_INVERSE } from "@/ui/brand";
 export function CarvedMark({ size }: { size: number }) {
   const box = { width: size, height: size };
   return (
-    <View style={box} accessibilityIgnoresInvertColors>
+    <DecorativeView style={box} accessibilityIgnoresInvertColors>
       {/* The lower lip of the cut catches the light, just below the mark. */}
-      <Image
+      <DecorativeImage
         source={NATSU_MARK}
         tintColor="#ffffff"
         style={[StyleSheet.absoluteFill, styles.rim]}
       />
-      <Image
+      <DecorativeImage
         source={NATSU_MARK}
         tintColor="#000000"
         style={[StyleSheet.absoluteFill, styles.floor]}
@@ -27,16 +28,16 @@ export function CarvedMark({ size }: { size: number }) {
           through the mark: the shadow its top edges cast into it. */}
       <MaskedView
         style={StyleSheet.absoluteFill}
-        maskElement={<Image source={NATSU_MARK} style={box} />}
+        maskElement={<DecorativeImage source={NATSU_MARK} style={box} />}
       >
-        <Image
+        <DecorativeImage
           source={NATSU_MARK_INVERSE}
           tintColor="#000000"
           blurRadius={2}
           style={[StyleSheet.absoluteFill, styles.shadow]}
         />
       </MaskedView>
-    </View>
+    </DecorativeView>
   );
 }
 

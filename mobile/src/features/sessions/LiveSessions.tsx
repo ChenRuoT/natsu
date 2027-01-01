@@ -27,6 +27,7 @@ import Svg, { Path } from "react-native-svg";
 import type { SessionSummary } from "@/features/workspace/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { t as tNow, useT, type TFunction } from "@/i18n/i18n";
+import { requestLabel, requestSummary } from "./pendingRequests";
 import {
   GlassPresence,
   LiquidView,
@@ -226,6 +227,7 @@ function NowWorking({
 
   const session = displayed[index];
   const t = useT();
+  const attention = requestSummary(displayed, t);
 
   const openSession = (picked: SessionSummary) => {
     setOpen(false);
@@ -272,9 +274,9 @@ function NowWorking({
                 pressedScale={1.02}
                 accessibilityLabel={
                   displayed.length > 1
-                    ? open
+                    ? [attention, open
                       ? t("sessions.liveSessions.workingSessionsHide", { count: displayed.length })
-                      : t("sessions.liveSessions.workingSessionsShow", { count: displayed.length })
+                      : t("sessions.liveSessions.workingSessionsShow", { count: displayed.length })].filter(Boolean).join(" · ")
                     : t("sessions.liveSessions.openSession", { title: session.title, status: statusLabel(session, t) })
                 }
               >
@@ -472,9 +474,7 @@ function MiniPill({
 }
 
 function statusLabel(session: SessionSummary, t: TFunction = tNow) {
-  if (session.waiting === "approval") return t("sessions.liveSessions.needsApproval");
-  if (session.waiting === "question") return t("sessions.liveSessions.hasQuestion");
-  return t("sessions.liveSessions.working");
+  return requestLabel(session.waiting, t) ?? t("sessions.liveSessions.working");
 }
 
 /**

@@ -60,6 +60,7 @@ struct Run {
 pub(crate) struct CommandRun {
     run: Option<Run>,
     focus: FocusHandle,
+    close_focus: FocusHandle,
 }
 
 struct Shared(Entity<CommandRun>);
@@ -73,6 +74,7 @@ pub(crate) fn install(cx: &mut App) {
         let view = cx.new(|cx| CommandRun {
             run: None,
             focus: cx.focus_handle(),
+            close_focus: cx.focus_handle().tab_stop(true),
         });
         cx.set_global(Shared(view));
     }
@@ -276,6 +278,9 @@ impl CommandRun {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         ghost_button("command-run-close", label)
+            .track_focus(&self.close_focus)
+            .tab_index(0)
+            .focus_visible(|s| s.border_1().border_color(crate::theme::accent_color()))
             .debug_selector(|| "command-run-close".into())
             .cursor_pointer()
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
@@ -388,14 +393,17 @@ impl Render for CommandRun {
             }
         };
         let view = cx.weak_entity();
-        div()
-            .id("command-run")
+        modal::dialog_shell("command-run", run.request.title.clone(), &self.focus)
             .debug_selector(|| "command-run".into())
-            .role(Role::Dialog)
-            .aria_label(run.request.title.clone())
             .absolute()
             .inset_0()
-            .track_focus(&self.focus)
+            .capture_action(
+                cx.listener(|this, _: &crate::terminal::LeaveFocus, window, cx| {
+                    // Keep focus inside the command dialog without stopping the command.
+                    window.focus(&this.close_focus, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .on_key_down(
                 cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
                     // Only the Stop button ends a command.
@@ -495,6 +503,24 @@ mod tests {
     }
     fn ready() -> Program {
         Ok(("example".into(), vec!["--install".into()]))
+    }
+
+    #[gpui::test]
+    fn terminal_focus_stays_in_command_dialog(cx: &mut TestAppContext) {
+        cx.update(crate::terminal::bind);
+        let (fixture, cx) = show(cx, ready());
+        click(cx, "command-run-start");
+        let term = terminal(&fixture, cx).unwrap();
+        cx.simulate_keystrokes("f6 shift-f6 ctrl-shift-f6");
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            assert_eq!(term.read(cx).test_input, b"\x1b[17~\x1b[17;2~");
+            assert!(fixture.view.read(cx).close_focus.is_focused(w));
+            assert!(matches!(
+                fixture.view.read(cx).run.as_ref().unwrap().phase,
+                Phase::Running(_)
+            ));
+        });
     }
 
     #[gpui::test]

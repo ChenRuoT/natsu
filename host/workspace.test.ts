@@ -595,6 +595,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
 
   const plainTree = await countGitCalls(() => hostGitWorkingTreeFiles(plain));
   expect(plainTree.result).toEqual({
+    repository: false,
     branch: null,
     files: [],
     additions: 0,
@@ -629,6 +630,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
 
   const unbornTree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
   expect(unbornTree.result).toEqual({
+    repository: true,
     branch: unbornIndex.branch,
     files: unbornIndex.files,
     additions: unbornIndex.additions,
@@ -659,6 +661,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
 
   const tree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
   expect(tree.result).toEqual({
+    repository: true,
     branch: fullIndex.branch,
     files: fullIndex.files,
     additions: fullIndex.additions,
@@ -679,6 +682,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
   expect(detachedBranch.calls).toHaveLength(1);
   const detachedTree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
   expect(detachedTree.result.branch).toBeNull();
+  expect(detachedTree.result.repository).toBe(true);
   expect(detachedTree.calls).toHaveLength(4);
 });
 

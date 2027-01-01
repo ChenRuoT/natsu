@@ -3,7 +3,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { Markdown } from "@/features/sessions/Markdown";
+vi.mock("@/features/connection/nativeLink", () => ({ hasTextSelection: undefined }));
 
+const wordColor = vi.hoisted(() => vi.fn((color: string) => color));
 const clipboard = vi.hoisted(() => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-clipboard", () => clipboard);
 vi.mock("@/ui/Icon", () => ({ Icon: ({ name }: { name: string }) => <span>{name}</span> }));
@@ -13,10 +15,10 @@ vi.mock("@/features/files/FileTypeIcon", () => ({
 vi.mock("@/ui/theme", () => ({
   themedStyles: () => () => ({}),
   useColors: () => ({ content: "#fff", muted: "#aaa" }),
-  withAlpha: (color: string) => color,
+  withAlpha: wordColor,
 }));
 vi.mock("react-native", () => ({
-  Platform: { select: () => "monospace" },
+  Platform: { OS: "android", select: () => "monospace" },
   StyleSheet: { hairlineWidth: 1 },
   Linking: { openURL: vi.fn() },
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -36,6 +38,7 @@ const copy = async (index = 0) => act(async () => { buttons()[index].click(); })
 
 beforeEach(() => {
   vi.useFakeTimers();
+  wordColor.mockClear();
   clipboard.setStringAsync.mockReset().mockResolvedValue(true);
   container = document.createElement("div");
   root = createRoot(container);
@@ -43,6 +46,30 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   vi.useRealTimers();
+});
+
+it("never builds per-word spans for a settled Android history page, including its first render", () => {
+  const page = Array.from({ length: 20 }, () => "test ".repeat(480)).join("\n\n");
+  render(page);
+  expect(container.querySelectorAll("span")).toHaveLength(20);
+  expect(container.textContent?.match(/test/g)).toHaveLength(9600);
+  expect(wordColor).not.toHaveBeenCalled();
+});
+
+it("keeps an address inside inline code inert and avoids interactive files inside a link label", () => {
+  render("`https://sample.test` and [`path.ts`](https://other.test)");
+  expect(container.textContent).toBe("https://sample.test and path.ts");
+  expect(container.querySelector("[data-file-icon]")).toBeNull();
+});
+
+it("bounds a large Android fade without losing any of the reply", () => {
+  const text = "word ".repeat(500);
+  act(() => root.render(<Markdown text={text} animate />));
+  expect(container.textContent?.match(/word/g)).toHaveLength(500);
+  expect(wordColor).toHaveBeenCalledTimes(32);
+  expect(container.querySelectorAll("span span")).toHaveLength(32);
+  act(() => vi.advanceTimersByTime(600));
+  expect(container.querySelectorAll("span span")).toHaveLength(0);
 });
 
 it("copies only the selected fence body and confirms success temporarily", async () => {

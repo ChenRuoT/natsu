@@ -13,6 +13,7 @@ import {
 import {
   BackHandler,
   Keyboard,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -281,7 +282,7 @@ export function ScenePagerHost({
   // Side effects of opening or shutting; the motion itself runs on the UI thread.
   const onToggled = useCallback((willOpen: boolean) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (willOpen) Keyboard.dismiss();
+    if (willOpen || Platform.OS === "android") Keyboard.dismiss();
     setOpen(willOpen);
   }, []);
 
@@ -533,7 +534,11 @@ export function ScenePagerHost({
               {drawer ? (
                 // Kept as a view of its own: flattened away, the drawer's
                 // header and footer would stack over the scene.
-                <View collapsable={false} style={[styles.drawer, { width: drawerWidth }]}>
+                <View
+                  collapsable={false}
+                  importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+                  style={[styles.drawer, { width: drawerWidth }]}
+                >
                   {drawer}
                 </View>
               ) : null}
@@ -550,13 +555,20 @@ export function ScenePagerHost({
                     />
                   </Animated.View>
                 ) : null}
-                {children}
+                {/* The closed pane stays mounted. Keep TalkBack on the
+                    visible pane and leave the dismiss action accessible. */}
+                {Platform.OS === "android" ? (
+                  <View style={styles.scene} importantForAccessibility={open ? "no-hide-descendants" : "auto"}>
+                    {children}
+                  </View>
+                ) : children}
                 <Animated.View
                   pointerEvents="none"
                   style={[styles.overlay, overlayStyle]}
                 />
                 {open ? (
                   <Pressable
+                    accessibilityRole="button"
                     accessibilityLabel={t("app.scenePager.closeSidebar")}
                     style={StyleSheet.absoluteFill}
                     onPress={actions.close}
