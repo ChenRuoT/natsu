@@ -89,6 +89,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Your monos", "你的 Mono"),
     ("Project worktrees", "项目工作树"),
     ("Version", "版本"),
+    ("Reminder sound", "提醒音"),
+    ("Play a sound when a reminder is due. Requires Sounds.", "提醒到期时播放提示音。需先开启“提示音”。"),
     ("Sounds", "提示音"),
     ("Notifications", "通知"),
     ("Notes", "笔记"),

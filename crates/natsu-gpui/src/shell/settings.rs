@@ -395,6 +395,7 @@ impl Shell {
     pub(super) fn apply_preferences(&mut self, cx: &mut Context<Self>) {
         natsu_core::i18n::apply_preference(&self.workspace.preferences.language);
         self.refresh_notification_permission();
+        self.reconcile_reminder_prompt();
         self.configure_quick_composer(cx);
         // Switching search styles closes an open search of the other style.
         if self

@@ -9,6 +9,8 @@ use std::collections::HashMap;
 pub(crate) struct Preferences {
     // General
     pub sounds: bool,
+    pub reminder_sound: bool,
+    pub hide_reminder_notification_prompt: bool,
     pub notifications: bool,
     pub project_notifications: serde_json::Value,
     pub notification_projects: serde_json::Value,
@@ -153,6 +155,9 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             sounds: true,
+            // Existing profiles inherit Sounds until the user opts out.
+            reminder_sound: true,
+            hide_reminder_notification_prompt: false,
             notifications: false,
             project_notifications: serde_json::json!({}),
             notification_projects: serde_json::json!([]),
@@ -390,6 +395,23 @@ impl Preferences {
 #[cfg(test)]
 mod appearance_default_tests {
     use super::Preferences;
+
+    #[test]
+    fn reminder_preferences_follow_legacy_sounds_and_round_trip() {
+        for sounds in [true, false] {
+            let mut prefs: Preferences =
+                serde_json::from_value(serde_json::json!({"sounds": sounds})).unwrap();
+            assert_eq!(prefs.sounds && prefs.reminder_sound, sounds);
+            assert!(!prefs.hide_reminder_notification_prompt);
+            prefs.reminder_sound = false;
+            prefs.hide_reminder_notification_prompt = true;
+            let saved = serde_json::to_string(&prefs).unwrap();
+            let restored: Preferences = serde_json::from_str(&saved).unwrap();
+            assert_eq!(restored.sounds, sounds);
+            assert!(!restored.reminder_sound);
+            assert!(restored.hide_reminder_notification_prompt);
+        }
+    }
 
     #[test]
     fn new_appearance_defaults_apply_only_when_nothing_is_saved() {

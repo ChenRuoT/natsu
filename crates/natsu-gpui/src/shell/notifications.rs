@@ -15,6 +15,13 @@ use crate::notifications::{
 };
 use std::{sync::mpsc::Receiver, time::Duration};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReminderNotificationsPrompt {
+    Checking,
+    Disabled,
+    PermissionDenied,
+}
+
 pub(super) struct State {
     pub region: AnchorSlot,
     pub harness: Entity<HarnessUpdates>,
@@ -25,6 +32,9 @@ pub(super) struct State {
     pub updater: Entity<Updater>,
     pub file_error: Entity<FileActionError>,
     pub reminder_error: Option<String>,
+    reminder_notifications_prompt: Option<ReminderNotificationsPrompt>,
+    #[cfg(test)]
+    reminder_dispatch: (Vec<bool>, Option<Result<(), String>>),
     pub github: Entity<GithubActivity>,
     linked: HashMap<i64, Entity<LinkedActivity>>,
     linked_cleanup: HashMap<i64, Cleanup>,
@@ -43,6 +53,8 @@ pub(super) struct State {
     badge: usize,
     sounds_enabled: bool,
     sounds_enabled_at: u64,
+    reminder_sound_enabled: bool,
+    reminder_sound_enabled_at: u64,
     poll: Option<gpui::Task<()>>,
     /// How many notification mute and resume times had passed at the last poll.
     rule_times_passed: usize,
@@ -65,6 +77,9 @@ impl State {
             updater: updater::shared(store, cx),
             file_error: cx.new(|_| FileActionError::new()),
             reminder_error: None,
+            reminder_notifications_prompt: None,
+            #[cfg(test)]
+            reminder_dispatch: (Vec::new(), Some(Ok(()))),
             github: cx.new(|_| GithubActivity::new(HashMap::new())),
             linked: HashMap::new(),
             linked_cleanup: HashMap::new(),
@@ -83,6 +98,8 @@ impl State {
             badge: 0,
             sounds_enabled: workspace.preferences.sounds,
             sounds_enabled_at: 0,
+            reminder_sound_enabled: workspace.preferences.reminder_sound,
+            reminder_sound_enabled_at: 0,
             poll: None,
             rule_times_passed: 0,
         }
@@ -402,8 +419,8 @@ impl Shell {
                             .as_ref()
                             .and_then(|rx| rx.try_recv().ok());
                         if let Some(permission) = permission {
-                            this.notification_state.permission = permission;
                             this.notification_state.permission_probe = None;
+                            this.received_notification_permission(permission);
                             cx.notify();
                         }
                         for target in platform::drain_clicks() {
@@ -534,6 +551,13 @@ impl Shell {
         let now = natsu_core::time::now_ms();
         // This runs on every Shell frame; borrow the preferences below instead
         // of cloning their JSON maps each time.
+        let reminder_sound = self.workspace.preferences.reminder_sound;
+        if self.notification_state.reminder_sound_enabled != reminder_sound {
+            self.notification_state.reminder_sound_enabled = reminder_sound;
+            if reminder_sound {
+                self.notification_state.reminder_sound_enabled_at = now;
+            }
+        }
         let sounds = self.workspace.preferences.sounds;
         if self.notification_state.sounds_enabled != sounds {
             self.notification_state.sounds_enabled = sounds;
@@ -756,10 +780,214 @@ impl Shell {
                 },
                 tr("Session reminder").into(),
                 &summary.title,
-                None,
+                Some(crate::sound::Cue::Reminder),
                 cx,
             );
         }
+    }
+
+    pub(super) fn note_reminder_created(&mut self, cx: &mut Context<Self>) {
+        let prefs = &self.workspace.preferences;
+        let state = &mut self.notification_state;
+        state.reminder_notifications_prompt = if prefs.hide_reminder_notification_prompt {
+            None
+        } else if !prefs.notifications {
+            Some(ReminderNotificationsPrompt::Disabled)
+        } else if state.permission == Permission::Denied {
+            Some(ReminderNotificationsPrompt::PermissionDenied)
+        } else if state.permission_probe.is_some() {
+            Some(ReminderNotificationsPrompt::Checking)
+        } else {
+            None
+        };
+        cx.notify();
+    }
+
+    fn received_notification_permission(&mut self, permission: Permission) {
+        self.notification_state.permission = permission;
+        let prompt = &mut self.notification_state.reminder_notifications_prompt;
+        if matches!(
+            *prompt,
+            Some(
+                ReminderNotificationsPrompt::Checking
+                    | ReminderNotificationsPrompt::PermissionDenied
+            )
+        ) {
+            *prompt = (permission == Permission::Denied)
+                .then_some(ReminderNotificationsPrompt::PermissionDenied);
+        }
+    }
+
+    pub(super) fn reconcile_reminder_prompt(&mut self) {
+        let prefs = &self.workspace.preferences;
+        let prompt = &mut self.notification_state.reminder_notifications_prompt;
+        let relevant = match *prompt {
+            Some(ReminderNotificationsPrompt::Disabled) => !prefs.notifications,
+            _ => prefs.notifications,
+        };
+        if prefs.hide_reminder_notification_prompt || !relevant {
+            *prompt = None;
+        }
+    }
+
+    fn enable_reminder_notifications(&mut self, cx: &mut Context<Self>) {
+        self.workspace.preferences.notifications = true;
+        self.apply_preferences(cx);
+        self.sync_settings(cx);
+        self.persist(cx);
+        let state = &mut self.notification_state;
+        state.reminder_notifications_prompt = Some(ReminderNotificationsPrompt::Checking);
+        if state.permission == Permission::Prompt {
+            #[cfg(not(test))]
+            {
+                state.permission_probe = Some(platform::request_permission());
+            }
+            #[cfg(test)]
+            {
+                let (tx, rx) = std::sync::mpsc::channel();
+                tx.send(Permission::Granted).unwrap();
+                state.permission_probe = Some(rx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn dismiss_reminder_notifications_prompt(&mut self, cx: &mut Context<Self>) {
+        if self
+            .notification_state
+            .reminder_notifications_prompt
+            .take()
+            .is_some()
+        {
+            cx.notify();
+        }
+    }
+
+    fn reminder_notifications_notice(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let prompt = self.notification_state.reminder_notifications_prompt?;
+        let (message, action) = match prompt {
+            ReminderNotificationsPrompt::Checking => return None,
+            ReminderNotificationsPrompt::Disabled => (
+                tr("Notifications are off, so this reminder will only show inside Natsu."),
+                div()
+                    .id("enable-reminder-notifications")
+                    .debug_selector(|| "enable-reminder-notifications".into())
+                    .role(Role::Button)
+                    .aria_label(tr("Turn on"))
+                    .cursor_pointer()
+                    .rounded_md()
+                    .bg(content(0.1))
+                    .hover(|s| s.bg(content(0.15)))
+                    .px_2()
+                    .py_1()
+                    .text_size(px(12.))
+                    .text_color(content(0.95))
+                    .child(tr("Turn on"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.enable_reminder_notifications(cx);
+                    })),
+            ),
+            ReminderNotificationsPrompt::PermissionDenied => (
+                tr(
+                    "System notifications are blocked, so this reminder will only show inside Natsu.",
+                ),
+                div()
+                    .id("open-reminder-notification-settings")
+                    .debug_selector(|| "open-reminder-notification-settings".into())
+                    .role(Role::Button)
+                    .aria_label(tr("Open System Settings"))
+                    .cursor_pointer()
+                    .rounded_md()
+                    .bg(content(0.1))
+                    .hover(|s| s.bg(content(0.15)))
+                    .px_2()
+                    .py_1()
+                    .text_size(px(12.))
+                    .text_color(content(0.95))
+                    .child(tr("Open System Settings"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        #[cfg(not(test))]
+                        let _ = platform::open_settings();
+                        this.refresh_notification_permission();
+                        this.dismiss_reminder_notifications_prompt(cx);
+                    })),
+            ),
+        };
+        Some(
+            div()
+                .id("reminder-notifications-prompt")
+                .debug_selector(|| "reminder-notifications-prompt".into())
+                .role(Role::Status)
+                .w_full()
+                .p_3()
+                .rounded_lg()
+                .bg(pane_fill())
+                .border_1()
+                .border_color(content(0.15))
+                .text_size(px(13.))
+                .text_color(content(1.))
+                .shadow_lg()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .child(div().flex_1().min_w_0().child(message))
+                        .child(
+                            icon_button(
+                                "dismiss-reminder-notifications-prompt",
+                                tr("Dismiss"),
+                                "close",
+                            )
+                            .debug_selector(|| "dismiss-reminder-notifications-prompt".into())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.dismiss_reminder_notifications_prompt(cx);
+                            })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(action)
+                        .child(
+                            div()
+                                .id("hide-reminder-prompt")
+                                .debug_selector(|| "hide-reminder-prompt".into())
+                                .role(Role::Button)
+                                .aria_label(tr("Don't prompt again"))
+                                .cursor_pointer()
+                                .rounded_md()
+                                .hover(|s| s.bg(content(0.15)))
+                                .px_2()
+                                .py_1()
+                                .text_size(px(12.))
+                                .child(tr("Don't prompt again"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.workspace.preferences.hide_reminder_notification_prompt =
+                                        true;
+                                    this.dismiss_reminder_notifications_prompt(cx);
+                                    this.sync_settings(cx);
+                                    this.persist(cx);
+                                })),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn notice_sound_allowed(&self, category: &str, occurred: u64) -> bool {
+        let prefs = &self.workspace.preferences;
+        prefs.sounds
+            && occurred >= self.notification_state.sounds_enabled_at
+            && (category != "reminders"
+                || (prefs.reminder_sound
+                    && occurred >= self.notification_state.reminder_sound_enabled_at))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -789,38 +1017,48 @@ impl Shell {
             self.window_active || foreground,
             category != "reminders" && (foreground || self.notice_session_visible(summary.id, cx)),
         );
+        let sound = self.notice_sound_allowed(category, occurred);
         if !notify {
-            if prefs.sounds
-                && occurred >= self.notification_state.sounds_enabled_at
-                && let Some(cue) = cue
-            {
+            if sound && let Some(cue) = cue {
                 crate::sound::play(cue);
             }
             return;
         }
         self.notification_state.sequence = self.notification_state.sequence.wrapping_add(1);
-        let receiver = platform::show(platform::Notification {
+        let notice = platform::Notification {
             tag: target.tag(self.notification_state.sequence),
             subtitle: title,
             body: delivery::clip_body(body),
-            sound: prefs.sounds,
-        });
+            sound,
+        };
+        #[cfg(not(test))]
+        let receiver = platform::show(notice);
+        #[cfg(test)]
+        let receiver = if category == "reminders" {
+            let (sounds, reply) = &mut self.notification_state.reminder_dispatch;
+            sounds.push(notice.sound);
+            let (tx, rx) = std::sync::mpsc::channel();
+            if let Some(reply) = reply {
+                tx.send(reply.clone()).unwrap();
+            }
+            rx
+        } else {
+            platform::show(notice)
+        };
         let directory = summary.cwd.clone();
         let category = category.to_owned();
-        let work = cx.background_executor().spawn(async move {
-            receiver
-                .recv_timeout(Duration::from_secs(5))
-                .ok()
-                .is_some_and(|result| result.is_ok())
-        });
+        let work = cx
+            .background_executor()
+            .spawn(async move { receiver.recv_timeout(Duration::from_secs(5)).ok() });
         cx.spawn(async move |this, cx| {
-            let accepted = work.await;
+            let result = work.await;
             let _ = this.update(cx, |this, _| {
                 let now = natsu_core::time::now_ms();
                 let prefs = &this.workspace.preferences;
-                if !accepted
-                    && prefs.sounds
-                    && occurred >= this.notification_state.sounds_enabled_at
+                // A late OS delivery can still ring after a timeout.
+                if (matches!(result, Some(Err(_))) || (result.is_none() && category != "reminders"))
+                    && sound
+                    && this.notice_sound_allowed(&category, occurred)
                     && prefs.allows_project_notification(&directory, &category, Some(occurred), now)
                     && let Some(cue) = cue
                 {
@@ -1091,6 +1329,7 @@ impl Shell {
             .child(state.region.probe())
             .children(self.finish_exit_notice(cx))
             .children(self.archive_notice(cx))
+            .children(self.reminder_notifications_notice(cx))
             .when_some(self.error.clone(), |stack, message| {
                 stack.child(errors::card(
                     "app-error",
@@ -1650,6 +1889,316 @@ mod tests {
             .update(visual, |shell, _, cx| {
                 assert!(!shell.notification_state.installed.read(cx).is_visible());
                 assert!(shell.notification_state.whats_new.is_none());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn due_reminder_plays_cue_under_sounds_and_project_mute_rules(cx: &mut TestAppContext) {
+        let (window, id, _) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                let due_at = natsu_core::time::now_ms();
+                let cwd = shell.session_summaries[&id].cwd.clone();
+                shell.window_active = false;
+                shell.workspace.preferences.notifications = false;
+                shell.workspace.preferences.sounds = true;
+                shell.notification_state.sounds_enabled = true;
+                shell.notification_state.sounds_enabled_at = 0;
+                shell.notification_state.permission = Permission::Prompt;
+
+                let _ = crate::sound::take_played();
+                shell.deliver_reminder_notice(id, due_at, cx);
+                assert_eq!(
+                    crate::sound::take_played(),
+                    vec![crate::sound::Cue::Reminder]
+                );
+
+                assert!(
+                    shell
+                        .notification_state
+                        .reminder_notifications_prompt
+                        .is_none()
+                );
+                shell.workspace.preferences.reminder_sound = false;
+                shell.deliver_reminder_notice(id, due_at, cx);
+                assert!(crate::sound::take_played().is_empty());
+                assert!(shell.notice_sound_allowed("agentFinished", due_at));
+                shell.workspace.preferences.reminder_sound = true;
+                shell.notification_state.reminder_sound_enabled_at = due_at + 1;
+                shell.deliver_reminder_notice(id, due_at, cx);
+                shell.notification_state.reminder_sound_enabled_at = 0;
+                shell.notification_state.sounds_enabled_at = due_at + 1;
+                shell.deliver_reminder_notice(id, due_at, cx);
+                shell.notification_state.sounds_enabled_at = 0;
+                assert!(crate::sound::take_played().is_empty());
+
+                let project = shell
+                    .workspace
+                    .preferences
+                    .known_notification_project_id(&cwd)
+                    .unwrap();
+                for rule in [
+                    serde_json::json!({"disabled":["reminders"]}),
+                    serde_json::json!({"mutedUntil":due_at + 60_000}),
+                    serde_json::json!({"mutedUntil":due_at}),
+                    serde_json::json!({"enabledAfter":{"reminders":due_at}}),
+                ] {
+                    shell.workspace.preferences.project_notifications =
+                        serde_json::json!({(project.clone()):rule});
+                    shell.deliver_reminder_notice(id, due_at - 1, cx);
+                    assert!(crate::sound::take_played().is_empty());
+                }
+                shell.workspace.preferences.project_notifications = serde_json::json!({});
+
+                // Turning off Sounds silences the reminder cue.
+                shell.workspace.preferences.sounds = false;
+                shell.deliver_reminder_notice(id, due_at, cx);
+                assert!(crate::sound::take_played().is_empty());
+
+                // Muting the project silences the reminder cue even when Sounds is on.
+                shell.workspace.preferences.sounds = true;
+                shell
+                    .workspace
+                    .preferences
+                    .mute_notification_project(&cwd, None);
+                shell.deliver_reminder_notice(id, due_at, cx);
+                assert!(crate::sound::take_played().is_empty());
+
+                // Resuming the project allows fallback cue when OS permission is Denied.
+                shell
+                    .workspace
+                    .preferences
+                    .resume_notification_project(&cwd);
+                std::thread::sleep(Duration::from_millis(2));
+                shell.workspace.preferences.notifications = true;
+                shell.notification_state.permission = Permission::Denied;
+                let after_resume = natsu_core::time::now_ms();
+                shell.deliver_reminder_notice(id, after_resume, cx);
+                assert_eq!(
+                    crate::sound::take_played(),
+                    vec![crate::sound::Cue::Reminder]
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn reminder_native_sound_has_only_one_owner(cx: &mut TestAppContext) {
+        let (window, id, _) = crate::shell::tests::window(cx);
+        for (enabled, reply, fallback) in [
+            (true, Some(Ok(())), false),
+            (true, None, false),
+            (true, Some(Err(String::new())), true),
+            (false, Some(Err(String::new())), false),
+        ] {
+            window
+                .update(cx, |shell, _, cx| {
+                    shell.workspace.preferences.notifications = true;
+                    shell.workspace.preferences.reminder_sound = enabled;
+                    shell.notification_state.permission = Permission::Granted;
+                    shell.notification_state.reminder_dispatch = (Vec::new(), reply);
+                    let _ = crate::sound::take_played();
+                    shell.deliver_reminder_notice(id, natsu_core::time::now_ms(), cx);
+                    assert_eq!(shell.notification_state.reminder_dispatch.0, vec![enabled]);
+                })
+                .unwrap();
+            cx.run_until_parked();
+            assert_eq!(crate::sound::take_played().len(), usize::from(fallback));
+        }
+    }
+
+    #[gpui::test]
+    fn reminder_permission_changes_require_a_user_reminder(cx: &mut TestAppContext) {
+        let (window, _, _) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.workspace.preferences.notifications = true;
+                shell.received_notification_permission(Permission::Denied);
+                assert!(
+                    shell
+                        .notification_state
+                        .reminder_notifications_prompt
+                        .is_none()
+                );
+                shell.notification_state.permission_probe = None;
+                for permission in [
+                    Permission::Granted,
+                    Permission::Prompt,
+                    Permission::Unsupported,
+                ] {
+                    shell.received_notification_permission(permission);
+                    shell.note_reminder_created(cx);
+                    assert!(
+                        shell
+                            .notification_state
+                            .reminder_notifications_prompt
+                            .is_none()
+                    );
+                }
+                shell.notification_state.permission_probe = Some(std::sync::mpsc::channel().1);
+                shell.note_reminder_created(cx);
+                shell.received_notification_permission(Permission::Denied);
+                assert_eq!(
+                    shell.notification_state.reminder_notifications_prompt,
+                    Some(ReminderNotificationsPrompt::PermissionDenied)
+                );
+                shell.received_notification_permission(Permission::Granted);
+                assert!(
+                    shell
+                        .notification_state
+                        .reminder_notifications_prompt
+                        .is_none()
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn reminder_prompt_opt_out_survives_reload(cx: &mut TestAppContext) {
+        let (window, id, _) = crate::shell::tests::window(cx);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(visual, |shell, window, cx| {
+                shell.workspace.preferences.notifications = false;
+                shell.run_menu(MenuTarget::Session(id), "reminder:1h", None, window, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        let hide = visual.debug_bounds("hide-reminder-prompt").unwrap();
+        visual.simulate_click(hide.center(), Default::default());
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, window, cx| {
+                let saved: Workspace = serde_json::from_str(
+                    &locked(&shell.store).unwrap().ui_state().unwrap().unwrap(),
+                )
+                .unwrap();
+                assert!(saved.preferences.hide_reminder_notification_prompt);
+                assert!(!saved.preferences.notifications);
+                shell.workspace.preferences = saved.preferences;
+                shell.run_menu(MenuTarget::Session(id), "reminder:1h", None, window, cx);
+                assert!(
+                    shell
+                        .notification_state
+                        .reminder_notifications_prompt
+                        .is_none()
+                );
+                shell.workspace.preferences.notifications = true;
+                shell.notification_state.permission = Permission::Denied;
+                shell.note_reminder_created(cx);
+                assert!(
+                    shell
+                        .notification_state
+                        .reminder_notifications_prompt
+                        .is_none()
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn creating_reminder_with_notifications_off_shows_prompt_and_enables_notifications(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, id, other) = crate::shell::tests::window(cx);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(visual, |shell, window, cx| {
+                shell.workspace.preferences.notifications = false;
+                shell.run_menu(MenuTarget::Session(id), "reminder:1h", None, window, cx);
+                // Rapidly setting a second reminder reuses the singleton prompt state.
+                shell.run_menu(MenuTarget::Session(other), "reminder:1h", None, window, cx);
+                assert_eq!(
+                    shell.notification_state.reminder_notifications_prompt,
+                    Some(ReminderNotificationsPrompt::Disabled)
+                );
+            })
+            .unwrap();
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+
+        let prompt_bounds = visual
+            .debug_bounds("reminder-notifications-prompt")
+            .expect("reminder notifications prompt should render");
+        let turn_on = visual
+            .debug_bounds("enable-reminder-notifications")
+            .expect("Turn on button should render");
+        assert!(prompt_bounds.size.width <= px(360.));
+
+        visual.simulate_click(turn_on.center(), Default::default());
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+
+        assert!(
+            visual
+                .debug_bounds("reminder-notifications-prompt")
+                .is_none()
+        );
+        window
+            .update(visual, |shell, _, _| {
+                assert!(shell.workspace.preferences.notifications);
+                assert_eq!(
+                    shell.notification_state.reminder_notifications_prompt,
+                    Some(ReminderNotificationsPrompt::Checking)
+                );
+                assert!(shell.notification_state.permission_probe.is_some());
+                let saved_raw = locked(&shell.store)
+                    .unwrap()
+                    .ui_state()
+                    .unwrap()
+                    .expect("workspace state should be persisted");
+                let saved: Workspace = serde_json::from_str(&saved_raw).unwrap();
+                assert!(saved.preferences.notifications);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn reminder_notifications_prompt_clears_on_dismiss_and_settings_enable(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, id, _) = crate::shell::tests::window(cx);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(visual, |shell, window, cx| {
+                shell.workspace.preferences.notifications = false;
+                shell.run_menu(MenuTarget::Session(id), "reminder:1h", None, window, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+
+        let dismiss = visual
+            .debug_bounds("dismiss-reminder-notifications-prompt")
+            .expect("dismiss button should render");
+        visual.simulate_click(dismiss.center(), Default::default());
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        assert!(
+            visual
+                .debug_bounds("reminder-notifications-prompt")
+                .is_none()
+        );
+
+        // Creating another reminder shows it again; manually enabling Notifications via
+        // apply_preferences automatically clears it.
+        window
+            .update(visual, |shell, window, cx| {
+                shell.run_menu(MenuTarget::Session(id), "reminder:1h", None, window, cx);
+                assert_eq!(
+                    shell.notification_state.reminder_notifications_prompt,
+                    Some(ReminderNotificationsPrompt::Disabled)
+                );
+                shell.workspace.preferences.notifications = true;
+                shell.apply_preferences(cx);
+                assert!(
+                    shell
+                        .notification_state
+                        .reminder_notifications_prompt
+                        .is_none()
+                );
             })
             .unwrap();
     }

@@ -280,6 +280,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "audio cue chime mute volume",
     ),
     (
+        "reminder-sound",
+        Section::General,
+        "Reminder sound",
+        "reminder alert audio cue chime mute",
+    ),
+    (
         "notifications",
         Section::General,
         "Notifications",
