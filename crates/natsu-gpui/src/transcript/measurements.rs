@@ -12,6 +12,7 @@ struct LayoutStyle {
 #[derive(Default)]
 pub(super) struct Measurements {
     diagram_generation: u64,
+    math_generation: u64,
     style: Option<LayoutStyle>,
     viewport: gpui::Size<Pixels>,
     rows: HashMap<usize, Pixels>,
@@ -163,6 +164,18 @@ impl TranscriptView {
             for (ix, row) in self.rows.iter().enumerate() {
                 if matches!(&row.body, Body::Markdown(md) if matches!(md.part, markdown::Part::Mermaid { .. }))
                 {
+                    self.list.remeasure_items(ix..ix + 1);
+                }
+            }
+        }
+        let math_generation = markdown::math::generation(cx);
+        if self.measurements.math_generation != math_generation {
+            self.measurements.math_generation = math_generation;
+            self.measurements.retained.retain(
+                |_, entry| !matches!(&entry.row.body, Body::Markdown(md) if md.part.has_math()),
+            );
+            for (ix, row) in self.rows.iter().enumerate() {
+                if matches!(&row.body, Body::Markdown(md) if md.part.has_math()) {
                     self.list.remeasure_items(ix..ix + 1);
                 }
             }
@@ -997,6 +1010,77 @@ mod tests {
             assert!(
                 view.reveals.is_empty(),
                 "unanimated history must not retain reveal text or word timings"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn math_generation_remeasures_only_math_rows(cx: &mut TestAppContext) {
+        let window = chat(cx);
+        let (plain_ix, inline_ix, block_ix) = probe(window, cx, |view, window, cx| {
+            view.patch(
+                1,
+                vec![row(
+                    "assistant",
+                    "Plain paragraph.\n\nInline $\\frac{x^2+1}{y}$ here.\n\n$$\\sum_{i=1}^n \\frac{1}{i^2}$$",
+                )],
+                cx,
+            );
+            view.motions.clear();
+            view.begin_measurements(window, cx);
+            let md_rows: Vec<_> = view
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| matches!(row.body, Body::Markdown(_)))
+                .map(|(ix, _)| ix)
+                .collect();
+            assert_eq!(md_rows.len(), 3);
+            for &ix in &md_rows {
+                view.measure_row_height(ix, window, cx);
+            }
+            (md_rows[0], md_rows[1], md_rows[2])
+        });
+
+        // Background math rasterization completes and advances math::generation(cx).
+        cx.run_until_parked();
+        let ready_gen = cx.update(|cx| markdown::math::generation(cx));
+        assert!(ready_gen > 0);
+
+        probe(window, cx, move |view, window, cx| {
+            assert_eq!(view.measurements.math_generation, ready_gen);
+            // Ensure all three rows are retained in the current frame.
+            view.begin_measurements(window, cx);
+            view.measure_row_height(plain_ix, window, cx);
+            view.measure_row_height(inline_ix, window, cx);
+            view.measure_row_height(block_ix, window, cx);
+
+            // Simulate a math generation advance and verify only math rows are evicted & remeasured.
+            view.measurements.math_generation = ready_gen.wrapping_sub(1);
+            view.begin_measurements(window, cx);
+            assert_eq!(view.measurements.math_generation, ready_gen);
+
+            let before_plain = view.measurements.fresh;
+            view.measure_row_height(plain_ix, window, cx);
+            assert_eq!(
+                view.measurements.fresh, before_plain,
+                "plain non-math row must retain its height when math generation advances"
+            );
+
+            let before_inline = view.measurements.fresh;
+            view.measure_row_height(inline_ix, window, cx);
+            assert_eq!(
+                view.measurements.fresh,
+                before_inline + 1,
+                "inline math row must be remeasured when math generation advances"
+            );
+
+            let before_block = view.measurements.fresh;
+            view.measure_row_height(block_ix, window, cx);
+            assert_eq!(
+                view.measurements.fresh,
+                before_block + 1,
+                "block math row must be remeasured when math generation advances"
             );
         });
     }
