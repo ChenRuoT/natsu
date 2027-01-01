@@ -1700,3 +1700,483 @@ fn multiple_drafts_migrate_and_reopen_per_session() {
     store.save_follow_ups(id, &state).unwrap();
     assert_eq!(store.follow_ups(id).unwrap().draft.unwrap().id, "old");
 }
+
+#[test]
+fn shared_search_fts5_cjk_short_queries_and_special_syntax() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fts5_cjk.db");
+    let store = Store::open_natsu(&path).unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
+
+    // 40 unrelated blob sessions.
+    for i in 0..40 {
+        let id = store.create("codex", "/project").unwrap().id;
+        store
+            .shared_store_blocks(
+                id,
+                &[
+                    json!({"id":format!("u-{i}"),"role":"user","text":format!("无关的历史对话内容 {i}")}),
+                    json!({"id":format!("a-{i}"),"role":"assistant","text":format!("普通英文回复 {i}")}),
+                ],
+            )
+            .unwrap();
+    }
+    // 10 unrelated indexed sessions.
+    for i in 0..10 {
+        let id = store.create("codex", "/project").unwrap().id;
+        let original = store.persisted_session_id(id).unwrap();
+        store
+            .conn
+            .execute("INSERT INTO mono_transcripts VALUES(?1)", [&original])
+            .unwrap();
+        store
+            .shared_store_blocks(
+                id,
+                &[json!({"id":format!("mu-{i}"),"role":"user","text":format!("索引对话 {i}")})],
+            )
+            .unwrap();
+    }
+
+    // Matching blob session with 3+ char CJK, 1-2 char CJK, and FTS5 special syntax chars.
+    let match_blob = store.create("codex", "/project").unwrap().id;
+    store
+        .shared_store_blocks(
+            match_blob,
+            &[
+                json!({"id":"cb-u","role":"user","text":"讨论数据库迁移方案与漢字还有桜以及 say \"hello\" OR NOT * : - \\ 100%_literal"}),
+                json!({"id":"cb-r","role":"reasoning","text":"仅在思考过程中出现的秘密词组"}),
+            ],
+        )
+        .unwrap();
+
+    // Matching indexed session with 3+ char CJK.
+    let match_indexed = store.create("codex", "/project").unwrap().id;
+    let match_indexed_orig = store.persisted_session_id(match_indexed).unwrap();
+    store
+        .conn
+        .execute(
+            "INSERT INTO mono_transcripts VALUES(?1)",
+            [&match_indexed_orig],
+        )
+        .unwrap();
+    store
+        .shared_store_blocks(
+            match_indexed,
+            &[json!({"id":"ci-u","role":"user","text":"使用分布式事务索引加速检索"})],
+        )
+        .unwrap();
+
+    let reader = store.search_reader().unwrap().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+
+    // 3+ char pure CJK in blob session hits FTS5 and decodes only that 1 blob.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, truncated) = reader
+        .search_sessions("数据库迁移方案", cancel.clone())
+        .unwrap();
+    assert!(!truncated);
+    assert_eq!(hits.len(), 1);
+    assert!(matches!(
+        hits[0].target,
+        crate::search::Target::Message { session, row: 0 } if session == match_blob
+    ));
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+
+    // Unmatched 3+ char pure CJK decodes zero blobs.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("完全不存在的中文短语", cancel.clone())
+        .unwrap();
+    assert!(hits.is_empty());
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    // Reasoning-only CJK text is excluded from session_search_text and decodes zero blobs.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("仅在思考过程中出现的秘密词组", cancel.clone())
+        .unwrap();
+    assert!(hits.is_empty());
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    // 3+ char pure CJK in indexed session decodes zero blobs.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("分布式事务索引", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(matches!(
+        hits[0].target,
+        crate::search::Target::Message { session, row: 0 } if session == match_indexed
+    ));
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    // 2-char and 1-char CJK queries use compact session_search_text instr fallback
+    // and decode only the 1 matching blob.
+    for short_query in ["漢字", "桜"] {
+        BLOB_DECODES.with(|c| c.set(0));
+        let (hits, _) = reader.search_sessions(short_query, cancel.clone()).unwrap();
+        assert_eq!(hits.len(), 1, "short query {short_query:?}");
+        assert!(matches!(
+            hits[0].target,
+            crate::search::Target::Message { session, row: 0 } if session == match_blob
+        ));
+        assert_eq!(
+            BLOB_DECODES.with(Cell::get),
+            1,
+            "short query {short_query:?}"
+        );
+    }
+
+    // FTS5 special syntax characters must match literally without syntax errors.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("\"hello\" OR NOT * : - \\", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+
+    // Cancellation interrupts immediately and returns empty without error.
+    let (hits, truncated) = reader
+        .search_sessions("数据库迁移方案", Arc::new(AtomicBool::new(true)))
+        .unwrap();
+    assert!(!truncated);
+    assert!(hits.is_empty());
+}
+
+#[test]
+fn shared_search_external_sql_update_and_incremental_backfill() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("external_update.db");
+    let store = Store::open_natsu(&path).unwrap();
+
+    for i in 0..20 {
+        let id = store.create("codex", "/project").unwrap().id;
+        store
+            .shared_store_blocks(
+                id,
+                &[json!({"id":format!("u-{i}"),"role":"user","text":format!("历史记录 {i}")})],
+            )
+            .unwrap();
+    }
+    let target = store.create("codex", "/project").unwrap().id;
+    let target_orig = store.persisted_session_id(target).unwrap();
+    store
+        .shared_store_blocks(
+            target,
+            &[json!({"id":"t-1","role":"user","text":"旧版本的对话内容"})],
+        )
+        .unwrap();
+
+    // Simulate an external process (e.g. Tauri desktop app) updating blocks_json
+    // and updated_at directly via SQL without touching session_search_text.
+    let external_blocks =
+        json!([{"id":"t-1","role":"user","text":"外部进程写入的最新中文内容"}]).to_string();
+    store
+        .conn
+        .execute(
+            "UPDATE sessions SET blocks_json = ?1, updated_at = updated_at + 1000 WHERE id = ?2",
+            params![external_blocks, &target_orig],
+        )
+        .unwrap();
+
+    let reader = store.search_reader().unwrap().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+
+    // Read-only connection immediately finds the externally updated session via
+    // stale-session fallback, decoding only that 1 stale session (not the 20 synced ones).
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("外部进程写入的最新中文内容", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(matches!(
+        hits[0].target,
+        crate::search::Target::Message { session, row: 0 } if session == target
+    ));
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+
+    // Unmatched CJK query only falls back on the 1 stale session, never the 20 synced ones.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("不存在的词组测试", cancel.clone())
+        .unwrap();
+    assert!(hits.is_empty());
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+
+    // Incremental backfill brings the stale session back in sync.
+    assert_eq!(store.backfill_search_index_batch(10).unwrap(), 1);
+    assert_eq!(store.backfill_search_index_batch(10).unwrap(), 0);
+
+    // After backfill, unmatched CJK query decodes 0 blobs and matched query hits FTS5.
+    BLOB_DECODES.with(|c| c.set(0));
+    assert!(reader
+        .search_sessions("不存在的词组测试", cancel.clone())
+        .unwrap()
+        .0
+        .is_empty());
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("外部进程写入的最新中文内容", cancel)
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+}
+
+#[test]
+fn shared_search_read_only_legacy_db_without_fts_tables_falls_back_cleanly() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy_no_fts.db");
+    {
+        let store = Store::open_natsu(&path).unwrap();
+        let id = store.create("codex", "/project").unwrap().id;
+        store
+            .shared_store_blocks(
+                id,
+                &[json!({"id":"l-1","role":"user","text":"Legacy ASCII_needle and 中文回退验证"})],
+            )
+            .unwrap();
+        // Remove FTS tables to simulate a database last opened by an older version.
+        store
+            .conn
+            .execute_batch(
+                "DROP TRIGGER IF EXISTS session_search_text_ai;
+                 DROP TRIGGER IF EXISTS session_search_text_ad;
+                 DROP TRIGGER IF EXISTS session_search_text_au;
+                 DROP TABLE IF EXISTS session_search_fts;
+                 DROP TABLE IF EXISTS session_search_text;",
+            )
+            .unwrap();
+    }
+
+    let reader = Store::read_natsu(&path).unwrap();
+    assert!(!has_table(&reader.conn, "session_search_text").unwrap());
+    assert!(!has_table(&reader.conn, "session_search_fts").unwrap());
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (ascii_hits, _) = reader
+        .search_sessions("ASCII_needle", cancel.clone())
+        .unwrap();
+    assert_eq!(ascii_hits.len(), 1);
+
+    let (cjk_hits, _) = reader.search_sessions("中文回退验证", cancel).unwrap();
+    assert_eq!(cjk_hits.len(), 1);
+
+    // Still no DDL performed by read-only connection.
+    assert!(!has_table(&reader.conn, "session_search_text").unwrap());
+    assert!(!has_table(&reader.conn, "session_search_fts").unwrap());
+}
+
+#[test]
+fn shared_search_delete_session_removes_fts_and_text_entries() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("delete_fts.db");
+    let mut store = Store::open_natsu(&path).unwrap();
+    let id = store.create("codex", "/project").unwrap().id;
+    store
+        .shared_store_blocks(
+            id,
+            &[json!({"id":"d-1","role":"user","text":"即将删除的会话关键短语"})],
+        )
+        .unwrap();
+
+    let reader = store.search_reader().unwrap().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    assert_eq!(
+        reader
+            .search_sessions("即将删除的会话关键短语", cancel.clone())
+            .unwrap()
+            .0
+            .len(),
+        1
+    );
+
+    store.delete(id).unwrap();
+
+    let text_rows: i64 = store
+        .conn
+        .query_row("SELECT COUNT(*) FROM session_search_text", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(text_rows, 0);
+    let fts_rows: i64 = store
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM session_search_fts WHERE body MATCH '\"即将删除的会话关键短语\"'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(fts_rows, 0);
+    assert!(reader
+        .search_sessions("即将删除的会话关键短语", cancel)
+        .unwrap()
+        .0
+        .is_empty());
+}
+
+#[test]
+#[ignore]
+fn shared_search_1000_sessions_fts5_vs_legacy_benchmark() {
+    use std::sync::{atomic::AtomicBool, Arc};
+    use std::time::Instant;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bench_1000.db");
+    let store = Store::open_natsu(&path).unwrap();
+
+    // Seed 1,000 sessions (~130 KB each -> ~130 MB DB) in a transaction.
+    let filler_en =
+        "The quick brown fox jumps over the lazy dog in a long coding session. ".repeat(40);
+    let filler_zh =
+        "这是一段用于性能基准测试的历史对话内容，包含常规代码讨论与日志输出。".repeat(40);
+    let tx = store.conn.unchecked_transaction().unwrap();
+    for i in 0..1000usize {
+        let sid = format!("bench-session-{i:04}");
+        let mut blocks = Vec::with_capacity(20);
+        for t in 0..10 {
+            let extra = if i == 777 && t == 5 {
+                " rare_blob_needle_991 数据库迁移方案"
+            } else {
+                ""
+            };
+            blocks.push(json!({
+                "id": format!("u-{i}-{t}"),
+                "role": "user",
+                "text": format!("Session {i} turn {t} {filler_en}{extra}")
+            }));
+            blocks.push(json!({
+                "id": format!("a-{i}-{t}"),
+                "role": "assistant",
+                "text": format!("Reply {i} turn {t} {filler_zh}")
+            }));
+        }
+        let raw = serde_json::to_string(&blocks).unwrap();
+        let ts = 1_700_000_000_000i64 + i as i64;
+        tx.execute(
+            "INSERT INTO sessions(id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at,has_user_message)
+             VALUES(?1,'/project','codex','gpt-5','default',?2,?3,?4,?4,1)",
+            params![sid, format!("Bench {i}"), raw, ts],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+
+    let median_ms = |samples: &mut [f64]| -> f64 {
+        samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        samples[samples.len() / 2]
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+
+    // Measure legacy (without FTS5 tables) using a read-only connection on a copy
+    // with FTS tables dropped.
+    let legacy_path = dir.path().join("bench_1000_legacy.db");
+    std::fs::copy(&path, &legacy_path).unwrap();
+    {
+        let conn = Connection::open(&legacy_path).unwrap();
+        conn.execute_batch(
+            "DROP TRIGGER IF EXISTS session_search_text_ai;
+             DROP TRIGGER IF EXISTS session_search_text_ad;
+             DROP TRIGGER IF EXISTS session_search_text_au;
+             DROP TABLE IF EXISTS session_search_fts;
+             DROP TABLE IF EXISTS session_search_text;",
+        )
+        .unwrap();
+    }
+    let legacy_reader = Store::read_natsu(&legacy_path).unwrap();
+    let mut legacy_ascii = Vec::new();
+    let mut legacy_cjk = Vec::new();
+    for _ in 0..5 {
+        let t0 = Instant::now();
+        let (hits, _) = legacy_reader
+            .search_sessions("rare_blob_needle_991", cancel.clone())
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        legacy_ascii.push(t0.elapsed().as_secs_f64() * 1000.0);
+
+        let t1 = Instant::now();
+        let (hits, _) = legacy_reader
+            .search_sessions("数据库迁移方案", cancel.clone())
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        legacy_cjk.push(t1.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    // Backfill all 1,000 sessions into FTS5.
+    let backfill_start = Instant::now();
+    let mut total_backfilled = 0;
+    loop {
+        let n = store.backfill_search_index_batch(64).unwrap();
+        if n == 0 {
+            break;
+        }
+        total_backfilled += n;
+    }
+    let backfill_ms = backfill_start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(total_backfilled, 1000);
+
+    let fts_reader = store.search_reader().unwrap().unwrap();
+    let mut fts_ascii_cand = Vec::new();
+    let mut fts_cjk_cand = Vec::new();
+    let mut fts_ascii_e2e = Vec::new();
+    let mut fts_cjk_e2e = Vec::new();
+    for _ in 0..11 {
+        let t0 = Instant::now();
+        let _ = fts_reader
+            .shared_search_candidates("rare_blob_needle_991", false)
+            .unwrap();
+        fts_ascii_cand.push(t0.elapsed().as_secs_f64() * 1000.0);
+
+        let t1 = Instant::now();
+        let _ = fts_reader
+            .shared_search_candidates("数据库迁移方案", false)
+            .unwrap();
+        fts_cjk_cand.push(t1.elapsed().as_secs_f64() * 1000.0);
+
+        let t2 = Instant::now();
+        let (hits, _) = fts_reader
+            .search_sessions("rare_blob_needle_991", cancel.clone())
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        fts_ascii_e2e.push(t2.elapsed().as_secs_f64() * 1000.0);
+
+        let t3 = Instant::now();
+        let (hits, _) = fts_reader
+            .search_sessions("数据库迁移方案", cancel.clone())
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        fts_cjk_e2e.push(t3.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    let la = median_ms(&mut legacy_ascii);
+    let lc = median_ms(&mut legacy_cjk);
+    let fac = median_ms(&mut fts_ascii_cand);
+    let fcc = median_ms(&mut fts_cjk_cand);
+    let fae = median_ms(&mut fts_ascii_e2e);
+    let fce = median_ms(&mut fts_cjk_e2e);
+    let ascii_reduction = (1.0 - fae / la) * 100.0;
+    let cjk_reduction = (1.0 - fce / lc) * 100.0;
+    eprintln!(
+        "[bench 1000 sessions] backfill={backfill_ms:.1}ms\n\
+         ASCII: legacy_e2e={la:.2}ms -> fts5_cand={fac:.2}ms, fts5_e2e={fae:.2}ms ({ascii_reduction:.1}% reduction)\n\
+         CJK:   legacy_e2e={lc:.2}ms -> fts5_cand={fcc:.2}ms, fts5_e2e={fce:.2}ms ({cjk_reduction:.1}% reduction)"
+    );
+    assert!(fac < 5.0, "ASCII candidate recall median {fac:.2}ms >= 5ms");
+    assert!(fcc < 5.0, "CJK candidate recall median {fcc:.2}ms >= 5ms");
+    assert!(
+        ascii_reduction >= 95.0,
+        "ASCII reduction {ascii_reduction:.1}% < 95%"
+    );
+    assert!(
+        cjk_reduction >= 95.0,
+        "CJK reduction {cjk_reduction:.1}% < 95%"
+    );
+}

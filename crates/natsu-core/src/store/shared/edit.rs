@@ -230,6 +230,8 @@ impl Store {
             .ok_or("Missing source revision for edit")?;
         let next = &blocks[..edit.block_start];
         let older = self.shared_older(id)?.is_some_and(|older| older.users > 0);
+        let original = self.persisted_session_id(id)?;
+        let window_from = self.shared_window(id, &original)?;
         self.shared_store_blocks(id, next)?;
         self.shared_patch(
             id,
@@ -247,6 +249,9 @@ impl Store {
                 ),
             ],
         )?;
+        if window_from.is_none_or(|from| from == 0) {
+            self.refresh_search_index_timestamp(&original)?;
+        }
         if let Some(mut settings) = self.agent_settings(id)? {
             settings.turns.retain(|&row, _| row < edit.start);
             // The validated prefix already retains its original rich turn

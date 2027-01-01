@@ -23,7 +23,28 @@ CREATE TABLE IF NOT EXISTS workspace_intents (
     session_id TEXT NOT NULL, request_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL,
     PRIMARY KEY(session_id,request_id));
 CREATE TABLE IF NOT EXISTS checkout_ownership (
-    session_id TEXT PRIMARY KEY, summary TEXT NOT NULL);";
+    session_id TEXT PRIMARY KEY, summary TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS session_search_text (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    updated_at INTEGER NOT NULL,
+    body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS session_search_text_sync_idx
+    ON session_search_text (session_id, updated_at);
+CREATE VIRTUAL TABLE IF NOT EXISTS session_search_fts USING fts5(
+    body,
+    content='session_search_text',
+    content_rowid='rowid',
+    tokenize='trigram');
+CREATE TRIGGER IF NOT EXISTS session_search_text_ai AFTER INSERT ON session_search_text BEGIN
+    INSERT INTO session_search_fts(rowid, body) VALUES (new.rowid, new.body);
+END;
+CREATE TRIGGER IF NOT EXISTS session_search_text_ad AFTER DELETE ON session_search_text BEGIN
+    INSERT INTO session_search_fts(session_search_fts, rowid, body) VALUES('delete', old.rowid, old.body);
+END;
+CREATE TRIGGER IF NOT EXISTS session_search_text_au AFTER UPDATE OF body ON session_search_text WHEN old.body != new.body BEGIN
+    INSERT INTO session_search_fts(session_search_fts, rowid, body) VALUES('delete', old.rowid, old.body);
+    INSERT INTO session_search_fts(rowid, body) VALUES (new.rowid, new.body);
+END;";
 
 const TEAM_TABLES: &str = "CREATE TABLE IF NOT EXISTS worktree_removals (
    path TEXT PRIMARY KEY,

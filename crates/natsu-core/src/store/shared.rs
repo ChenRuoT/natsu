@@ -4,6 +4,7 @@ mod accounts;
 pub(super) mod blocks;
 mod edit;
 mod index;
+mod search_index;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -64,6 +65,8 @@ pub(super) struct Shared {
     read_only: bool,
     /// The WAL size last reported while it keeps growing, in bytes.
     wal_reported: Cell<u64>,
+    /// Background non-blocking backfill for `session_search_text` / `session_search_fts`.
+    _search_backfill: Option<search_index::SearchBackfillHandle>,
 }
 
 impl Shared {
@@ -604,6 +607,11 @@ impl Store {
             // the team sidebar work on a file only GPUI has opened since.
             super::teams::ensure_shared_schema(&conn, &columns)?;
         }
+        let search_backfill = (!read_only
+            && !memory
+            && has_table(&conn, "session_search_text")?
+            && has_table(&conn, "session_search_fts")?)
+        .then(|| search_index::SearchBackfillHandle::spawn(path.to_path_buf()));
         let (extras, extras_db) = settings::open(path, read_only)?;
         let store = Self {
             conn,
@@ -631,6 +639,7 @@ impl Store {
                 }),
                 read_only,
                 wal_reported: Cell::new(0),
+                _search_backfill: search_backfill,
             }),
         };
         // Register only identities here. No blocks_json is read at startup.
@@ -1838,13 +1847,17 @@ impl Store {
     /// store remembers about the chat, once that transaction commits.
     pub(super) fn shared_store_blocks(&self, id: i64, blocks: &[Value]) -> Result<(), String> {
         let original = self.persisted_session_id(id)?;
-        let (has_user, draft) = if let Some(from) = self.shared_window(id, &original)? {
+        let window_from = self.shared_window(id, &original)?;
+        let mut indexed_just_now = false;
+        let (has_user, draft) = if let Some(from) = window_from {
             self.shared_store_indexed_blocks(&original, from, blocks)?;
             self.shared_indexed_user_flags(&original)?
         } else {
             let raw = encode(&blocks)?;
             if raw.len() < index::LONG || !self.shared_index_grown(id, &original, blocks)? {
                 self.shared_patch(id, &[("blocks_json", json!(raw))])?;
+            } else {
+                indexed_just_now = true;
             }
             (
                 blocks.iter().any(|b| b["role"] == "user"),
@@ -1859,7 +1872,11 @@ impl Store {
                 ("has_user_message", json!(has_user)),
                 ("is_draft", json!(draft)),
             ],
-        )
+        )?;
+        if !indexed_just_now && window_from.is_none_or(|from| from == 0) {
+            self.sync_search_index_from_blocks(&original, blocks)?;
+        }
+        Ok(())
     }
     fn shared_indexed_user_flags(&self, original: &str) -> Result<(bool, bool), String> {
         // Blocks before the window count too, and were never read.
@@ -2161,6 +2178,9 @@ impl Store {
             })
             .transpose()?;
         let next_queue = self.shared_finish_write_metadata(id, &original, rows, message_id)?;
+        if indexed_from.is_none() {
+            self.refresh_search_index_timestamp(&original)?;
+        }
         self.commit_chat_write(id, tx)?;
         // Saved: nothing below may fail, or read the database again.
         cache.keep();
@@ -2525,6 +2545,7 @@ impl Store {
         let cache = ChatCacheRollback::new(shared);
         let tx = sql(self.conn.unchecked_transaction())?;
         for (table, column) in [
+            ("session_search_text", "session_id"),
             ("session_reminders", "session_id"),
             ("mono_blocks", "session_id"),
             ("mono_turns", "session_id"),
@@ -2915,6 +2936,11 @@ impl Store {
         query: &str,
         has_mono_blocks: bool,
     ) -> Result<SearchCandidates, String> {
+        if has_table(&self.conn, "session_search_text")?
+            && has_table(&self.conn, "session_search_fts")?
+        {
+            return self.shared_search_candidates_indexed(query, has_mono_blocks);
+        }
         let Some(token) = search_prefilter_token(query) else {
             let mut indexed = HashSet::new();
             if has_mono_blocks {
