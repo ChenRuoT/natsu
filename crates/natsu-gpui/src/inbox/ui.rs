@@ -1045,6 +1045,19 @@ impl Inbox {
                                             }
                                         })),
                                 )
+                                .child(
+                                    icon_action("inbox-add-to-board", tr("Add to board"), "kanban")
+                                        .border_1()
+                                        .border_color(content(0.12))
+                                        .when(self.detail_loading || self.details.is_none(), |d| {
+                                            d.opacity(0.4)
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if !this.detail_loading && this.details.is_some() {
+                                                this.add_to_board(cx);
+                                            }
+                                        })),
+                                )
                             })
                             .when(!is_pr && item.project_path.is_empty(), |d| {
                                 d.child(

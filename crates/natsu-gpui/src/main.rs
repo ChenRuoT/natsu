@@ -47,6 +47,7 @@ mod image_memory;
 mod inbox;
 mod ink_field;
 mod input;
+mod kanban;
 mod keyboard_focus;
 mod markdown;
 mod markdown_model;

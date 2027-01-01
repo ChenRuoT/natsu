@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum AppView {
+    Board,
     Inbox,
     Notes,
     Automations,
@@ -15,6 +16,7 @@ pub(crate) enum AppView {
 impl AppView {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Board => natsu_core::i18n::tr("Board"),
             Self::Inbox => natsu_core::i18n::tr("Inbox"),
             Self::Notes => natsu_core::i18n::tr("Notes"),
             Self::Automations => natsu_core::i18n::tr("Automations"),
@@ -22,6 +24,7 @@ impl AppView {
     }
     pub fn icon(self) -> &'static str {
         match self {
+            Self::Board => "kanban",
             Self::Inbox => "inbox",
             Self::Notes => "note",
             Self::Automations => "zap",
@@ -104,6 +107,7 @@ pub(crate) struct Workspace {
     pub sidebar_notes_visible: bool,
     pub sidebar_automations_visible: bool,
     pub sidebar_inbox_visible: bool,
+    pub sidebar_board_visible: bool,
     pub sidebar_activity_visible: bool,
     /// The inset right panel: open state, tab, width and tab order.
     pub right_panel_open: bool,
@@ -358,6 +362,7 @@ impl Default for Workspace {
             sidebar_notes_visible: true,
             sidebar_automations_visible: true,
             sidebar_inbox_visible: true,
+            sidebar_board_visible: true,
             sidebar_activity_visible: true,
             right_panel_open: false,
             right_panel_tab: Default::default(),

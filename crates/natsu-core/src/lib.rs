@@ -21,6 +21,7 @@ pub mod i18n;
 pub mod image_annotation;
 pub mod inbox;
 pub mod instance;
+pub mod kanban;
 pub mod keep_awake;
 pub mod merged_worktree;
 pub mod mobile;

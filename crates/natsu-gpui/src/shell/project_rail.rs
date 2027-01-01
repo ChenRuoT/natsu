@@ -775,12 +775,14 @@ impl Shell {
             })
             .children(
                 [
+                    ("Board", "kanban"),
                     ("Inbox", "inbox"),
                     ("Notes", "file"),
                     ("Automations", "zap"),
                 ]
                 .into_iter()
                 .filter(|(label, _)| match *label {
+                    "Board" => self.workspace.sidebar_board_visible,
                     "Inbox" => self.workspace.sidebar_inbox_visible,
                     "Notes" => {
                         self.workspace.preferences.notes && self.workspace.sidebar_notes_visible
@@ -827,6 +829,7 @@ impl Shell {
                             d.child(div().size(px(8.)).rounded_full().bg(accent_color()))
                         })
                         .on_click(cx.listener(move |this, _, w, cx| match label {
+                            "Board" => this.open_board(w, cx),
                             "Inbox" => this.open_inbox(w, cx),
                             "Notes" => this.open_notes(w, cx),
                             "Automations" => this.open_automations(w, cx),
@@ -1008,6 +1011,10 @@ impl Shell {
             .children(
                 [
                     (
+                        workspace::AppView::Board,
+                        self.workspace.sidebar_board_visible,
+                    ),
+                    (
                         workspace::AppView::Inbox,
                         self.workspace.sidebar_inbox_visible,
                     ),
@@ -1031,6 +1038,7 @@ impl Shell {
                     };
                     icon_button(
                         match view {
+                            workspace::AppView::Board => "rail-board",
                             workspace::AppView::Inbox => "rail-inbox",
                             workspace::AppView::Notes => "rail-notes",
                             workspace::AppView::Automations => "rail-automations",
@@ -1057,6 +1065,7 @@ impl Shell {
                             this.close_app_view(w, cx);
                         } else {
                             match view {
+                                workspace::AppView::Board => this.open_board(w, cx),
                                 workspace::AppView::Inbox => this.open_inbox(w, cx),
                                 workspace::AppView::Notes => this.open_notes(w, cx),
                                 workspace::AppView::Automations => this.open_automations(w, cx),

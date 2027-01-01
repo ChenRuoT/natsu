@@ -245,6 +245,7 @@ fn icon_body(path: &str) -> Option<&'static str> {
         "circle-dashed" => {
             "<path d='M12 3a9 9 0 0 1 4.5 1.2m3.3 3.3A9 9 0 0 1 21 12m-1.2 4.5a9 9 0 0 1-3.3 3.3M12 21a9 9 0 0 1-4.5-1.2m-3.3-3.3A9 9 0 0 1 3 12m1.2-4.5a9 9 0 0 1 3.3-3.3'/>"
         }
+        "kanban" => "<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M9 4v16M15 4v10'/>",
         "annotate-rect" => "<rect x='4' y='5' width='16' height='14' rx='2'/>",
         "annotate-ellipse" => "<ellipse cx='12' cy='12' rx='8.5' ry='6.5'/>",
         "annotate-arrow" => "<path d='M5 19 19 5M11 5h8v8'/>",

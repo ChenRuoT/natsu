@@ -652,6 +652,10 @@ impl Shell {
                 .icon("inbox")
                 .toggle(self.workspace.sidebar_inbox_visible)
                 .into(),
+            MenuAction::new("sidebar-board", tr("Board"))
+                .icon("kanban")
+                .toggle(self.workspace.sidebar_board_visible)
+                .into(),
             MenuAction::new("sidebar-monos", "Monos")
                 .icon("ghost")
                 .toggle(self.workspace.preferences.monos)
@@ -675,6 +679,7 @@ impl Shell {
             "sidebar-notes" => &mut self.workspace.sidebar_notes_visible,
             "sidebar-automations" => &mut self.workspace.sidebar_automations_visible,
             "sidebar-inbox" => &mut self.workspace.sidebar_inbox_visible,
+            "sidebar-board" => &mut self.workspace.sidebar_board_visible,
             "sidebar-monos" => &mut self.workspace.preferences.monos,
             "sidebar-activity" => &mut self.workspace.sidebar_activity_visible,
             "compact-session-cards" => &mut self.workspace.compact_session_cards,
@@ -787,11 +792,13 @@ impl Shell {
                     ("Inbox", "inbox"),
                     ("Notes", "note"),
                     ("Automations", "zap"),
+                    ("Board", "kanban"),
                 ]
                 .into_iter()
                 .filter(|(label, _)| match *label {
                     // Only the Focused layout lists New here.
                     "New" => focused,
+                    "Board" => self.workspace.sidebar_board_visible,
                     "Notes" => {
                         self.workspace.preferences.notes && self.workspace.sidebar_notes_visible
                     }
@@ -889,6 +896,7 @@ impl Shell {
                         )
                         .on_click(cx.listener(move |this, _, window, cx| match label {
                             "New" => this.new_chat(window, cx),
+                            "Board" => this.open_board(window, cx),
                             "Inbox" => this.open_inbox(window, cx),
                             "Notes" => this.open_notes(window, cx),
                             "Automations" => this.open_automations(window, cx),

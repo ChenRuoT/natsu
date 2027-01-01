@@ -1,0 +1,25 @@
+//! Simplified Chinese translations for the GPUI Kanban board view.
+
+pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("To do", "待办"),
+    ("Auto-run: On", "自动运行：开"),
+    ("Auto-run: Off", "自动运行：关"),
+    ("Max parallel", "最大并行数"),
+    ("Gather active sessions", "收集活跃会话"),
+    ("New card", "新建卡片"),
+    ("Edit card", "编辑卡片"),
+    ("Card title", "卡片标题"),
+    ("Fix login timeout", "修复登录超时"),
+    ("Agent prompt", "Agent 提示词"),
+    ("Prompt", "提示词"),
+    ("Describe the task for the agent…", "描述交给 Agent 的任务…"),
+    ("Worktree path (optional)", "工作树路径（可选）"),
+    ("Leave blank to use project folder", "留空以使用项目文件夹"),
+    ("Issue URL (optional)", "Issue 链接（可选）"),
+    ("Worktree path", "工作树路径"),
+    ("Issue URL", "Issue 链接"),
+    ("Enter a card title", "请输入卡片标题"),
+    ("Drop a card here", "将卡片拖放到此处"),
+    ("{count} cards", "{count} 张卡片"),
+    ("Add to board", "添加到看板"),
+];

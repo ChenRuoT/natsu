@@ -3,6 +3,7 @@ mod antigravity_turns;
 pub use antigravity_turns::time_last_turn as time_last_antigravity_turn;
 mod app_access;
 mod contributions;
+mod kanban;
 mod managed_sessions;
 mod monocode_import;
 mod monos;
