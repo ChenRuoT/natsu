@@ -582,24 +582,31 @@ fn unlocks_the_lead_checkout_in_worktree_mode_locks_member_worktrees_and_guards_
         engine.submission_error(&host, "outsider-lead", false, false),
         None
     );
-    assert!(engine
+    let wt_refusal = engine
         .submission_error(&host, "outsider-wt", false, false)
-        .unwrap()
-        .contains("active swarm member"));
-    assert!(engine
+        .unwrap();
+    assert!(wt_refusal.message.contains("active swarm member"));
+    assert_eq!(wt_refusal.checkout_cwd, "/wt/parser");
+    assert_eq!(wt_refusal.lead_id, "lead");
+    assert!(!wt_refusal.can_switch_to_plan);
+    let wt_plan_refusal = engine
         .submission_error(&host, "outsider-wt", false, true)
-        .unwrap()
-        .contains("active swarm member"));
+        .unwrap();
+    assert!(wt_plan_refusal.message.contains("active swarm member"));
     assert_eq!(engine.submission_error(&host, "lead", false, false), None);
 
     // Shared-folder mode keeps the lead checkout write-locked, while allowing Plan turns.
     let (shared, mut host) = started(proposal(), Fake::shared());
     assert_eq!(host.called("enable:lead:/repo:true"), 1);
     host.set_session(session("outsider-shared", "/repo/src"));
-    assert!(shared
+    let shared_refusal = shared
         .submission_error(&host, "outsider-shared", false, false)
-        .unwrap()
-        .contains("active swarm"));
+        .unwrap();
+    assert!(shared_refusal.message.contains("shared-folder mode"));
+    assert!(shared_refusal.message.contains("/repo"));
+    assert_eq!(shared_refusal.checkout_cwd, "/repo");
+    assert_eq!(shared_refusal.lead_id, "lead");
+    assert!(shared_refusal.can_switch_to_plan);
     assert_eq!(
         shared.submission_error(&host, "outsider-shared", false, true),
         None
@@ -957,8 +964,10 @@ fn a_failed_lead_turn_pauses_the_swarm_and_resume_delivers_the_wake_again() {
         "{error}"
     );
     assert_eq!(
-        engine.submission_error(&host, "lead", false, false),
-        Some("Resume or stop the swarm before sending the lead another turn.")
+        engine
+            .submission_error(&host, "lead", false, false)
+            .map(|r| r.message),
+        Some("Resume or stop the swarm before sending the lead another turn.".into())
     );
 
     engine.resume(&mut host, "plan").unwrap();

@@ -207,4 +207,21 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "This checkout has an active swarm in shared-folder mode. Stop it or switch to Plan mode before starting independent work.",
         "此检出中有一个共享文件夹模式的 Swarm 正在运行。请先停止它或切换到计划模式，再开始独立工作。",
     ),
+    (
+        "Worktree {path} belongs to an active swarm member of “{title}”. Stop or finish the swarm before starting independent work here.",
+        "工作树 {path} 属于运行中的 Swarm「{title}」的成员。请先停止或完成该 Swarm，再在这里开始独立工作。",
+    ),
+    (
+        "Worktree {path} belongs to an active swarm member. Stop or finish the swarm before starting independent work here.",
+        "工作树 {path} 属于运行中的 Swarm 成员。请先停止或完成 Swarm，再在这里开始独立工作。",
+    ),
+    (
+        "Swarm “{title}” controls {path} in shared-folder mode. Stop it or switch to Plan mode before starting independent work.",
+        "Swarm「{title}」正在以共享文件夹模式控制 {path}。请先停止它或切换到计划模式，再开始独立工作。",
+    ),
+    (
+        "An active swarm controls {path} in shared-folder mode. Stop it or switch to Plan mode before starting independent work.",
+        "一个运行中的 Swarm 正在以共享文件夹模式控制 {path}。请先停止它或切换到计划模式，再开始独立工作。",
+    ),
+    ("Open swarm", "打开 Swarm"),
 ];

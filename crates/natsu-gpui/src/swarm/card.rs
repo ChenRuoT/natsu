@@ -62,6 +62,10 @@ pub(crate) enum SwarmCommand {
         run: String,
         session_id: String,
     },
+    /// Open or focus the Swarm's lead conversation from a conflict notice.
+    OpenLead {
+        lead_id: String,
+    },
     /// Load the lead's saved swarms into the engine; one that was active
     /// when Natsu stopped comes back paused, ready to resume.
     Hydrate,

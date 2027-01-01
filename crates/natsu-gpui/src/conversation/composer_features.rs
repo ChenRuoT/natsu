@@ -469,7 +469,18 @@ impl Conversation {
     }
 
     fn swarm_notice_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (notice, plan) = self.swarm_send_notice(cx)?;
+        let refusal = self.swarm_send_notice(cx)?;
+        let text = format_swarm_refusal(&refusal);
+        let plan = refusal.can_switch_to_plan;
+        let open_lead = (!refusal.lead_id.is_empty()
+            && matches!(
+                refusal.kind,
+                natsu_core::swarm::SwarmRefusalKind::SharedFolder
+                    | natsu_core::swarm::SwarmRefusalKind::MemberWorktree
+                    | natsu_core::swarm::SwarmRefusalKind::MemberSession
+            ))
+        .then(|| refusal.lead_id.clone());
+        let has_actions = open_lead.is_some() || plan;
         Some(
             div()
                 .debug_selector(|| "composer-swarm-notice".into())
@@ -487,30 +498,71 @@ impl Conversation {
                 .bg(content(0.03))
                 .text_size(px(12.))
                 .text_color(content(0.75))
-                .child(div().flex_1().min_w_0().child(tr(notice)))
-                .when(plan, |d| {
+                .child(div().flex_1().min_w_0().child(text))
+                .when(has_actions, |d| {
                     d.child(
                         div()
-                            .id("swarm-notice-plan")
-                            .role(Role::Button)
-                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
                             .flex_shrink_0()
-                            .px_2()
-                            .py(px(2.))
-                            .rounded_md()
-                            .border_1()
-                            .border_color(content(0.12))
-                            .bg(content(0.04))
-                            .text_size(px(11.))
-                            .text_color(content(0.85))
-                            .hover(|s| s.bg(content(0.09)).text_color(content(1.)))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.enable_mode("plan", cx);
-                                window.focus(&this.input.focus_handle(cx), cx);
-                            }))
-                            .child(tr("Plan mode")),
+                            .when_some(open_lead, |actions, lead_id| {
+                                actions.child(
+                                    div()
+                                        .id("swarm-notice-open")
+                                        .role(Role::Button)
+                                        .cursor_pointer()
+                                        .flex_shrink_0()
+                                        .px_2()
+                                        .py(px(2.))
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(content(0.12))
+                                        .bg(content(0.04))
+                                        .text_size(px(11.))
+                                        .text_color(content(0.85))
+                                        .hover(|s| s.bg(content(0.09)).text_color(content(1.)))
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
+                                        .on_click(cx.listener(move |_, _, _, cx| {
+                                            cx.stop_propagation();
+                                            cx.emit(SwarmEvent(
+                                                crate::swarm::SwarmCommand::OpenLead {
+                                                    lead_id: lead_id.clone(),
+                                                },
+                                            ));
+                                        }))
+                                        .child(tr("Open swarm")),
+                                )
+                            })
+                            .when(plan, |actions| {
+                                actions.child(
+                                    div()
+                                        .id("swarm-notice-plan")
+                                        .role(Role::Button)
+                                        .cursor_pointer()
+                                        .flex_shrink_0()
+                                        .px_2()
+                                        .py(px(2.))
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(content(0.12))
+                                        .bg(content(0.04))
+                                        .text_size(px(11.))
+                                        .text_color(content(0.85))
+                                        .hover(|s| s.bg(content(0.09)).text_color(content(1.)))
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            cx.stop_propagation();
+                                            this.enable_mode("plan", cx);
+                                            window.focus(&this.input.focus_handle(cx), cx);
+                                        }))
+                                        .child(tr("Plan mode")),
+                                )
+                            }),
                     )
                 })
                 .into_any_element(),
@@ -1517,8 +1569,8 @@ impl Conversation {
 
     /// A swarm refuses this user turn (a member, a paused lead, a checkout
     /// a member or a shared-folder swarm owns).
-    fn swarm_refusal(&self, cx: &gpui::App) -> Option<&'static str> {
-        if self.is_remote() {
+    fn swarm_refusal(&self, cx: &gpui::App) -> Option<natsu_core::swarm::SwarmRefusal> {
+        if self.is_remote() || self.settings.mono.is_some() {
             return None;
         }
         let checkout = self.swarm_checkout();
@@ -1527,38 +1579,91 @@ impl Conversation {
     }
 
     /// What a running swarm would refuse of a send from here, shown before
-    /// sending (the desktop's `submissionBlocked`), and whether Plan mode
-    /// would be let through (its `planSubmissionBlocked` is empty).
-    pub(crate) fn swarm_send_notice(&self, cx: &gpui::App) -> Option<(&'static str, bool)> {
+    /// sending (the desktop's `submissionBlocked`), including the conflicting
+    /// Swarm's title, checkout path, lead session ID, and whether Plan mode
+    /// would be let through.
+    pub(crate) fn swarm_send_notice(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<natsu_core::swarm::SwarmRefusal> {
         if self.is_remote() || self.settings.mono.is_some() || self.swarm_selected {
             return None;
         }
         let checkout = self.swarm_checkout();
         let plan = self.settings.plan;
         let read_only = plan || self.settings.access == AccessMode::ReadOnly;
-        let notice =
+        let mut refusal =
             crate::swarm::host::submission_error(cx, self.summary.id, checkout, read_only)?;
-        let switch = !read_only
+        refusal.can_switch_to_plan = !read_only
             && crate::swarm::host::submission_error(cx, self.summary.id, checkout, true).is_none();
-        Some((notice, switch))
+        Some(refusal)
     }
 
     /// Refuse a user send a swarm does not allow; the typed text stays.
-    pub(super) fn refuse_for_swarm(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn refuse_for_swarm(&mut self, cx: &mut Context<Self>) -> bool {
         if self.swarm_selected {
             return false;
         }
-        let Some(error) = self.swarm_refusal(cx) else {
+        let Some(refusal) = self.swarm_refusal(cx) else {
             return false;
         };
-        self.status = tr(error).into();
+        self.status = format_swarm_refusal(&refusal);
         cx.notify();
         true
+    }
+
+    #[cfg(test)]
+    pub(crate) fn status_text(&self) -> &str {
+        &self.status
     }
 
     /// The lead's prompt carries the swarm's runtime while it leads one.
     pub(super) fn swarm_lead_prompt(&self, text: &str, cx: &gpui::App) -> Option<String> {
         crate::swarm::host::lead_prompt(cx, self.summary.id, &self.summary.provider, text)
+    }
+}
+
+/// Localized text for a Swarm send refusal, naming the conflicting Swarm and
+/// checkout directory when available.
+pub(crate) fn format_swarm_refusal(refusal: &natsu_core::swarm::SwarmRefusal) -> String {
+    let title = refusal.title.trim();
+    match refusal.kind {
+        natsu_core::swarm::SwarmRefusalKind::MemberSession => tr(
+            "This agent is a Swarm member. Post to it on the Swarm board, or stop the swarm first.",
+        )
+        .to_owned(),
+        natsu_core::swarm::SwarmRefusalKind::PausedLead => {
+            tr("Resume or stop the swarm before sending the lead another turn.").to_owned()
+        }
+        natsu_core::swarm::SwarmRefusalKind::LeadCheckoutMoved => {
+            tr("Return the lead to its checkout or stop the swarm first.").to_owned()
+        }
+        natsu_core::swarm::SwarmRefusalKind::MemberWorktree => {
+            if !title.is_empty() {
+                tr_fmt(
+                    "Worktree {path} belongs to an active swarm member of “{title}”. Stop or finish the swarm before starting independent work here.",
+                    &[("path", &refusal.checkout_cwd), ("title", &title)],
+                )
+            } else {
+                tr_fmt(
+                    "Worktree {path} belongs to an active swarm member. Stop or finish the swarm before starting independent work here.",
+                    &[("path", &refusal.checkout_cwd)],
+                )
+            }
+        }
+        natsu_core::swarm::SwarmRefusalKind::SharedFolder => {
+            if !title.is_empty() {
+                tr_fmt(
+                    "Swarm “{title}” controls {path} in shared-folder mode. Stop it or switch to Plan mode before starting independent work.",
+                    &[("title", &title), ("path", &refusal.checkout_cwd)],
+                )
+            } else {
+                tr_fmt(
+                    "An active swarm controls {path} in shared-folder mode. Stop it or switch to Plan mode before starting independent work.",
+                    &[("path", &refusal.checkout_cwd)],
+                )
+            }
+        }
     }
 }
 
