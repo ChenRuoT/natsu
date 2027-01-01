@@ -2,6 +2,7 @@
 //! these up by (context, text) before falling back to the plain table.
 
 pub(super) const ENTRIES: &[(&str, &str, &str)] = &[
+    ("inbox status", "Open", "开放中"),
     // The old and new sides of a diff, as column headings.
     ("diff side", "Old", "旧"),
     ("diff side", "New", "新"),
