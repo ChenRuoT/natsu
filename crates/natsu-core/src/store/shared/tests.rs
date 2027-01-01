@@ -1473,6 +1473,7 @@ fn shared_search_prefilters_non_matching_blob_and_indexed_sessions() {
         )
         .unwrap();
 
+    store.backfill_search_index_batch(1000).unwrap();
     let reader = store.search_reader().unwrap().unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
 
@@ -1586,6 +1587,7 @@ fn shared_search_preserves_unicode_literals_tools_split_rows_and_exclusions() {
         .unwrap();
     store.set_archived(archived_id, true).unwrap();
 
+    store.backfill_search_index_batch(1000).unwrap();
     let reader = store.search_reader().unwrap().unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
 
@@ -1702,6 +1704,331 @@ fn multiple_drafts_migrate_and_reopen_per_session() {
 }
 
 #[test]
+fn shared_search_fts5_cjk_short_queries_and_special_syntax() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fts5_cjk.db");
+    let store = Store::open_natsu(&path).unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
+
+    // 40 unrelated blob sessions.
+    for i in 0..40 {
+        let id = store.create("codex", "/project").unwrap().id;
+        store
+            .shared_store_blocks(
+                id,
+                &[
+                    json!({"id":format!("u-{i}"),"role":"user","text":format!("无关的历史对话内容 {i}")}),
+                    json!({"id":format!("a-{i}"),"role":"assistant","text":format!("普通英文回复 {i}")}),
+                ],
+            )
+            .unwrap();
+    }
+    // 10 unrelated indexed sessions.
+    for i in 0..10 {
+        let id = store.create("codex", "/project").unwrap().id;
+        let original = store.persisted_session_id(id).unwrap();
+        store
+            .conn
+            .execute("INSERT INTO mono_transcripts VALUES(?1)", [&original])
+            .unwrap();
+        store
+            .shared_store_blocks(
+                id,
+                &[json!({"id":format!("mu-{i}"),"role":"user","text":format!("索引对话 {i}")})],
+            )
+            .unwrap();
+    }
+
+    // Matching blob session with 3+ char CJK, 1-2 char CJK, and FTS5 special syntax chars.
+    let match_blob = store.create("codex", "/project").unwrap().id;
+    store
+        .shared_store_blocks(
+            match_blob,
+            &[
+                json!({"id":"cb-u","role":"user","text":"讨论数据库迁移方案与漢字还有桜以及 say \"hello\" OR NOT * : - \\ 100%_literal"}),
+                json!({"id":"cb-r","role":"reasoning","text":"仅在思考过程中出现的秘密词组"}),
+            ],
+        )
+        .unwrap();
+
+    // Matching indexed session with 3+ char CJK.
+    let match_indexed = store.create("codex", "/project").unwrap().id;
+    let match_indexed_orig = store.persisted_session_id(match_indexed).unwrap();
+    store
+        .conn
+        .execute(
+            "INSERT INTO mono_transcripts VALUES(?1)",
+            [&match_indexed_orig],
+        )
+        .unwrap();
+    store
+        .shared_store_blocks(
+            match_indexed,
+            &[json!({"id":"ci-u","role":"user","text":"使用分布式事务索引加速检索"})],
+        )
+        .unwrap();
+
+    store.backfill_search_index_batch(1000).unwrap();
+    let reader = store.search_reader().unwrap().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+
+    // 3+ char pure CJK in blob session hits FTS5 and decodes only that 1 blob.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, truncated) = reader
+        .search_sessions("数据库迁移方案", cancel.clone())
+        .unwrap();
+    assert!(!truncated);
+    assert_eq!(hits.len(), 1);
+    assert!(matches!(
+        hits[0].target,
+        crate::search::Target::Message { session, row: 0 } if session == match_blob
+    ));
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+
+    // Unmatched 3+ char pure CJK decodes zero blobs.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("完全不存在的中文短语", cancel.clone())
+        .unwrap();
+    assert!(hits.is_empty());
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    // Reasoning-only CJK text is excluded from session_search_text and decodes zero blobs.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("仅在思考过程中出现的秘密词组", cancel.clone())
+        .unwrap();
+    assert!(hits.is_empty());
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    // 3+ char pure CJK in indexed session decodes zero blobs.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("分布式事务索引", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(matches!(
+        hits[0].target,
+        crate::search::Target::Message { session, row: 0 } if session == match_indexed
+    ));
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    // 2-char and 1-char CJK queries use the compact short filter
+    // and decode only the 1 matching blob.
+    for short_query in ["漢字", "桜"] {
+        BLOB_DECODES.with(|c| c.set(0));
+        let (hits, _) = reader.search_sessions(short_query, cancel.clone()).unwrap();
+        assert_eq!(hits.len(), 1, "short query {short_query:?}");
+        assert!(matches!(
+            hits[0].target,
+            crate::search::Target::Message { session, row: 0 } if session == match_blob
+        ));
+        assert_eq!(
+            BLOB_DECODES.with(Cell::get),
+            1,
+            "short query {short_query:?}"
+        );
+    }
+
+    // FTS5 special syntax characters must match literally without syntax errors.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("\"hello\" OR NOT * : - \\", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+
+    // Cancellation interrupts immediately and returns empty without error.
+    let (hits, truncated) = reader
+        .search_sessions("数据库迁移方案", Arc::new(AtomicBool::new(true)))
+        .unwrap();
+    assert!(!truncated);
+    assert!(hits.is_empty());
+}
+
+#[test]
+fn shared_search_external_sql_update_and_incremental_backfill() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("external_update.db");
+    let store = Store::open_natsu(&path).unwrap();
+
+    for i in 0..20 {
+        let id = store.create("codex", "/project").unwrap().id;
+        store
+            .shared_store_blocks(
+                id,
+                &[json!({"id":format!("u-{i}"),"role":"user","text":format!("历史记录 {i}")})],
+            )
+            .unwrap();
+    }
+    let target = store.create("codex", "/project").unwrap().id;
+    let target_orig = store.persisted_session_id(target).unwrap();
+    store
+        .shared_store_blocks(
+            target,
+            &[json!({"id":"t-1","role":"user","text":"旧版本的对话内容"})],
+        )
+        .unwrap();
+
+    store.backfill_search_index_batch(1000).unwrap();
+    // Simulate an external process (e.g. Tauri desktop app) updating blocks_json
+    // and updated_at directly via SQL without touching session_search_text.
+    let external_blocks =
+        json!([{"id":"t-1","role":"user","text":"外部进程写入的最新中文内容"}]).to_string();
+    store
+        .conn
+        .execute(
+            "UPDATE sessions SET blocks_json = ?1, updated_at = updated_at + 1000 WHERE id = ?2",
+            params![external_blocks, &target_orig],
+        )
+        .unwrap();
+
+    let reader = store.search_reader().unwrap().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+
+    // Read-only connection immediately finds the externally updated session via
+    // stale-session fallback, decoding only that 1 stale session (not the 20 synced ones).
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("外部进程写入的最新中文内容", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(matches!(
+        hits[0].target,
+        crate::search::Target::Message { session, row: 0 } if session == target
+    ));
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+
+    // Unmatched CJK query only falls back on the 1 stale session, never the 20 synced ones.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("不存在的词组测试", cancel.clone())
+        .unwrap();
+    assert!(hits.is_empty());
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+
+    // Incremental backfill brings the stale session back in sync.
+    assert_eq!(store.backfill_search_index_batch(10).unwrap(), 1);
+    assert_eq!(store.backfill_search_index_batch(10).unwrap(), 0);
+
+    // After backfill, unmatched CJK query decodes 0 blobs and matched query hits FTS5.
+    BLOB_DECODES.with(|c| c.set(0));
+    assert!(reader
+        .search_sessions("不存在的词组测试", cancel.clone())
+        .unwrap()
+        .0
+        .is_empty());
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, _) = reader
+        .search_sessions("外部进程写入的最新中文内容", cancel)
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+}
+
+#[test]
+fn shared_search_read_only_legacy_db_without_fts_tables_falls_back_cleanly() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy_no_fts.db");
+    {
+        let store = Store::open_natsu(&path).unwrap();
+        let id = store.create("codex", "/project").unwrap().id;
+        store
+            .shared_store_blocks(
+                id,
+                &[json!({"id":"l-1","role":"user","text":"Legacy ASCII_needle and 中文回退验证"})],
+            )
+            .unwrap();
+        // Remove FTS tables to simulate a database last opened by an older version.
+        store
+            .conn
+            .execute_batch(
+                "DROP TRIGGER IF EXISTS session_search_dirty;
+                 DROP TRIGGER IF EXISTS session_search_text_ad;
+                 DROP TRIGGER IF EXISTS session_search_text_au;
+                 DROP TABLE IF EXISTS session_search_fts;
+                 DROP TABLE IF EXISTS session_search_text;",
+            )
+            .unwrap();
+    }
+
+    let reader = Store::read_natsu(&path).unwrap();
+    assert!(!has_table(&reader.conn, "session_search_text").unwrap());
+    assert!(!has_table(&reader.conn, "session_search_fts").unwrap());
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (ascii_hits, _) = reader
+        .search_sessions("ASCII_needle", cancel.clone())
+        .unwrap();
+    assert_eq!(ascii_hits.len(), 1);
+
+    let (cjk_hits, _) = reader.search_sessions("中文回退验证", cancel).unwrap();
+    assert_eq!(cjk_hits.len(), 1);
+
+    // Still no DDL performed by read-only connection.
+    assert!(!has_table(&reader.conn, "session_search_text").unwrap());
+    assert!(!has_table(&reader.conn, "session_search_fts").unwrap());
+}
+
+#[test]
+fn shared_search_delete_session_removes_fts_and_text_entries() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("delete_fts.db");
+    let mut store = Store::open_natsu(&path).unwrap();
+    let id = store.create("codex", "/project").unwrap().id;
+    store
+        .shared_store_blocks(
+            id,
+            &[json!({"id":"d-1","role":"user","text":"即将删除的会话关键短语"})],
+        )
+        .unwrap();
+
+    store.backfill_search_index_batch(1000).unwrap();
+    let reader = store.search_reader().unwrap().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    assert_eq!(
+        reader
+            .search_sessions("即将删除的会话关键短语", cancel.clone())
+            .unwrap()
+            .0
+            .len(),
+        1
+    );
+
+    store.delete(id).unwrap();
+
+    let text_rows: i64 = store
+        .conn
+        .query_row("SELECT COUNT(*) FROM session_search_text", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(text_rows, 0);
+    let fts_rows: i64 = store
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM session_search_fts WHERE session_search_fts MATCH '\"即将删\"'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(fts_rows, 0);
+    assert!(reader
+        .search_sessions("即将删除的会话关键短语", cancel)
+        .unwrap()
+        .0
+        .is_empty());
+}
+
+#[test]
 fn transcript_export_reads_all_indexed_turns_without_moving_the_window() {
     let mut store = Store::open_natsu(Path::new(":memory:")).unwrap();
     let (id, _, blocks) = indexed_mono(&mut store, 25);
@@ -1729,4 +2056,171 @@ fn transcript_export_excludes_internal_and_synthetic_messages() {
         rows.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(),
         ["你好", "回答"]
     );
+}
+
+#[test]
+fn shared_search_resumes_after_partial_fill_and_same_timestamp_edits() {
+    use std::{
+        sync::atomic::AtomicBool,
+        time::{Duration, Instant},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("resume.db");
+    {
+        let store = Store::open_natsu(&path).unwrap();
+        for i in 0..12 {
+            let id = store.create("codex", "/project").unwrap().id;
+            store
+                .shared_store_blocks(
+                    id,
+                    &[json!({"role":"user","text":format!("needle{i} 中文搜索")})],
+                )
+                .unwrap();
+        }
+        store
+            .conn
+            .execute("UPDATE sessions SET updated_at=1", [])
+            .unwrap();
+        assert_eq!(store.backfill_search_index_batch(3).unwrap(), 3);
+    }
+    let store = Store::open_natsu(&path).unwrap();
+    let hits = |q: &str| {
+        store
+            .search_sessions(q, Arc::new(AtomicBool::new(false)))
+            .unwrap()
+            .0
+            .len()
+    };
+    assert_eq!(hits("中文搜索"), 12);
+    let start = Instant::now();
+    while store
+        .conn
+        .query_row("SELECT count(*) FROM session_search_text", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+        != 12
+    {
+        assert!(start.elapsed() < Duration::from_secs(15));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(hits("中文搜索"), 12);
+    let id = store
+        .conn
+        .query_row("SELECT id FROM sessions ORDER BY id LIMIT 1", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap();
+    let handle = store.resolve_existing_session_id(&id).unwrap();
+    for word in ["abcXbcd", "abcd", "a\0b后半部分"] {
+        store
+            .conn
+            .execute(
+                "UPDATE sessions SET blocks_json=?1 WHERE id=?2",
+                params![json!([{"role":"user","text":word}]).to_string(), id],
+            )
+            .unwrap();
+        assert_eq!(hits(word), 1);
+        assert_eq!(store.backfill_search_index_batch(5).unwrap(), 1);
+        assert_eq!(hits(word), 1);
+        assert_eq!(hits("abcd"), usize::from(word == "abcd"));
+        assert_eq!(hits("中文搜索"), 11);
+    }
+    assert_eq!(hits("后半部分"), 1);
+    store.set_archived(handle, true).unwrap();
+    assert_eq!(hits("半部"), 0);
+    store.set_archived(handle, false).unwrap();
+    assert_eq!(hits("半部"), 1);
+    store
+        .conn
+        .execute_batch(
+            "INSERT INTO session_search_fts(session_search_fts) VALUES('integrity-check')",
+        )
+        .unwrap();
+}
+
+#[test]
+#[ignore = "forced FTS churn, separate from foreground timing"]
+fn search_reindex_churn() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("churn.db");
+    let mut store = Store::open_natsu(&path).unwrap();
+    drop(store.shared.as_mut().unwrap().search_backfill.take());
+    let id = store.create("codex", "/project").unwrap().id;
+    let body = (0..1500u64)
+        .map(|n| {
+            format!(
+                "module_{n} {:016x} 中英文检索\n",
+                n.wrapping_mul(0x9e3779b97f4a7c15)
+            )
+        })
+        .collect::<String>();
+    for round in 1..=100 {
+        store
+            .shared_store_blocks(
+                id,
+                &[json!({"role":"user","text":format!("{body} version {round}")})],
+            )
+            .unwrap();
+        assert_eq!(store.backfill_search_index_batch(1).unwrap(), 1);
+        if [1, 10, 50, 100].contains(&round) {
+            let c = &store.conn;
+            let value = |q: &str| c.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
+            eprintln!(
+                "cycle={round} db={} reusable={} fts={}",
+                value("PRAGMA page_count") * value("PRAGMA page_size"),
+                value("PRAGMA freelist_count") * value("PRAGMA page_size"),
+                value("SELECT sum(pgsize) FROM dbstat WHERE name LIKE 'session_search_fts_%'")
+            );
+            assert_eq!(value("SELECT count(*) FROM session_search_fts"), 1);
+            c.execute_batch(
+                "INSERT INTO session_search_fts(session_search_fts) VALUES('integrity-check')",
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn search_budget_stops_high_entropy_growth_and_preserves_fallback() {
+    use std::sync::atomic::AtomicBool;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("entropy.db");
+    let mut store = Store::open_natsu(&path).unwrap();
+    drop(store.shared.as_mut().unwrap().search_backfill.take());
+    let mut seed = 5u64;
+    for i in 0..32 {
+        let text = (0..20000)
+            .map(|_| {
+                seed = seed * 16807 % 2147483647;
+                char::from_u32(19968 + (seed % 1000) as u32).unwrap()
+            })
+            .collect::<String>();
+        let raw = json!([{"role":"user","text":format!("{text} needle-{i:02}")}]).to_string();
+        store.conn.execute("INSERT INTO sessions(id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at,has_user_message)
+              VALUES(?1,'/project','codex','gpt-5','default','seed',?2,1,1,1)",params![format!("{i:02}"),raw]).unwrap();
+    }
+    drop(store);
+    let mut store = Store::open_natsu(&path).unwrap();
+    drop(store.shared.as_mut().unwrap().search_backfill.take());
+    let scalar = |q: &str| store.conn.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
+    let before = scalar("PRAGMA page_count");
+    search_index::run_test_backfill(&path);
+    let count = scalar("SELECT count(*) FROM session_search_text");
+    let growth = (scalar("PRAGMA page_count") - before) * scalar("PRAGMA page_size");
+    let tracked = scalar("SELECT used_bytes FROM session_search_budget");
+    eprintln!("indexed={count} allocated_delta={growth} live_delta={tracked}");
+    assert!((1..32).contains(&count));
+    assert!((4 << 20..6 << 20).contains(&tracked));
+    assert!(growth < 7 << 20);
+    for q in ["needle-00", "needle-31"] {
+        assert_eq!(
+            store
+                .search_sessions(q, Arc::new(AtomicBool::new(false)))
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+    }
 }
