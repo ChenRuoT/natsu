@@ -6,6 +6,8 @@ export const sessions = {
     "Tap the model in the composer, open Account, and choose another account to start a new conversation.",
   "sessions.sessionError.couldntContinueTitle": "Couldn’t continue",
 
+  "sessions.transcript.earlier": "Load earlier messages",
+  "sessions.transcript.retryEarlier": "Retry loading earlier messages",
   "sessions.transcriptFormat.workedNamed": "{who} worked",
   "sessions.transcriptFormat.worked": "Worked",
   "sessions.transcriptFormat.workingNamed": "{who} working…",
@@ -143,6 +145,7 @@ export const sessions = {
   "sessions.dictationBar.cancelLabel": "Cancel dictation",
   "sessions.dictationBar.transcribing": "Transcribing…",
   "sessions.dictationBar.starting": "Starting…",
+  "sessions.dictationBar.recording": "Recording",
   "sessions.dictationBar.finishLabel": "Finish dictation",
 
   "sessions.sessionsPage.noMatching": "No matching sessions.",
@@ -240,6 +243,7 @@ export const sessions = {
   "sessions.composer.pasteImage": "Paste Image",
   "sessions.composer.photoLibrary": "Photo Library",
   "sessions.composer.files": "Files",
+  "sessions.composer.imageAttachment": "Attached image {name}",
   "sessions.composer.removeAttachment": "Remove {name}",
 
   "sessions.sessionScreen.projectsAndMonos": "Projects and monos",

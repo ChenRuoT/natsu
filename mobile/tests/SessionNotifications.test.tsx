@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   onAppState: undefined as ((next: string) => void) | undefined,
   getPermissions: vi.fn(),
   requestPermissions: vi.fn(),
+  needsRationale: vi.fn(),
   setChannel: vi.fn(),
   schedule: vi.fn(),
   pushToken: vi.fn(),
@@ -48,6 +49,9 @@ vi.mock("react-native", () => ({
       return { remove: vi.fn() };
     },
   },
+}));
+vi.mock("@/features/connection/nativeLink", () => ({
+  shouldExplainNotificationPermission: state.needsRationale,
 }));
 vi.mock("expo-notifications", () => ({
   setNotificationHandler: vi.fn(),
@@ -116,6 +120,7 @@ beforeEach(() => {
   state.dismiss.mockResolvedValue(undefined);
   state.settings = { status: "undetermined", canAskAgain: true };
   state.getPermissions.mockImplementation(async () => state.settings);
+  state.needsRationale.mockResolvedValue(false);
   state.requestPermissions.mockResolvedValue({ status: "granted" });
   state.setChannel.mockResolvedValue(null);
   state.schedule.mockResolvedValue("notification");
@@ -158,12 +163,71 @@ it.each([
   expect(state.requestPermissions).not.toHaveBeenCalled();
 });
 
+it("respects an Android denial even if another system prompt is possible", async () => {
+  state.settings = { status: "denied", canAskAgain: true };
+  state.needsRationale.mockResolvedValue(true);
+  await render();
+  expect(state.needsRationale).toHaveBeenCalledOnce();
+  expect(state.requestPermissions).not.toHaveBeenCalled();
+
+  // Returning to a pairing must not throw another dialog over the chat.
+  state.paired = false;
+  await render();
+  state.paired = true;
+  await render();
+  expect(state.requestPermissions).not.toHaveBeenCalled();
+});
+
+it("offers the Settings route after one Android denial and rechecks on return", async () => {
+  let blocked = false;
+  function Probe() {
+    blocked = useNotificationsBlocked();
+    return null;
+  }
+  state.settings = { status: "denied", canAskAgain: true };
+  state.needsRationale.mockResolvedValue(true);
+  await act(async () => root.render(<Probe />));
+  expect(blocked).toBe(true);
+  state.settings = { status: "granted", canAskAgain: true };
+  await act(async () => state.onAppState?.("active"));
+  expect(blocked).toBe(false);
+  expect(state.requestPermissions).not.toHaveBeenCalled();
+});
+
+it("ignores a late Android permission check after unpairing", async () => {
+  let finish!: (value: boolean) => void;
+  state.settings = { status: "denied", canAskAgain: true };
+  state.needsRationale.mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve; }));
+  await render();
+  state.paired = false;
+  await render();
+  await act(async () => { finish(false); });
+  expect(state.requestPermissions).not.toHaveBeenCalled();
+});
+
+it("keeps the latest Settings result when an earlier rationale check resolves late", async () => {
+  let blocked = false;
+  let finish!: (value: boolean) => void;
+  function Probe() {
+    blocked = useNotificationsBlocked();
+    return null;
+  }
+  state.settings = { status: "denied", canAskAgain: true };
+  state.needsRationale.mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve; }));
+  await act(async () => root.render(<Probe />));
+  state.settings = { status: "granted", canAskAgain: true };
+  await act(async () => state.onAppState?.("active"));
+  await act(async () => { finish(true); });
+  expect(blocked).toBe(false);
+});
+
 it("keeps the iOS permission request without creating an Android channel", async () => {
   state.os = "ios";
   state.settings.ios = { status: 0 };
   await render();
   expect(state.requestPermissions).toHaveBeenCalledOnce();
   expect(state.setChannel).not.toHaveBeenCalled();
+  expect(state.needsRationale).not.toHaveBeenCalled();
 });
 
 it("does not prompt again for provisional iOS authorization", async () => {

@@ -2902,77 +2902,85 @@ impl Inbox {
                 });
             })
             .child(
-                div()
-                    .id("inbox-pr-confirmation-dialog")
-                    .role(Role::Dialog)
-                    .aria_label(title)
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(content(1.))
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .text_color(content(0.55))
-                            .child(detail),
-                    ),
-            )
-            .when_some(self.action_error.clone(), |d, text| {
-                d.child(
-                    div()
-                        .mt(px(8.))
-                        .text_size(px(11.))
-                        .text_color(rgb(0xf87171))
-                        .child(text),
+                crate::modal::dialog_shell(
+                    "inbox-pr-confirmation-dialog",
+                    title,
+                    &self.confirm_focus,
                 )
-            })
-            .child(
-                div()
-                    .mt(px(12.))
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(
-                        action("inbox-action-cancel", tr("Cancel"))
-                            .when(self.acting, |d| d.opacity(0.4))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.acting {
-                                    this.confirm_action = None;
-                                    this.action_error = None;
-                                    cx.notify();
-                                }
-                            })),
-                    )
-                    .child(
-                        action(
-                            "inbox-action-confirm",
-                            if self.acting { progress } else { label },
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(content(1.))
+                                .child(title),
                         )
-                        .font_weight(FontWeight::MEDIUM)
-                        .bg(if action_name == "close" {
-                            Hsla::from(rgb(0xf43f5e)).opacity(0.2)
-                        } else if matches!(action_name.as_str(), "merge" | "squash" | "rebase") {
-                            Hsla::from(rgb(0x10b981)).opacity(0.2)
-                        } else {
-                            content(1.)
-                        })
-                        .text_color(if action_name == "close" {
-                            rgb(0xfda4af).into()
-                        } else if matches!(action_name.as_str(), "merge" | "squash" | "rebase") {
-                            rgb(0x6ee7b7).into()
-                        } else {
-                            background_base()
-                        })
-                        .when(self.acting, |d| d.opacity(0.6))
-                        .on_click(cx.listener(|this, _, _, cx| this.run_action(cx))),
-                    ),
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .line_height(px(17.))
+                                .text_color(content(0.55))
+                                .child(detail),
+                        ),
+                )
+                .when_some(self.action_error.clone(), |d, text| {
+                    d.child(
+                        div()
+                            .mt(px(8.))
+                            .text_size(px(11.))
+                            .text_color(rgb(0xf87171))
+                            .child(text),
+                    )
+                })
+                .child(
+                    div()
+                        .mt(px(12.))
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.))
+                        .child(
+                            action("inbox-action-cancel", tr("Cancel"))
+                                .when(self.acting, |d| d.opacity(0.4))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.acting {
+                                        this.confirm_action = None;
+                                        this.action_error = None;
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                        .child(
+                            action(
+                                "inbox-action-confirm",
+                                if self.acting { progress } else { label },
+                            )
+                            .font_weight(FontWeight::MEDIUM)
+                            .bg(if action_name == "close" {
+                                Hsla::from(rgb(0xf43f5e)).opacity(0.2)
+                            } else if matches!(action_name.as_str(), "merge" | "squash" | "rebase")
+                            {
+                                Hsla::from(rgb(0x10b981)).opacity(0.2)
+                            } else {
+                                content(1.)
+                            })
+                            .text_color(if action_name == "close" {
+                                rgb(0xfda4af).into()
+                            } else if matches!(action_name.as_str(), "merge" | "squash" | "rebase")
+                            {
+                                rgb(0x6ee7b7).into()
+                            } else {
+                                background_base()
+                            })
+                            .when(self.acting, |d| d.opacity(0.6))
+                            .on_click(cx.listener(|this, _, _, cx| this.run_action(cx))),
+                        ),
+                ),
             )
             .into_any_element()
     }

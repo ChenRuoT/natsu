@@ -302,17 +302,33 @@ impl QuestionCard {
                 .when(oi > 0, |d| {
                     d.child(div().mx(px(12.)).h(px(1.)).bg(content(0.06)))
                 })
-                .child(
-                    div()
-                        .id(("question-option", ix * 1024 + oi))
+                .child({
+                    let base = if multiple {
+                        let entity = cx.weak_entity();
+                        crate::a11y::a11y_checkbox(
+                            ("question-option", ix * 1024 + oi),
+                            label.clone(),
+                            selected,
+                            move |_, _, cx| {
+                                if live {
+                                    let _ = entity.update(cx, |this, cx| this.choose(ix, oi, cx));
+                                }
+                            },
+                        )
+                    } else {
+                        div()
+                            .id(("question-option", ix * 1024 + oi))
+                            .role(Role::RadioButton)
+                            .aria_label(label.clone())
+                            .aria_selected(selected)
+                            .when(live, |d| {
+                                d.on_click(
+                                    cx.listener(move |this, _, _, cx| this.choose(ix, oi, cx)),
+                                )
+                            })
+                    };
+                    base.when(!live, |d| d.disabled_control())
                         .debug_selector(move || format!("question-option-{ix}-{oi}"))
-                        .role(if multiple {
-                            Role::CheckBox
-                        } else {
-                            Role::RadioButton
-                        })
-                        .aria_label(label.clone())
-                        .aria_selected(selected)
                         .group("question-option")
                         .flex()
                         .items_start()
@@ -364,10 +380,7 @@ impl QuestionCard {
                                     .child(icon("check", 14.).text_color(content(0.7))),
                             )
                         })
-                        .when(live, |d| {
-                            d.on_click(cx.listener(move |this, _, _, cx| this.choose(ix, oi, cx)))
-                        }),
-                )
+                })
         });
         div()
             .flex()
