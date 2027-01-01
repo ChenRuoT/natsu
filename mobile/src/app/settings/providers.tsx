@@ -62,6 +62,7 @@ export default function ProvidersScreen() {
               <SettingsRow
                 icon={<ProviderLogo harness={harness.id} size={20} />}
                 label={harness.label}
+                accessibilityState={{ selected }}
                 value={
                   selected
                     ? defaults.models[harness.id]?.name
