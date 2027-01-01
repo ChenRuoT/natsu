@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
-import { useT } from "@/i18n/i18n";
+import { useLocale, useT } from "@/i18n/i18n";
 import { themedStyles } from "@/ui/theme";
 
 /** Android's Alert has no text input. Mount once per selected list row,
@@ -13,6 +13,7 @@ export function SessionRenameDialog({
   title: string;
   onFinish: (title?: string) => void;
 }) {
+  const locale = useLocale();
   const t = useT();
   const styles = useStyles();
   const [value, setValue] = useState(title);
@@ -43,7 +44,11 @@ export function SessionRenameDialog({
         focus.current = setTimeout(() => input.current?.focus(), 250);
       }}
     >
-      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
+      <KeyboardAvoidingView
+        behavior="padding"
+        style={styles.backdrop}
+        accessibilityLanguage={locale}
+      >
         <ScrollView
           contentContainerStyle={styles.center}
           keyboardShouldPersistTaps="handled"

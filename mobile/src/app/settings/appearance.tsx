@@ -90,10 +90,18 @@ function LanguageList() {
   const colors = useColors();
   const styles = useStyles();
   const [preference, setPreference] = useLanguagePreference();
-  const options: { value: LanguagePreference; label: string }[] = [
+  const options: {
+    value: LanguagePreference;
+    label: string;
+    accessibilityLanguage?: string;
+  }[] = [
     { value: "system", label: t("settings.language.system") },
-    { value: "en", label: LOCALE_NAMES.en },
-    { value: "zh-CN", label: LOCALE_NAMES["zh-CN"] },
+    { value: "en", label: LOCALE_NAMES.en, accessibilityLanguage: "en" },
+    {
+      value: "zh-CN",
+      label: LOCALE_NAMES["zh-CN"],
+      accessibilityLanguage: "zh-CN",
+    },
   ];
   return (
     <>
@@ -107,6 +115,7 @@ function LanguageList() {
             <SettingsRow
               label={option.label}
               accessibilityRole="radio"
+              accessibilityLanguage={option.accessibilityLanguage}
               accessibilityState={{ checked: option.value === preference }}
               showChevron={false}
               accessory={
