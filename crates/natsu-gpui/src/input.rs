@@ -17,7 +17,7 @@ mod command;
 mod context_menu;
 mod mention;
 mod spelling;
-pub(crate) use command::{Command, CommandRemoved};
+pub(crate) use command::{Command, CommandRemoved, CommandScope};
 use mention::{DisplayLayout, MentionIcon};
 
 const MAX_BYTES: usize = 64 * 1024;
@@ -266,6 +266,7 @@ pub struct Input {
     pub(crate) annotation_notes: natsu_core::image_annotation::AnnotationNotes,
     composer_tokens: Vec<Range<usize>>,
     inline_commands: bool,
+    command_scope: CommandScope,
     selected_command: Option<Command>,
     lines: Vec<WrappedLine>,
     bounds: Option<Bounds<Pixels>>,
@@ -348,6 +349,7 @@ impl Input {
             annotation_notes: Default::default(),
             composer_tokens: Vec::new(),
             inline_commands: false,
+            command_scope: CommandScope::Local,
             selected_command: None,
             lines: Vec::new(),
             bounds: None,
@@ -1141,7 +1143,7 @@ impl Input {
     fn backspace(&mut self, _: &Backspace, w: &mut Window, cx: &mut Context<Self>) {
         if self.selection == (0..0)
             && self.inline_commands
-            && Command::leading(&self.content).is_none()
+            && self.active_leading_command().is_none()
             && let Some(command) = self.selected_command
         {
             cx.emit(CommandRemoved(command.name()));
@@ -1473,7 +1475,7 @@ impl EntityInputHandler for Input {
         let text = corrected.as_deref().unwrap_or(text);
         let previous_command = self
             .inline_commands
-            .then(|| Command::leading(&self.content))
+            .then(|| self.active_leading_command())
             .flatten();
         let normalized = self.normalized(text);
         if self.code.is_some() && !self.accept_code_edit(&r, &normalized, cx) {
@@ -2419,6 +2421,66 @@ mod native_input_tests {
         replace(window, "/ plan", cx);
         assert!(input.read_with(cx, |i, _| i.command_layout().is_none()
             && i.has_message_text()));
+    }
+
+    #[gpui::test]
+    fn inline_commands_respect_command_scope(cx: &mut TestAppContext) {
+        let window = field(cx, false);
+        let input = window.root(cx).unwrap();
+        window
+            .update(cx, |i, _, cx| {
+                i.enable_inline_commands(cx);
+                i.set_command_scope(CommandScope::Mono, cx);
+            })
+            .unwrap();
+        for text in [
+            "/plan review this",
+            "/swarm discuss this",
+            "/operator run this",
+            "/orchestrator coordinate this",
+        ] {
+            replace(window, text, cx);
+            input.read_with(cx, |i, _| {
+                assert!(
+                    i.command_layout().is_none(),
+                    "Mono should render {text} as plain text without a badge"
+                );
+                assert!(i.has_message_text());
+            });
+        }
+        window
+            .update(cx, |i, _, cx| {
+                i.selected_command(Some(Command::Plan), cx);
+            })
+            .unwrap();
+        input.read_with(cx, |i, _| {
+            assert!(i.command_layout().is_none());
+        });
+        replace(window, "/draft keep this", cx);
+        input.read_with(cx, |i, _| {
+            let layout = i.command_layout().expect("Mono still allows /draft");
+            assert_eq!(layout.mode, Command::Draft);
+            assert!(i.has_message_text());
+        });
+
+        window
+            .update(cx, |i, _, cx| {
+                i.set_command_scope(CommandScope::Remote, cx);
+            })
+            .unwrap();
+        replace(window, "/plan remote plan", cx);
+        input.read_with(cx, |i, _| {
+            assert_eq!(i.command_layout().map(|l| l.mode), Some(Command::Plan));
+        });
+        for text in ["/swarm remote", "/operator remote", "/orchestrator remote"] {
+            replace(window, text, cx);
+            input.read_with(cx, |i, _| {
+                assert!(
+                    i.command_layout().is_none(),
+                    "Remote should render {text} as plain text"
+                );
+            });
+        }
     }
 
     #[gpui::test]

@@ -38,6 +38,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Send a message before compacting this chat.", "压缩此对话前请先发送一条消息。"),
     ("Compacting context…", "正在压缩上下文…"),
     ("This mode is not available on remote projects.", "远程项目中无法使用此模式。"),
+    ("This mode is not available in Mono chats.", "Mono 对话中无法使用此模式。"),
     ("Attach files", "添加附件"),
     ("Attach up to 20 files totalling 20 MB.", "最多添加 20 个文件，总计 20 MB。"),
     ("Attaching…", "正在添加附件…"),

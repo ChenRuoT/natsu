@@ -73,6 +73,49 @@ impl Command {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CommandScope {
+    #[default]
+    Local,
+    Remote,
+    Mono,
+}
+
+impl CommandScope {
+    pub(crate) fn from_session(is_mono: bool, is_remote: bool) -> Self {
+        if is_mono {
+            Self::Mono
+        } else if is_remote {
+            Self::Remote
+        } else {
+            Self::Local
+        }
+    }
+
+    pub(crate) fn allows(self, command: Command) -> bool {
+        match self {
+            Self::Local => true,
+            Self::Remote => matches!(command, Command::Draft | Command::Plan),
+            Self::Mono => matches!(command, Command::Draft),
+        }
+    }
+
+    pub(crate) fn allows_name(self, name: &str) -> bool {
+        Command::from_name(name).is_none_or(|command| self.allows(command))
+    }
+
+    pub(crate) fn unavailable_reason(self, command: Command) -> Option<&'static str> {
+        if self.allows(command) {
+            return None;
+        }
+        match self {
+            Self::Local => None,
+            Self::Remote => Some(tr("This mode is not available on remote projects.")),
+            Self::Mono => Some(tr("This mode is not available in Mono chats.")),
+        }
+    }
+}
+
 pub(crate) struct CommandRemoved(pub &'static str);
 impl EventEmitter<CommandRemoved> for Input {}
 
@@ -126,34 +169,54 @@ impl Input {
         self.inline_commands = true;
         cx.notify();
     }
+    pub(crate) fn set_command_scope(&mut self, scope: CommandScope, cx: &mut Context<Self>) {
+        if self.command_scope != scope {
+            self.command_scope = scope;
+            if self
+                .selected_command
+                .is_some_and(|mode| !scope.allows(mode))
+            {
+                self.selected_command = None;
+            }
+            cx.notify();
+        }
+    }
+    pub(super) fn active_leading_command(&self) -> Option<Command> {
+        Command::leading(&self.content).filter(|mode| self.command_scope.allows(*mode))
+    }
     pub(crate) fn selected_command(&mut self, mode: Option<Command>, cx: &mut Context<Self>) {
+        let mode = mode.filter(|mode| self.command_scope.allows(*mode));
         if self.selected_command != mode {
             self.selected_command = mode;
             cx.notify();
         }
     }
     pub(crate) fn has_message_text(&self) -> bool {
-        let body = Command::leading(&self.content).map_or(self.content.as_ref(), |mode| {
-            &self.content[mode.name().len() + 1..]
-        });
+        let body = self
+            .active_leading_command()
+            .map_or(self.content.as_ref(), |mode| {
+                &self.content[mode.name().len() + 1..]
+            });
         !body.trim().is_empty()
     }
     pub(super) fn command_layout(&self) -> Option<CommandLayout> {
         if !self.inline_commands || self.single_line || self.code.is_some() {
             return None;
         }
-        if let Some(mode) = Command::leading(&self.content) {
+        if let Some(mode) = self.active_leading_command() {
             Some(CommandLayout {
                 mode,
                 source_prefix: 1,
                 display_prefix: ICON_SLOT.len(),
             })
         } else {
-            self.selected_command.map(|mode| CommandLayout {
-                mode,
-                source_prefix: 0,
-                display_prefix: ICON_SLOT.len() + mode.name().len() + 1,
-            })
+            self.selected_command
+                .filter(|mode| self.command_scope.allows(*mode))
+                .map(|mode| CommandLayout {
+                    mode,
+                    source_prefix: 0,
+                    display_prefix: ICON_SLOT.len() + mode.name().len() + 1,
+                })
         }
     }
     pub(super) fn display_text(&self) -> (SharedString, DisplayLayout) {
@@ -181,7 +244,7 @@ impl Input {
     }
     pub(super) fn command_removed(&self, previous: Option<Command>, cx: &mut Context<Self>) {
         if let Some(mode) = previous
-            && Command::leading(&self.content) != Some(mode)
+            && self.active_leading_command() != Some(mode)
         {
             cx.emit(CommandRemoved(mode.name()));
         }

@@ -105,10 +105,48 @@ impl Conversation {
         self.save_settings(cx);
         cx.notify();
     }
+    pub(super) fn mode_scope(&self) -> input::CommandScope {
+        input::CommandScope::from_session(self.settings.mono.is_some(), self.is_remote())
+    }
+    pub(super) fn sync_mode_scope(&mut self, cx: &mut Context<Self>) {
+        let scope = self.mode_scope();
+        self.input
+            .update(cx, |input, cx| input.set_command_scope(scope, cx));
+        self.completion
+            .update(cx, |completion, cx| completion.set_command_scope(scope, cx));
+    }
+    pub(super) fn unavailable_leading_mode(&self, text: &str) -> Option<&'static str> {
+        let scope = self.mode_scope();
+        [
+            input::Command::Plan,
+            input::Command::Operator,
+            input::Command::Orchestrator,
+            input::Command::Swarm,
+        ]
+        .into_iter()
+        .find(|command| natsu_core::composer::consume_command(text, command.name()).is_some())
+        .and_then(|command| scope.unavailable_reason(command))
+    }
+    pub(super) fn unavailable_draft_mode(
+        &self,
+        message: &natsu_core::follow_up::Message,
+    ) -> Option<&'static str> {
+        let scope = self.mode_scope();
+        if let Some(reason) = message
+            .mode
+            .as_deref()
+            .and_then(input::Command::from_name)
+            .and_then(|command| scope.unavailable_reason(command))
+        {
+            return Some(reason);
+        }
+        self.unavailable_leading_mode(&message.text)
+    }
     pub(crate) fn toggle_mode(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.is_remote() && matches!(id, "operator" | "orchestrator" | "swarm") {
-            self.status = tr("This mode is not available on remote projects.").into();
-            cx.notify();
+        if let Some(reason) = input::Command::from_name(id)
+            .and_then(|command| self.mode_scope().unavailable_reason(command))
+        {
+            self.show_notice(reason, cx);
             return;
         }
         if id != "draft" {
@@ -196,9 +234,10 @@ impl Conversation {
     ) -> String {
         // The `/swarm` text is the mode: removing it from the draft clears it.
         self.swarm_selected = false;
+        let scope = self.mode_scope();
         if let Some(rest) = natsu_core::composer::consume_command(&text, "swarm") {
-            if self.is_remote() || self.settings.mono.is_some() {
-                self.status = tr("This mode is not available on remote projects.").into();
+            if let Some(reason) = scope.unavailable_reason(input::Command::Swarm) {
+                self.show_notice(reason, cx);
                 return text;
             }
             let rest = rest.to_owned();
@@ -208,8 +247,17 @@ impl Conversation {
             self.settings.orchestrator = false;
             return rest;
         }
-        for mode in ["plan", "operator", "orchestrator"] {
+        for command in [
+            input::Command::Plan,
+            input::Command::Operator,
+            input::Command::Orchestrator,
+        ] {
+            let mode = command.name();
             if let Some(rest) = natsu_core::composer::consume_command(&text, mode) {
+                if let Some(reason) = scope.unavailable_reason(command) {
+                    self.show_notice(reason, cx);
+                    return text;
+                }
                 let rest = rest.to_owned();
                 self.swarm_selected = false;
                 match mode {
@@ -998,8 +1046,9 @@ impl Conversation {
         self.swarm_selected = false;
         self.input
             .update(cx, |input, cx| input.selected_command(None, cx));
-        let refusal = if self.is_remote() || self.settings.mono.is_some() {
-            Some(tr("This mode is not available on remote projects."))
+        let scope = self.mode_scope();
+        let refusal = if let Some(reason) = scope.unavailable_reason(input::Command::Swarm) {
+            Some(reason)
         } else if self.sends_as_follow_up() || self.swarm_planning.is_some() {
             Some(tr(
                 "Wait for the current turn to finish before planning a swarm.",
@@ -1014,7 +1063,7 @@ impl Conversation {
             self.input.update(cx, |input, cx| {
                 input.set_text(format!("/swarm {prompt}"), cx)
             });
-            self.swarm_selected = true;
+            self.swarm_selected = scope.allows(input::Command::Swarm);
             self.show_notice(refusal, cx);
             return;
         }

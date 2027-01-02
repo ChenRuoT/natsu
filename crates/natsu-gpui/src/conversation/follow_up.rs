@@ -455,6 +455,12 @@ impl Conversation {
             && self.follow_ups.requested.is_none()
             && (next.messages.is_empty() || next.paused);
         if send {
+            if self.settings.mono.is_some()
+                && let Some(reason) = self.unavailable_draft_mode(&message)
+            {
+                self.show_notice(reason, cx);
+                return;
+            }
             if message.mode.as_deref() == Some("swarm") {
                 self.show_notice(tr("Restore this draft to edit it before sending."), cx);
                 return;
