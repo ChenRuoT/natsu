@@ -6,6 +6,9 @@ pub(super) type ServiceHandle = Arc<Mutex<Service>>;
 
 pub(super) struct Running {
     run_id: String,
+    automation_id: String,
+    automation_name: String,
+    cwd: String,
     submitting: bool,
     generation_before: u64,
 }
@@ -492,6 +495,9 @@ impl Shell {
                             id,
                             Running {
                                 run_id: due.run.id.clone(),
+                                automation_id: due.automation.id.clone(),
+                                automation_name: due.automation.name.clone(),
+                                cwd: due.automation.cwd.clone(),
                                 submitting: true,
                                 generation_before: this.sessions[&id]
                                     .read(cx)
@@ -541,15 +547,49 @@ impl Shell {
                             Some(error.clone()),
                             cx,
                         );
-                        if reveal {
-                            this.error = Some(error);
-                            cx.notify();
-                        }
+                        this.report_automation_failure(
+                            &due.automation.id,
+                            &due.automation.name,
+                            &due.automation.cwd,
+                            &error,
+                            true,
+                            cx,
+                        );
                     }
                 }
             });
         })
         .detach();
+    }
+
+    fn report_automation_failure(
+        &mut self,
+        automation_id: &str,
+        automation_name: &str,
+        cwd: &str,
+        error: &str,
+        notify_os: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let clipped = crate::notifications::delivery::clip_body(error);
+        let detail = if clipped.is_empty() {
+            tr("Automation run failed").into()
+        } else {
+            clipped
+        };
+        let name = automation_name.trim();
+        self.error = Some(if name.is_empty() {
+            detail.clone()
+        } else {
+            tr_fmt(
+                "Automation \"{name}\" failed: {error}",
+                &[("name", &name), ("error", &detail)],
+            )
+        });
+        if notify_os {
+            self.deliver_automation_failure_notice(automation_id, name, cwd, &detail);
+        }
+        cx.notify();
     }
 
     pub(super) fn automation_session_changed(&mut self, id: i64, cx: &mut Context<Self>) {
@@ -580,13 +620,25 @@ impl Shell {
             "failed"
         };
         let run = self.automation_state.running.remove(&id).unwrap();
+        let failed = !ok && !cancelled;
         self.update_automation_run(
             run.run_id,
             status,
             None,
-            (!ok && !cancelled).then_some(message),
+            failed.then(|| message.clone()),
             cx,
         );
+        if failed {
+            let notify_os = !self.notification_state.is_responding(id);
+            self.report_automation_failure(
+                &run.automation_id,
+                &run.automation_name,
+                &run.cwd,
+                &message,
+                notify_os,
+                cx,
+            );
+        }
     }
 
     fn update_automation_run(
@@ -670,4 +722,139 @@ fn automation_work_item(
     natsu_core::session_groups::parse_github_work_item(&format!(
         "https://github.com/{repo}/{kind}/{number}"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn background_automation_launch_failure_reports_error_and_notification(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, _, _) = crate::shell::tests::window(cx);
+        cx.run_until_parked();
+        let missing = std::env::temp_dir()
+            .join(format!("natsu-missing-auto-dir-{}", now()))
+            .to_string_lossy()
+            .to_string();
+
+        let (service, due, seq_before) = window
+            .update(cx, |shell, _, cx| {
+                shell.window_active = false;
+                shell.workspace.preferences.notifications = true;
+                shell.notification_state.permission =
+                    crate::notifications::delivery::Permission::Granted;
+                let service = shell
+                    .automation_state
+                    .service
+                    .clone()
+                    .expect("automation service should be initialized");
+                let due = {
+                    let mut svc = service.lock().unwrap();
+                    let saved = svc
+                        .upsert(natsu_core::automations::AutomationUpsert {
+                            id: "auto-bg-fail".into(),
+                            name: "Weekday check".into(),
+                            prompt: "Run checks".into(),
+                            harness: "codex".into(),
+                            model: "gpt-5.4".into(),
+                            model_settings: HashMap::new(),
+                            cwd: missing.clone(),
+                            workspace_mode: "current".into(),
+                            worktree_cwd: String::new(),
+                            session_folder_id: String::new(),
+                            reuse_session: false,
+                            runtime_mode: "supervised".into(),
+                            trigger_kind: "time".into(),
+                            trigger_event: String::new(),
+                            schedule_kind: "daily".into(),
+                            minute: 0,
+                            time: "09:00".into(),
+                            day_of_week: 1,
+                            triggers: None,
+                            missed_run_grace_minutes: 60,
+                            enabled: true,
+                            next_run_at: now() + 60_000,
+                        })
+                        .unwrap();
+                    let run = svc.run_now(&saved.id, now()).unwrap();
+                    DueAutomationRun {
+                        automation: saved,
+                        run,
+                    }
+                };
+                let before = shell.notification_state.sequence();
+                shell.launch_automation(due.clone(), false, cx);
+                (service, due, before)
+            })
+            .unwrap();
+
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, _, _| {
+                let message = shell
+                    .error
+                    .as_deref()
+                    .expect("background launch failure should surface in-app error");
+                assert!(message.contains("Weekday check"), "{message}");
+                assert!(
+                    message.contains("project folder is unavailable"),
+                    "{message}"
+                );
+                assert_eq!(shell.notification_state.sequence(), seq_before + 1);
+            })
+            .unwrap();
+
+        let persisted = service
+            .lock()
+            .unwrap()
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.id == due.automation.id)
+            .expect("automation should be persisted");
+        assert_eq!(persisted.last_run_status.as_deref(), Some("failed"));
+        assert!(
+            persisted
+                .last_run_error
+                .as_deref()
+                .is_some_and(|e| e.contains("project folder is unavailable"))
+        );
+    }
+
+    #[gpui::test]
+    fn async_automation_session_failure_reports_error(cx: &mut TestAppContext) {
+        let (window, id, _) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.window_active = false;
+                shell.workspace.preferences.notifications = true;
+                shell.notification_state.permission =
+                    crate::notifications::delivery::Permission::Granted;
+                let seq_before = shell.notification_state.sequence();
+                let gen_before = shell.sessions[&id].read(cx).submission_generation;
+                shell.automation_state.running.insert(
+                    id,
+                    Running {
+                        run_id: "run-async-fail".into(),
+                        automation_id: "auto-async".into(),
+                        automation_name: "Nightly audit".into(),
+                        cwd: shell.workspace.project.clone(),
+                        submitting: false,
+                        generation_before: gen_before,
+                    },
+                );
+                shell.automation_session_changed(id, cx);
+                let message = shell
+                    .error
+                    .as_deref()
+                    .expect("async automation failure should surface in-app error");
+                assert!(message.contains("Nightly audit"), "{message}");
+                assert_eq!(shell.notification_state.sequence(), seq_before + 1);
+            })
+            .unwrap();
+    }
 }

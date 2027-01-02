@@ -839,16 +839,7 @@ impl Monos {
             .iter()
             .filter(|v| local_day(v.updated_at) == Some(today))
             .count();
-        let ran_today: usize = self
-            .habits
-            .iter()
-            .map(|h| {
-                h.runs
-                    .iter()
-                    .filter(|r| local_day(r.at) == Some(today))
-                    .count()
-            })
-            .sum();
+        let ran_today = habits_ran_today(&self.habits, today);
         let still_today = self
             .habits
             .iter()
@@ -1148,6 +1139,18 @@ impl Monos {
     }
 }
 
+fn habits_ran_today(habits: &[Habit], today: NaiveDate) -> usize {
+    habits
+        .iter()
+        .map(|h| {
+            h.runs
+                .iter()
+                .filter(|r| r.outcome != "failed" && local_day(r.at) == Some(today))
+                .count()
+        })
+        .sum()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1408,5 +1411,41 @@ mod tests {
         assert!(populated.contains("7 contributions across 2 active days"));
         assert!(populated.contains("peak 5 on Dec 3"));
         assert!(populated.contains("Darker squares indicate more contributions"));
+    }
+
+    #[test]
+    fn habits_ran_today_excludes_failed_and_other_day_runs() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let yesterday = today - Days::days(1);
+        let run_at = |date: NaiveDate, hour: u32, outcome: &str| natsu_core::mono::habits::Run {
+            at: at(date, hour),
+            duration_ms: 1_000,
+            outcome: outcome.into(),
+            report: None,
+            error: (outcome == "failed").then(|| "CLI signed out".into()),
+            execution_cwd: None,
+            operation_dirs: Vec::new(),
+        };
+        let mut h1 = Habit::new(
+            "Morning".into(),
+            "Check PRs".into(),
+            natsu_core::mono::habits::Schedule::default(),
+            at(yesterday, 8),
+        )
+        .unwrap();
+        h1.runs = vec![
+            run_at(today, 9, "posted"),
+            run_at(today, 10, "failed"),
+            run_at(yesterday, 9, "posted"),
+        ];
+        let mut h2 = Habit::new(
+            "Quiet check".into(),
+            "Watch CI".into(),
+            natsu_core::mono::habits::Schedule::default(),
+            at(yesterday, 8),
+        )
+        .unwrap();
+        h2.runs = vec![run_at(today, 11, "quiet"), run_at(today, 12, "failed")];
+        assert_eq!(habits_ran_today(&[h1, h2], today), 2);
     }
 }
