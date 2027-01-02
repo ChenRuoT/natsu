@@ -4,6 +4,7 @@ use natsu_core::mono::{Document, Launch, bridge::Call, files, memory};
 use natsu_core::{app_access as app, session_groups::Groups, time::now_ms};
 use serde_json::{Value, json};
 use std::path::Path;
+#[allow(clippy::large_enum_variant)]
 enum Effect {
     Card(Value),
     None,

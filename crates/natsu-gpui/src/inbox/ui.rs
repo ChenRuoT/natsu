@@ -547,7 +547,16 @@ impl Inbox {
                     this.refresh(cx);
                     this.load_detail(false, cx);
                 })),
-            );
+            )
+            .when(!self.available_create_providers().is_empty(), |d| {
+                d.child(
+                    icon_button("inbox-new-issue", tr("New issue"), "plus")
+                        .debug_selector(|| "inbox-new-issue".to_string())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_create_issue(cx);
+                        })),
+                )
+            });
         let partial = self.has_more();
         let empty = if connected.is_empty() && !self.loading {
             tr("Add a connection to start using the Inbox.").into()
@@ -1013,6 +1022,10 @@ impl Inbox {
                                 d.child("·").child(review_label(&details.review_decision))
                             }),
                     )
+                    .when(Self::supports_inline_edit(&item), |d| {
+                        d.child(self.inline_properties_bar(&item, cx))
+                    })
+                    .when_some(self.edit_error.clone(), |d, text| d.child(error(text)))
                     .when(!related_sessions.is_empty(), |d| {
                         d.child(
                             div()
@@ -1058,11 +1071,28 @@ impl Inbox {
                             .gap(px(8.))
                             .when(!is_pr, |d| {
                                 d.child(
+                                    icon_action_ink(
+                                        "inbox-start-worktree",
+                                        tr("Start in worktree"),
+                                        "git-branch",
+                                        background_base(),
+                                    )
+                                    .debug_selector(|| "inbox-start-worktree".to_string())
+                                    .px(px(12.))
+                                    .bg(content(1.))
+                                    .text_color(background_base())
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.open_worktree_dialog(cx);
+                                        },
+                                    )),
+                                )
+                                .child(
                                     action("inbox-send-agent", tr("Open in new session"))
-                                        .px(px(12.))
-                                        .bg(content(1.))
-                                        .text_color(background_base())
-                                        .font_weight(FontWeight::MEDIUM)
+                                        .px(px(10.))
+                                        .border_1()
+                                        .border_color(content(0.12))
                                         .when(self.detail_loading || self.details.is_none(), |d| {
                                             d.opacity(0.4)
                                         })
@@ -2204,7 +2234,12 @@ impl Inbox {
                                 if item.project_path.is_empty() { item.project_path = this.start_project.to_string_lossy().into_owned(); }
                                 let evidence = failed.iter().map(|check| format!("{}: {} {}", check.name, check.state, check.url.as_deref().unwrap_or(""))).collect::<Vec<_>>().join("\n");
                                 let prompt = format!("Investigate and repair the failing CI checks for {} {}: {}\n{}\n\n{}\n\nRead the check logs, reproduce the failures, implement the fix, and run relevant checks.", item.repo, item.reference(), item.title, item.url, evidence);
-                                cx.emit(Event::StartSession { item: Box::new(item), prompt });
+                                cx.emit(Event::StartSession(Box::new(StartSessionRequest {
+                                    item,
+                                    prompt,
+                                    send_prompt: true,
+                                    worktree: None,
+                                })));
                             }
                         })))))
                     .children(checks.checks.iter().enumerate().map(|(ix, check)| {
@@ -2973,6 +3008,1047 @@ impl Inbox {
             )
             .into_any_element()
     }
+
+    fn inline_properties_bar(&self, item: &Item, cx: &mut Context<Self>) -> AnyElement {
+        let meta_key = item.metadata_cache_key();
+        let meta_loading = meta_key
+            .as_ref()
+            .is_some_and(|k| self.metadata_loading.contains(k));
+        let assignee_label = item
+            .assignees
+            .first()
+            .map(|a| a.login.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| tr("Unassigned").to_string());
+        let priority_label = item
+            .priority
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| tr("No priority").to_string());
+        let labels_label = if item.labels.is_empty() {
+            tr("Labels").to_string()
+        } else {
+            item.labels
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let chip = |id: &'static str,
+                    label: String,
+                    field: &'static str,
+                    menu: PropertyMenu,
+                    cx: &mut Context<Self>| {
+            let busy = self.updating_field == Some(field);
+            let active = self.property_menu == Some(menu);
+            let text = if busy {
+                tr("Saving…").to_string()
+            } else {
+                label
+            };
+            action(id, text)
+                .h(px(24.))
+                .px(px(8.))
+                .border_1()
+                .border_color(content(if active { 0.25 } else { 0.1 }))
+                .when(active, |d| d.bg(content(0.08)))
+                .when(busy, |d| d.opacity(0.6))
+                .child(icon("chevron-down", 11.))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.updating_field.is_some() {
+                        return;
+                    }
+                    if this.property_menu == Some(menu) {
+                        this.property_menu = None;
+                    } else {
+                        if let Some(current) = this.item() {
+                            this.ensure_metadata_for_item(&current, cx);
+                        }
+                        this.property_menu = Some(menu);
+                    }
+                    cx.notify();
+                }))
+        };
+        div()
+            .relative()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .child(self.property_anchor.probe())
+            .child(chip(
+                "inbox-prop-status",
+                status_label(item).to_string(),
+                "status",
+                PropertyMenu::Status,
+                cx,
+            ))
+            .child(chip(
+                "inbox-prop-assignee",
+                assignee_label,
+                "assignee",
+                PropertyMenu::Assignee,
+                cx,
+            ))
+            .when(matches!(item.provider.as_str(), "linear" | "jira"), |d| {
+                d.child(chip(
+                    "inbox-prop-priority",
+                    priority_label,
+                    "priority",
+                    PropertyMenu::Priority,
+                    cx,
+                ))
+            })
+            .child(chip(
+                "inbox-prop-labels",
+                labels_label,
+                "labels",
+                PropertyMenu::Labels,
+                cx,
+            ))
+            .when(meta_loading, |d| {
+                d.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(content(0.45))
+                        .child(tr("Loading options…")),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn property_menu_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (Some(item), Some(menu)) = (self.item(), self.property_menu) else {
+            return div().into_any_element();
+        };
+        let meta_key = item.metadata_cache_key();
+        let meta = meta_key
+            .as_ref()
+            .and_then(|k| self.metadata_cache.get(k))
+            .cloned();
+        let loading = meta_key
+            .as_ref()
+            .is_some_and(|k| self.metadata_loading.contains(k));
+        let meta_error = meta_key
+            .as_ref()
+            .and_then(|k| self.metadata_errors.get(k))
+            .cloned();
+        let weak = cx.entity().downgrade();
+        let mut pop = popover(
+            "inbox-property-menu",
+            Anchor::Slot(self.property_anchor.clone()),
+        )
+        .width(248.)
+        .padding(4.)
+        .on_dismiss(move |_, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                this.property_menu = None;
+                cx.notify();
+            });
+        });
+
+        if loading && meta.is_none() {
+            return pop
+                .child(message(tr("Loading options…")))
+                .into_any_element();
+        }
+        if let Some(err) = meta_error
+            && meta.is_none()
+        {
+            return pop.child(error(err)).into_any_element();
+        }
+        let Some(meta) = meta else {
+            return pop
+                .child(message(tr("No options available")))
+                .into_any_element();
+        };
+
+        match menu {
+            PropertyMenu::Status => {
+                pop = pop.child(caption(tr("Status")));
+                if meta.statuses.is_empty() {
+                    pop = pop.child(message(tr("No status transitions available")));
+                } else {
+                    for (ix, opt) in meta.statuses.iter().enumerate() {
+                        let id = opt.id.clone();
+                        let current = item.state.eq_ignore_ascii_case(&opt.name)
+                            || item.state.eq_ignore_ascii_case(&opt.id);
+                        pop = pop.child(
+                            menu_row(format!("inbox-status-opt-{ix}"), opt.name.clone(), current)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.apply_issue_update(
+                                        "status",
+                                        model::IssueUpdate {
+                                            status_id: Some(id.clone()),
+                                            ..Default::default()
+                                        },
+                                        cx,
+                                    );
+                                })),
+                        );
+                    }
+                }
+            }
+            PropertyMenu::Assignee => {
+                pop = pop.child(caption(tr("Assignee")));
+                let unassigned = item.assignees.is_empty();
+                pop = pop.child(
+                    menu_row("inbox-assignee-none", tr("Unassigned"), unassigned).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.apply_issue_update(
+                                "assignee",
+                                model::IssueUpdate {
+                                    assignee_id: Some(None),
+                                    ..Default::default()
+                                },
+                                cx,
+                            );
+                        }),
+                    ),
+                );
+                for (ix, member) in meta.members.iter().take(40).enumerate() {
+                    let id = member.id.clone();
+                    let label = if member.name.is_empty() {
+                        member.login.clone()
+                    } else {
+                        member.name.clone()
+                    };
+                    let current = item.assignees.iter().any(|a| {
+                        a.login.eq_ignore_ascii_case(&member.login)
+                            || a.login.eq_ignore_ascii_case(&member.name)
+                    });
+                    pop = pop.child(
+                        menu_row(format!("inbox-assignee-opt-{ix}"), label, current).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.apply_issue_update(
+                                    "assignee",
+                                    model::IssueUpdate {
+                                        assignee_id: Some(Some(id.clone())),
+                                        ..Default::default()
+                                    },
+                                    cx,
+                                );
+                            }),
+                        ),
+                    );
+                }
+            }
+            PropertyMenu::Priority => {
+                pop = pop.child(caption(tr("Priority")));
+                for (ix, opt) in meta.priorities.iter().enumerate() {
+                    let id = opt.id.clone();
+                    let current = item
+                        .priority
+                        .as_deref()
+                        .is_some_and(|p| p.eq_ignore_ascii_case(&opt.name));
+                    pop = pop.child(
+                        menu_row(
+                            format!("inbox-priority-opt-{ix}"),
+                            opt.name.clone(),
+                            current,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.apply_issue_update(
+                                "priority",
+                                model::IssueUpdate {
+                                    priority_id: Some(Some(id.clone())),
+                                    ..Default::default()
+                                },
+                                cx,
+                            );
+                        })),
+                    );
+                }
+            }
+            PropertyMenu::Labels => {
+                pop = pop.child(caption(tr("Labels")));
+                if meta.labels.is_empty() {
+                    pop = pop.child(message(tr("No labels available")));
+                } else {
+                    let current_names: Vec<String> =
+                        item.labels.iter().map(|l| l.name.clone()).collect();
+                    let provider = item.provider.clone();
+                    let all_labels = meta.labels.clone();
+                    for (ix, opt) in meta.labels.iter().take(40).enumerate() {
+                        let checked = current_names
+                            .iter()
+                            .any(|name| name.eq_ignore_ascii_case(&opt.name));
+                        let opt_id = opt.id.clone();
+                        let opt_name = opt.name.clone();
+                        let current_names = current_names.clone();
+                        let provider = provider.clone();
+                        let all_labels = all_labels.clone();
+                        pop = pop.child(
+                            menu_row(format!("inbox-label-opt-{ix}"), opt.name.clone(), checked)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let update = if provider == "linear" {
+                                        let mut next_ids: Vec<String> = all_labels
+                                            .iter()
+                                            .filter(|l| {
+                                                current_names
+                                                    .iter()
+                                                    .any(|n| n.eq_ignore_ascii_case(&l.name))
+                                            })
+                                            .map(|l| l.id.clone())
+                                            .collect();
+                                        if checked {
+                                            next_ids.retain(|id| id != &opt_id);
+                                        } else if !next_ids.contains(&opt_id) {
+                                            next_ids.push(opt_id.clone());
+                                        }
+                                        model::IssueUpdate {
+                                            label_ids: Some(next_ids),
+                                            ..Default::default()
+                                        }
+                                    } else {
+                                        let mut next_names = current_names.clone();
+                                        if checked {
+                                            next_names
+                                                .retain(|n| !n.eq_ignore_ascii_case(&opt_name));
+                                        } else {
+                                            next_names.push(opt_name.clone());
+                                        }
+                                        model::IssueUpdate {
+                                            label_ids: Some(next_names),
+                                            ..Default::default()
+                                        }
+                                    };
+                                    this.apply_issue_update("labels", update, cx);
+                                })),
+                        );
+                    }
+                }
+            }
+        }
+        pop.into_any_element()
+    }
+
+    fn worktree_launch_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(dialog) = &self.worktree_dialog else {
+            return div().into_any_element();
+        };
+        let is_tracker = dialog.item.auto_in_progress_key().is_some();
+        let project_label = self.project_label(&dialog.project.to_string_lossy());
+        let base_label = dialog.base.clone().unwrap_or_else(|| {
+            if dialog.loading_branches {
+                tr("Loading branches…").to_string()
+            } else {
+                tr("Default branch").to_string()
+            }
+        });
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.worktree_dialog = None;
+                            cx.notify();
+                        }),
+                    )
+                    .child(crate::modal::scrim("inbox-worktree-scrim")),
+            )
+            .child(crate::modal::enter(
+                "inbox-worktree-card",
+                div()
+                    .id("inbox-worktree-dialog")
+                    .debug_selector(|| "inbox-worktree-dialog".to_string())
+                    .relative()
+                    .w(px(460.))
+                    .max_w_full()
+                    .p(px(24.))
+                    .rounded(px(crate::modal::RADIUS))
+                    .border_1()
+                    .border_color(content(crate::modal::BORDER))
+                    .child(crate::modal::surface(crate::modal::RADIUS - 1.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(provider_mark(&dialog.item.provider))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(16.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(content(1.))
+                                    .child(tr("Start in worktree")),
+                            )
+                            .child(
+                                icon_button("inbox-worktree-close", tr("Close"), "close").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.worktree_dialog = None;
+                                        cx.notify();
+                                    }),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(content(0.6))
+                            .truncate()
+                            .child(format!(
+                                "{} · {}",
+                                dialog.item.reference(),
+                                dialog.item.title
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(caption(tr("Project")).px_0().pt_0())
+                            .child(
+                                icon_action("inbox-wt-project", &project_label, "folder")
+                                    .w_full()
+                                    .justify_between()
+                                    .border_1()
+                                    .border_color(content(0.1))
+                                    .child(icon("chevron-down", 12.))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(d) = this.worktree_dialog.as_mut() {
+                                            d.project_menu = !d.project_menu;
+                                            d.base_menu = false;
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .when(dialog.project_menu, |d| {
+                                d.child(
+                                    div()
+                                        .id("inbox-wt-project-list")
+                                        .max_h(px(140.))
+                                        .overflow_y_scroll()
+                                        .rounded(px(6.))
+                                        .border_1()
+                                        .border_color(content(0.1))
+                                        .bg(background_base())
+                                        .p(px(4.))
+                                        .children(self.projects.iter().enumerate().map(
+                                            |(ix, proj)| {
+                                                let path = proj.clone();
+                                                let selected = *proj == dialog.project;
+                                                menu_row(
+                                                    format!("inbox-wt-proj-{ix}"),
+                                                    self.project_label(&proj.to_string_lossy()),
+                                                    selected,
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if let Some(d) = this.worktree_dialog.as_mut() {
+                                                        d.project = path.clone();
+                                                        d.project_menu = false;
+                                                    }
+                                                    this.load_worktree_branches(path.clone(), cx);
+                                                    cx.notify();
+                                                }))
+                                            },
+                                        )),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(caption(tr("Branch name")).px_0().pt_0())
+                            .child(
+                                div()
+                                    .px(px(10.))
+                                    .py(px(8.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(content(0.1))
+                                    .child(dialog.branch.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(caption(tr("Base branch")).px_0().pt_0())
+                            .child(
+                                icon_action("inbox-wt-base", &base_label, "git-branch")
+                                    .w_full()
+                                    .justify_between()
+                                    .border_1()
+                                    .border_color(content(0.1))
+                                    .child(icon("chevron-down", 12.))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(d) = this.worktree_dialog.as_mut() {
+                                            d.base_menu = !d.base_menu;
+                                            d.project_menu = false;
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .when(dialog.base_menu && !dialog.branches.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .id("inbox-wt-base-list")
+                                        .max_h(px(140.))
+                                        .overflow_y_scroll()
+                                        .rounded(px(6.))
+                                        .border_1()
+                                        .border_color(content(0.1))
+                                        .bg(background_base())
+                                        .p(px(4.))
+                                        .children(dialog.branches.iter().enumerate().map(
+                                            |(ix, branch)| {
+                                                let b = branch.clone();
+                                                let selected =
+                                                    dialog.base.as_deref() == Some(branch.as_str());
+                                                menu_row(
+                                                    format!("inbox-wt-base-{ix}"),
+                                                    branch.clone(),
+                                                    selected,
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if let Some(d) = this.worktree_dialog.as_mut() {
+                                                        d.base = Some(b.clone());
+                                                        d.base_menu = false;
+                                                    }
+                                                    cx.notify();
+                                                }))
+                                            },
+                                        )),
+                                )
+                            }),
+                    )
+                    .child(
+                        menu_row(
+                            "inbox-wt-send-prompt",
+                            tr("Send initial prompt automatically"),
+                            dialog.send_prompt,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(d) = this.worktree_dialog.as_mut() {
+                                d.send_prompt = !d.send_prompt;
+                            }
+                            cx.notify();
+                        })),
+                    )
+                    .when(is_tracker, |d| {
+                        d.child(
+                            menu_row(
+                                "inbox-wt-auto-progress",
+                                tr("Auto-transition to In Progress"),
+                                dialog.auto_in_progress,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(d) = this.worktree_dialog.as_mut() {
+                                    d.auto_in_progress = !d.auto_in_progress;
+                                    if let Some(key) = d.item.auto_in_progress_key() {
+                                        let enabled = d.auto_in_progress;
+                                        this.state.auto_in_progress.insert(key, enabled);
+                                        this.save();
+                                    }
+                                }
+                                cx.notify();
+                            })),
+                        )
+                    })
+                    .when_some(dialog.error.clone(), |d, text| d.child(error(text)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                action("inbox-wt-cancel", tr("Cancel")).on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.worktree_dialog = None;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                crate::modal::primary_button(
+                                    "inbox-wt-submit",
+                                    tr("Start in worktree"),
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.launch_worktree_session(cx);
+                                    },
+                                )),
+                            ),
+                    ),
+            ))
+            .into_any_element()
+    }
+
+    fn create_issue_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
+        let providers = self.available_create_providers();
+        let provider = self.create_draft.provider.clone();
+        let targets: Vec<(String, String, String)> = match provider.as_str() {
+            "github" => self
+                .github_repos
+                .iter()
+                .map(|(repo, path)| (repo.clone(), repo.clone(), path.clone()))
+                .collect(),
+            "linear" => self
+                .snapshot
+                .linear_teams
+                .iter()
+                .map(|team| (team.id.clone(), team.name.clone(), String::new()))
+                .collect(),
+            "jira" => self
+                .snapshot
+                .jira_projects
+                .iter()
+                .map(|proj| {
+                    (
+                        proj.key.clone(),
+                        format!("{} ({})", proj.name, proj.key),
+                        String::new(),
+                    )
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let target_label = targets
+            .iter()
+            .find(|(id, _, _)| *id == self.create_draft.target_id)
+            .map(|(_, label, _)| label.clone())
+            .unwrap_or_else(|| {
+                if self.create_draft.target_id.is_empty() {
+                    tr("Select destination").to_string()
+                } else {
+                    self.create_draft.target_id.clone()
+                }
+            });
+        let meta_key = format!("{provider}:{}", self.create_draft.target_id);
+        let meta = self.metadata_cache.get(&meta_key).cloned();
+        let priority_label = self
+            .create_draft
+            .priority_id
+            .as_deref()
+            .and_then(|id| {
+                meta.as_ref()
+                    .and_then(|m| m.priorities.iter().find(|p| p.id == id))
+                    .map(|p| p.name.clone())
+            })
+            .unwrap_or_else(|| tr("No priority").to_string());
+        let labels_summary = if self.create_draft.label_ids.is_empty() {
+            tr("No labels").to_string()
+        } else if let Some(meta) = &meta {
+            let names: Vec<&str> = self
+                .create_draft
+                .label_ids
+                .iter()
+                .map(|id| {
+                    meta.labels
+                        .iter()
+                        .find(|l| &l.id == id)
+                        .map(|l| l.name.as_str())
+                        .unwrap_or(id.as_str())
+                })
+                .collect();
+            names.join(", ")
+        } else {
+            self.create_draft.label_ids.join(", ")
+        };
+
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            if !this.create_submitting {
+                                this.create_open = false;
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .child(crate::modal::scrim("inbox-create-scrim")),
+            )
+            .child(crate::modal::enter(
+                "inbox-create-card",
+                div()
+                    .id("inbox-create-dialog")
+                    .debug_selector(|| "inbox-create-dialog".to_string())
+                    .relative()
+                    .w(px(480.))
+                    .max_w_full()
+                    .p(px(24.))
+                    .rounded(px(crate::modal::RADIUS))
+                    .border_1()
+                    .border_color(content(crate::modal::BORDER))
+                    .child(crate::modal::surface(crate::modal::RADIUS - 1.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(16.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(content(1.))
+                                    .child(tr("New issue")),
+                            )
+                            .child(
+                                icon_button("inbox-create-close", tr("Close"), "close").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        if !this.create_submitting {
+                                            this.create_open = false;
+                                            cx.notify();
+                                        }
+                                    }),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(caption(tr("Provider")).px_0().pt_0())
+                                    .child(
+                                        action(
+                                            "inbox-create-provider",
+                                            model::provider_label(&provider),
+                                        )
+                                        .w_full()
+                                        .justify_between()
+                                        .border_1()
+                                        .border_color(content(0.1))
+                                        .child(icon("chevron-down", 12.))
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.create_provider_menu =
+                                                    !this.create_provider_menu;
+                                                this.create_target_menu = false;
+                                                this.create_priority_menu = false;
+                                                this.create_labels_menu = false;
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(
+                                        caption(match provider.as_str() {
+                                            "linear" => tr("Team"),
+                                            "jira" => tr("Project"),
+                                            _ => tr("Repository"),
+                                        })
+                                        .px_0()
+                                        .pt_0(),
+                                    )
+                                    .child(
+                                        action("inbox-create-target", target_label)
+                                            .w_full()
+                                            .justify_between()
+                                            .border_1()
+                                            .border_color(content(0.1))
+                                            .child(icon("chevron-down", 12.))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.create_target_menu = !this.create_target_menu;
+                                                this.create_provider_menu = false;
+                                                this.create_priority_menu = false;
+                                                this.create_labels_menu = false;
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .when(self.create_provider_menu, |d| {
+                        d.child(
+                            div()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(content(0.1))
+                                .bg(background_base())
+                                .p(px(4.))
+                                .children(providers.iter().map(|p| {
+                                    let p_str = (*p).to_string();
+                                    menu_row(
+                                        format!("inbox-create-prov-{p}"),
+                                        model::provider_label(p),
+                                        provider == *p,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            if this.create_draft.provider != p_str {
+                                                this.create_draft.provider = p_str.clone();
+                                                this.create_draft.target_id.clear();
+                                                this.create_draft.project_path.clear();
+                                                this.create_draft.priority_id = None;
+                                                this.create_draft.label_ids.clear();
+                                                this.create_draft.assignee_id = None;
+                                                this.sync_create_targets(cx);
+                                            }
+                                            this.create_provider_menu = false;
+                                            cx.notify();
+                                        },
+                                    ))
+                                })),
+                        )
+                    })
+                    .when(self.create_target_menu, |d| {
+                        d.child(
+                            div()
+                                .id("inbox-create-target-list")
+                                .max_h(px(140.))
+                                .overflow_y_scroll()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(content(0.1))
+                                .bg(background_base())
+                                .p(px(4.))
+                                .when(targets.is_empty(), |d| {
+                                    d.child(message(tr("No destinations available")))
+                                })
+                                .children(targets.iter().enumerate().map(
+                                    |(ix, (id, label, path))| {
+                                        let id = id.clone();
+                                        let path = path.clone();
+                                        let selected = id == self.create_draft.target_id;
+                                        menu_row(
+                                            format!("inbox-create-tgt-{ix}"),
+                                            label.clone(),
+                                            selected,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.create_draft.target_id = id.clone();
+                                                this.create_draft.project_path = path.clone();
+                                                this.create_draft.label_ids.clear();
+                                                this.create_target_menu = false;
+                                                let prov = this.create_draft.provider.clone();
+                                                this.ensure_metadata_for_target(
+                                                    prov,
+                                                    id.clone(),
+                                                    cx,
+                                                );
+                                                cx.notify();
+                                            }),
+                                        )
+                                    },
+                                )),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(caption(tr("Title")).px_0().pt_0())
+                            .child(
+                                div()
+                                    .px(px(10.))
+                                    .py(px(8.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(content(0.1))
+                                    .child(self.create_title.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(caption(tr("Description")).px_0().pt_0())
+                            .child(
+                                div()
+                                    .px(px(10.))
+                                    .py(px(8.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(content(0.1))
+                                    .child(self.create_body.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .when(matches!(provider.as_str(), "linear" | "jira"), |d| {
+                                d.child(
+                                    div()
+                                        .flex_1()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(4.))
+                                        .child(caption(tr("Priority")).px_0().pt_0())
+                                        .child(
+                                            action("inbox-create-priority", priority_label)
+                                                .w_full()
+                                                .justify_between()
+                                                .border_1()
+                                                .border_color(content(0.1))
+                                                .child(icon("chevron-down", 12.))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.create_priority_menu =
+                                                        !this.create_priority_menu;
+                                                    this.create_labels_menu = false;
+                                                    cx.notify();
+                                                })),
+                                        ),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(caption(tr("Labels")).px_0().pt_0())
+                                    .child(
+                                        action("inbox-create-labels", labels_summary)
+                                            .w_full()
+                                            .justify_between()
+                                            .border_1()
+                                            .border_color(content(0.1))
+                                            .child(icon("chevron-down", 12.))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.create_labels_menu = !this.create_labels_menu;
+                                                this.create_priority_menu = false;
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .when(self.create_priority_menu, |d| {
+                        let priorities = meta
+                            .as_ref()
+                            .map(|m| m.priorities.clone())
+                            .unwrap_or_default();
+                        d.child(
+                            div()
+                                .id("inbox-create-priority-list")
+                                .max_h(px(140.))
+                                .overflow_y_scroll()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(content(0.1))
+                                .bg(background_base())
+                                .p(px(4.))
+                                .children(priorities.into_iter().enumerate().map(|(ix, opt)| {
+                                    let selected =
+                                        self.create_draft.priority_id.as_deref() == Some(&opt.id);
+                                    let id = opt.id.clone();
+                                    menu_row(format!("inbox-create-prio-{ix}"), opt.name, selected)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.create_draft.priority_id = Some(id.clone());
+                                            this.create_priority_menu = false;
+                                            cx.notify();
+                                        }))
+                                })),
+                        )
+                    })
+                    .when(self.create_labels_menu, |d| {
+                        let labels = meta.as_ref().map(|m| m.labels.clone()).unwrap_or_default();
+                        d.child(
+                            div()
+                                .id("inbox-create-labels-list")
+                                .max_h(px(140.))
+                                .overflow_y_scroll()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(content(0.1))
+                                .bg(background_base())
+                                .p(px(4.))
+                                .when(labels.is_empty(), |d| {
+                                    d.child(message(tr("No labels available")))
+                                })
+                                .children(labels.into_iter().enumerate().map(|(ix, opt)| {
+                                    let selected = self.create_draft.label_ids.contains(&opt.id);
+                                    let id = opt.id.clone();
+                                    menu_row(format!("inbox-create-lbl-{ix}"), opt.name, selected)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if selected {
+                                                this.create_draft
+                                                    .label_ids
+                                                    .retain(|existing| existing != &id);
+                                            } else {
+                                                this.create_draft.label_ids.push(id.clone());
+                                            }
+                                            cx.notify();
+                                        }))
+                                })),
+                        )
+                    })
+                    .when_some(self.create_error.clone(), |d, text| d.child(error(text)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(action("inbox-create-cancel", tr("Cancel")).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    if !this.create_submitting {
+                                        this.create_open = false;
+                                        cx.notify();
+                                    }
+                                }),
+                            ))
+                            .child(
+                                crate::modal::disabled(
+                                    crate::modal::primary_button(
+                                        "inbox-create-submit",
+                                        if self.create_submitting {
+                                            tr("Creating…")
+                                        } else {
+                                            tr("Create issue")
+                                        },
+                                    ),
+                                    self.create_submitting,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.submit_create_issue(cx);
+                                    },
+                                )),
+                            ),
+                    ),
+            ))
+            .into_any_element()
+    }
 }
 
 impl gpui::Render for Inbox {
@@ -2994,7 +4070,11 @@ impl gpui::Render for Inbox {
             .flex_col()
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
-                    if this.connect_provider.is_some() && !this.connecting {
+                    if this.worktree_dialog.is_some() {
+                        this.worktree_dialog = None;
+                    } else if this.create_open && !this.create_submitting {
+                        this.create_open = false;
+                    } else if this.connect_provider.is_some() && !this.connecting {
                         this.connect_provider = None;
                     } else if this.confirm_action.is_some() && !this.acting {
                         this.confirm_action = None;
@@ -3002,11 +4082,13 @@ impl gpui::Render for Inbox {
                         || this.connections_open
                         || this.project_picker
                         || this.action_menu
+                        || this.property_menu.is_some()
                     {
                         this.filters_open = false;
                         this.connections_open = false;
                         this.project_picker = false;
                         this.action_menu = false;
+                        this.property_menu = None;
                     } else {
                         cx.emit(Event::Close);
                     }
@@ -3057,6 +4139,21 @@ impl gpui::Render for Inbox {
             .when(self.connections_open, |d| d.child(self.connection_menu(cx)))
             .when(self.project_picker, |d| d.child(self.project_menu(cx)))
             .when(self.action_menu, |d| d.child(self.action_menu_view(cx)))
+            .when(self.property_menu.is_some(), |d| {
+                d.child(self.property_menu_view(cx))
+            })
+            .when(self.worktree_dialog.is_some(), |d| {
+                d.child(crate::modal::window_overlay(
+                    window,
+                    self.worktree_launch_dialog(cx),
+                ))
+            })
+            .when(self.create_open, |d| {
+                d.child(crate::modal::window_overlay(
+                    window,
+                    self.create_issue_dialog(cx),
+                ))
+            })
             .when(self.connect_provider.is_some(), |d| {
                 d.child(crate::modal::window_overlay(
                     window,
@@ -3638,6 +4735,8 @@ mod tests {
                     repo: "other/repo".into(),
                     number: 999,
                     url: "https://github.com/Acme/App/pull/42".into(),
+                    provider: None,
+                    identifier: None,
                 }),
             ),
             // 2: matches by case-insensitive repo ref only (different URL)
@@ -3648,6 +4747,8 @@ mod tests {
                     repo: "ACME/APP".into(),
                     number: 42,
                     url: "https://example.com/mirror/42".into(),
+                    provider: None,
+                    identifier: None,
                 }),
             ),
             // 3: matches by BOTH URL and repo ref (must be deduplicated)
@@ -3658,6 +4759,8 @@ mod tests {
                     repo: "acme/app".into(),
                     number: 42,
                     url: "https://github.com/Acme/App/pull/42".into(),
+                    provider: None,
+                    identifier: None,
                 }),
             ),
             // 4: empty URL with matching empty repo and number 0 (negative item.number clamps to 0)
@@ -3668,6 +4771,8 @@ mod tests {
                     repo: String::new(),
                     number: 0,
                     url: String::new(),
+                    provider: None,
+                    identifier: None,
                 }),
             ),
             // 5: another URL-only match later in the list to check ordering preservation
@@ -3678,6 +4783,8 @@ mod tests {
                     repo: "different/repo".into(),
                     number: 1,
                     url: "https://github.com/Acme/App/pull/42".into(),
+                    provider: None,
+                    identifier: None,
                 }),
             ),
         ];
@@ -3843,6 +4950,8 @@ mod tests {
                         repo: "acme/natsu".into(),
                         number: ((i % 500) + 1) as u64,
                         url: format!("https://github.com/acme/natsu/pull/{}", (i % 500) + 1),
+                        provider: None,
+                        identifier: None,
                     }),
                 )
             })
@@ -4119,6 +5228,8 @@ mod tests {
                             i % 10,
                             (i % I) + 1
                         ),
+                        provider: None,
+                        identifier: None,
                     }),
                 )
             })
@@ -4376,5 +5487,133 @@ mod tests {
         assert_eq!(item_aria_label(&gitlab_mr), "Update CI, 合并请求, 已合并");
         assert_eq!(item_aria_label(&closed_issue), "Bug report, 议题, 已关闭");
         assert_eq!(list_row_meta(&merged_pr, ""), "已合并 · 拉取请求 · #214");
+    }
+
+    #[test]
+    fn session_index_matches_linear_and_jira_by_identifier_and_url() {
+        let mut linear_item = test_item("linear", "issue", "open", false, "Fix auth");
+        linear_item.id = "lin-1".into();
+        linear_item.repo = "ENG".into();
+        linear_item.identifier = "ENG-123".into();
+        linear_item.url = "https://linear.app/acme/issue/ENG-123/fix-auth".into();
+
+        let mut jira_item = test_item("jira", "issue", "open", false, "Billing bug");
+        jira_item.id = "jira-1".into();
+        jira_item.repo = "PROJ".into();
+        jira_item.identifier = "PROJ-45".into();
+        jira_item.url = "https://acme.atlassian.net/browse/PROJ-45".into();
+
+        let sessions = vec![
+            Session {
+                id: 101,
+                provider: "codex".into(),
+                provider_id: None,
+                cwd: "/repo".into(),
+                title: "Linear session".into(),
+                has_messages: true,
+                updated_at: 10,
+                pinned: false,
+                work_item: Some(natsu_core::session_groups::WorkItem {
+                    kind: "issue".into(),
+                    repo: "acme".into(),
+                    number: 123,
+                    url: "https://linear.app/acme/issue/ENG-123".into(),
+                    provider: Some("linear".into()),
+                    identifier: Some("ENG-123".into()),
+                }),
+                archived: false,
+            },
+            Session {
+                id: 202,
+                provider: "claude".into(),
+                provider_id: None,
+                cwd: "/repo".into(),
+                title: "Jira session".into(),
+                has_messages: true,
+                updated_at: 20,
+                pinned: false,
+                work_item: Some(natsu_core::session_groups::WorkItem {
+                    kind: "issue".into(),
+                    repo: "PROJ".into(),
+                    number: 45,
+                    url: "https://acme.atlassian.net/browse/PROJ-45".into(),
+                    provider: Some("jira".into()),
+                    identifier: Some("PROJ-45".into()),
+                }),
+                archived: false,
+            },
+        ];
+
+        let index = index::SessionIndex::build(&sessions);
+        let linear_matches = index.indices_for(&linear_item);
+        assert_eq!(linear_matches.len(), 1);
+        assert_eq!(sessions[linear_matches[0]].id, 101);
+
+        let jira_matches = index.indices_for(&jira_item);
+        assert_eq!(jira_matches.len(), 1);
+        assert_eq!(sessions[jira_matches[0]].id, 202);
+    }
+
+    #[gpui::test]
+    fn worktree_dialog_prefills_branch_and_create_draft_persists_on_reopen(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = std::env::temp_dir().join(format!(
+            "natsu-inbox-wt-draft-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let project = dir.clone();
+        let mut linear_item = test_item("linear", "issue", "open", false, "Ship worktrees");
+        linear_item.id = "lin-wt-1".into();
+        linear_item.repo = "ENG".into();
+        linear_item.team_id = "team-eng".into();
+        linear_item.identifier = "ENG-77".into();
+        linear_item.branch_name = Some("alice/eng-77-ship-worktrees".into());
+        linear_item.project_path = project.to_string_lossy().into_owned();
+
+        let window = fixture(cx);
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |view, cx| {
+                    view.projects = vec![project.clone()];
+                    view.start_project = project.clone();
+                    view.upsert_item(linear_item.clone(), cx);
+                    view.selected = Some(linear_item.key());
+                    view.open_worktree_dialog(cx);
+                    let dialog = view
+                        .worktree_dialog
+                        .as_ref()
+                        .expect("worktree dialog should open");
+                    assert_eq!(
+                        dialog.branch.read(cx).content,
+                        "alice/eng-77-ship-worktrees"
+                    );
+                    assert_eq!(dialog.project, project);
+                    view.worktree_dialog = None;
+
+                    view.snapshot.connections.insert(
+                        "linear".into(),
+                        model::Status {
+                            connected: true,
+                            ..Default::default()
+                        },
+                    );
+                    view.open_create_issue(cx);
+                    assert!(view.create_open);
+                    view.create_title.update(cx, |input, cx| {
+                        input.set_text("Draft issue title".into(), cx);
+                    });
+                    view.create_open = false;
+                    view.open_create_issue(cx);
+                    assert!(view.create_open);
+                    assert_eq!(view.create_title.read(cx).content, "Draft issue title");
+                });
+            })
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

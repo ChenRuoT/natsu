@@ -273,6 +273,254 @@ pub(super) fn git_github_pr_action_for(
     git_github_work_item_for(root, repo, "pr", number)
 }
 
+fn github_issue_state_args(repo: &str, number: i64, close: bool) -> Result<Vec<String>, String> {
+    if number <= 0 {
+        return Err("GitHub issue number must be positive".into());
+    }
+    let (owner, name) = split_github_repo(repo)?;
+    let repo = format!("{owner}/{name}");
+    let number = number.to_string();
+    let verb = if close { "close" } else { "reopen" };
+    Ok(vec![
+        "issue".into(),
+        verb.into(),
+        number,
+        "--repo".into(),
+        repo,
+    ])
+}
+
+pub(super) fn git_github_issue_state_for(
+    root: &Path,
+    repo: &str,
+    number: i64,
+    close: bool,
+) -> Result<GitHubWorkItem, String> {
+    let args = github_issue_state_args(repo, number, close)?;
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    gh_run(root, &refs, true)?;
+    git_github_work_item_for(root, repo, "issue", number)
+}
+
+fn github_issue_edit_args(
+    repo: &str,
+    number: i64,
+    add_labels: &[String],
+    remove_labels: &[String],
+    add_assignees: &[String],
+    remove_assignees: &[String],
+) -> Result<Vec<String>, String> {
+    if number <= 0 {
+        return Err("GitHub issue number must be positive".into());
+    }
+    let (owner, name) = split_github_repo(repo)?;
+    let repo = format!("{owner}/{name}");
+    let mut args = vec![
+        "issue".into(),
+        "edit".into(),
+        number.to_string(),
+        "--repo".into(),
+        repo,
+    ];
+    let mut changed = false;
+    for label in add_labels
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--add-label".into());
+        args.push(label.to_string());
+        changed = true;
+    }
+    for label in remove_labels
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--remove-label".into());
+        args.push(label.to_string());
+        changed = true;
+    }
+    for user in add_assignees
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--add-assignee".into());
+        args.push(user.to_string());
+        changed = true;
+    }
+    for user in remove_assignees
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--remove-assignee".into());
+        args.push(user.to_string());
+        changed = true;
+    }
+    if !changed {
+        return Err("No GitHub issue changes requested".into());
+    }
+    Ok(args)
+}
+
+pub(super) fn git_github_issue_edit_for(
+    root: &Path,
+    repo: &str,
+    number: i64,
+    add_labels: &[String],
+    remove_labels: &[String],
+    add_assignees: &[String],
+    remove_assignees: &[String],
+) -> Result<GitHubWorkItem, String> {
+    let args = github_issue_edit_args(
+        repo,
+        number,
+        add_labels,
+        remove_labels,
+        add_assignees,
+        remove_assignees,
+    )?;
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    gh_run(root, &refs, true)?;
+    git_github_work_item_for(root, repo, "issue", number)
+}
+
+fn github_issue_create_args(
+    repo: &str,
+    title: &str,
+    body: &str,
+    labels: &[String],
+    assignee: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("Issue title cannot be empty".into());
+    }
+    let (owner, name) = split_github_repo(repo)?;
+    let repo = format!("{owner}/{name}");
+    let mut args = vec![
+        "issue".into(),
+        "create".into(),
+        "--repo".into(),
+        repo,
+        "--title".into(),
+        title.to_string(),
+        "--body".into(),
+        body.to_string(),
+    ];
+    for label in labels.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        args.push("--label".into());
+        args.push(label.to_string());
+    }
+    if let Some(user) = assignee.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--assignee".into());
+        args.push(user.to_string());
+    }
+    Ok(args)
+}
+
+fn parse_created_issue_number(stdout: &str) -> Result<i64, String> {
+    if let Some(item) = crate::session_groups::parse_github_work_item(stdout) {
+        return i64::try_from(item.number).map_err(|_| "Invalid GitHub issue number".into());
+    }
+    stdout
+        .trim()
+        .rsplit('/')
+        .next()
+        .and_then(|segment| segment.parse::<i64>().ok())
+        .filter(|&n| n > 0)
+        .ok_or_else(|| "GitHub did not return the created issue URL".into())
+}
+
+pub(super) fn git_github_issue_create_for(
+    root: &Path,
+    repo: &str,
+    title: &str,
+    body: &str,
+    labels: &[String],
+    assignee: Option<&str>,
+) -> Result<GitHubWorkItem, String> {
+    let args = github_issue_create_args(repo, title, body, labels, assignee)?;
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let stdout = gh_checked(root, &refs)?;
+    let number = parse_created_issue_number(&stdout)?;
+    git_github_work_item_for(root, repo, "issue", number)
+}
+
+pub(super) fn git_github_repo_labels_for(
+    root: &Path,
+    repo: &str,
+) -> Result<Vec<GitHubLabel>, String> {
+    let (owner, name) = split_github_repo(repo)?;
+    let repo = format!("{owner}/{name}");
+    let json = gh_checked(
+        root,
+        &[
+            "label",
+            "list",
+            "--repo",
+            &repo,
+            "--limit",
+            "100",
+            "--json",
+            "name,color",
+        ],
+    )?;
+    parse_github_repo_labels(&json)
+}
+
+fn parse_github_repo_labels(json: &str) -> Result<Vec<GitHubLabel>, String> {
+    #[derive(Deserialize)]
+    struct Row {
+        name: String,
+        #[serde(default)]
+        color: String,
+    }
+    let rows: Vec<Row> = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| !r.name.trim().is_empty())
+        .map(|r| GitHubLabel {
+            name: r.name,
+            color: r.color,
+        })
+        .collect())
+}
+
+pub(super) fn git_github_repo_collaborators_for(
+    root: &Path,
+    repo: &str,
+) -> Result<Vec<GitHubAssignee>, String> {
+    let (owner, name) = split_github_repo(repo)?;
+    let endpoint = format!("repos/{owner}/{name}/assignees?per_page=100");
+    let json = gh_checked(root, &["api", &endpoint])?;
+    parse_github_collaborators(&json)
+}
+
+fn parse_github_collaborators(json: &str) -> Result<Vec<GitHubAssignee>, String> {
+    #[derive(Deserialize)]
+    struct Row {
+        login: String,
+        #[serde(default)]
+        avatar_url: String,
+    }
+    let rows: Vec<Row> = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| !r.login.trim().is_empty())
+        .map(|r| GitHubAssignee {
+            avatar_url: if r.avatar_url.is_empty() {
+                github_avatar_url(&r.login)
+            } else {
+                r.avatar_url
+            },
+            login: r.login,
+        })
+        .collect())
+}
+
 pub(super) fn git_github_work_item_details_for(
     root: &Path,
     repo: &str,
@@ -1431,5 +1679,91 @@ mod merged_pr_tests {
         assert_eq!(pr.commits, ["a1", "b2"]);
         let gone = json.replace(r#"{"id":"R","name":"app"}"#, "null");
         assert!(parse_github_merged_pr(&gone, "team/app".into(), 7).is_ok());
+    }
+
+    #[test]
+    fn github_issue_mutation_args_and_parsers_validate_inputs() {
+        let create = github_issue_create_args(
+            "acme/app",
+            "Fix crash",
+            "Steps to reproduce",
+            &["bug".into(), "urgent".into()],
+            Some("octocat"),
+        )
+        .unwrap();
+        assert_eq!(
+            create,
+            vec![
+                "issue",
+                "create",
+                "--repo",
+                "acme/app",
+                "--title",
+                "Fix crash",
+                "--body",
+                "Steps to reproduce",
+                "--label",
+                "bug",
+                "--label",
+                "urgent",
+                "--assignee",
+                "octocat",
+            ]
+        );
+        assert!(github_issue_create_args("acme/app", "   ", "", &[], None).is_err());
+
+        let edit = github_issue_edit_args(
+            "acme/app",
+            42,
+            &["bug".into()],
+            &["wontfix".into()],
+            &["alice".into()],
+            &["bob".into()],
+        )
+        .unwrap();
+        assert_eq!(
+            edit,
+            vec![
+                "issue",
+                "edit",
+                "42",
+                "--repo",
+                "acme/app",
+                "--add-label",
+                "bug",
+                "--remove-label",
+                "wontfix",
+                "--add-assignee",
+                "alice",
+                "--remove-assignee",
+                "bob",
+            ]
+        );
+        assert!(github_issue_edit_args("acme/app", 42, &[], &[], &[], &[]).is_err());
+
+        assert_eq!(
+            github_issue_state_args("acme/app", 42, true).unwrap(),
+            vec!["issue", "close", "42", "--repo", "acme/app"]
+        );
+        assert_eq!(
+            github_issue_state_args("acme/app", 42, false).unwrap(),
+            vec!["issue", "reopen", "42", "--repo", "acme/app"]
+        );
+        assert_eq!(
+            parse_created_issue_number("https://github.com/acme/app/issues/99\n").unwrap(),
+            99
+        );
+
+        let labels =
+            parse_github_repo_labels(r#"[{"name":"bug","color":"d73a4a"},{"name":"docs"}]"#)
+                .unwrap();
+        assert_eq!(labels.len(), 2);
+        assert_eq!(labels[0].name, "bug");
+        assert_eq!(labels[0].color, "d73a4a");
+
+        let users = parse_github_collaborators(r#"[{"login":"octocat"}]"#).unwrap();
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].login, "octocat");
+        assert!(users[0].avatar_url.contains("octocat"));
     }
 }

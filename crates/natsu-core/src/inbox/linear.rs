@@ -62,6 +62,43 @@ pub struct LinearIssue {
     pub project_id: String,
     pub project_name: String,
     pub project_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinearWorkflowState {
+    pub id: String,
+    pub name: String,
+    pub state_type: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinearMember {
+    pub id: String,
+    pub login: String,
+    pub name: String,
+    pub avatar_url: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinearTeamLabel {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinearTeamMetadata {
+    pub states: Vec<LinearWorkflowState>,
+    pub members: Vec<LinearMember>,
+    pub labels: Vec<LinearTeamLabel>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -196,6 +233,76 @@ pub fn linear_issue_comment(
     parse_linear_comment_create(&data)
 }
 
+pub fn linear_team_metadata(app: PathBuf, team_id: String) -> Result<LinearTeamMetadata, String> {
+    let token = require_token(&app)?;
+    let team_id = team_id.trim();
+    if !valid_linear_id(team_id) {
+        return Err("Missing Linear team".into());
+    }
+    let data = graphql_with_token(&token, TEAM_METADATA_QUERY, json!({ "id": team_id }))?;
+    parse_linear_team_metadata(&data)
+}
+
+pub fn linear_issue_create(
+    app: PathBuf,
+    team_id: String,
+    title: String,
+    description: String,
+    priority: Option<String>,
+    label_ids: Vec<String>,
+    assignee_id: Option<String>,
+) -> Result<LinearIssue, String> {
+    let token = require_token(&app)?;
+    let input = build_linear_create_input(
+        &team_id,
+        &title,
+        &description,
+        priority.as_deref(),
+        &label_ids,
+        assignee_id.as_deref(),
+    )?;
+    let data = graphql_mutation(&token, ISSUE_CREATE_MUTATION, json!({ "input": input }))?;
+    parse_linear_issue_mutation(&data, "issueCreate")
+}
+
+pub fn linear_issue_update(
+    app: PathBuf,
+    id: String,
+    state_id: Option<String>,
+    assignee_id: Option<Option<String>>,
+    priority: Option<Option<String>>,
+    label_ids: Option<Vec<String>>,
+) -> Result<LinearIssue, String> {
+    let token = require_token(&app)?;
+    let id = id.trim();
+    if !valid_linear_id(id) {
+        return Err("Missing Linear issue".into());
+    }
+    let input = build_linear_update_input(
+        state_id.as_deref(),
+        assignee_id.as_ref().map(|v| v.as_deref()),
+        priority.as_ref().map(|v| v.as_deref()),
+        label_ids.as_deref(),
+    )?;
+    let data = graphql_mutation(
+        &token,
+        ISSUE_UPDATE_MUTATION,
+        json!({ "id": id, "input": input }),
+    )?;
+    parse_linear_issue_mutation(&data, "issueUpdate")
+}
+
+pub fn linear_transition_in_progress(
+    app: PathBuf,
+    id: String,
+    team_id: String,
+) -> Result<LinearIssue, String> {
+    let metadata = linear_team_metadata(app.clone(), team_id)?;
+    let started = pick_started_state(&metadata.states)
+        .ok_or_else(|| "No In Progress workflow state found for this Linear team".to_string())?;
+    linear_issue_update(app, id, Some(started.id.clone()), None, None, None)
+}
+
 const VIEWER_QUERY: &str = "query { viewer { id } }";
 const TEAMS_QUERY: &str = r#"
 query {
@@ -213,6 +320,70 @@ query InboxIssues($first: Int!, $filter: IssueFilter) {
       number
       title
       url
+      branchName
+      priority
+      updatedAt
+      state { name type }
+      team { id key name }
+      project { id name }
+      labels { nodes { name color } }
+      assignee { name displayName avatarUrl }
+    }
+  }
+}
+"#;
+const TEAM_METADATA_QUERY: &str = r#"
+query InboxTeamMetadata($id: String!) {
+  team(id: $id) {
+    states(first: 50) {
+      nodes { id name type }
+    }
+    members(first: 100) {
+      nodes { id name displayName avatarUrl }
+    }
+    labels(first: 100) {
+      nodes { id name color }
+    }
+  }
+  issueLabels(first: 100, filter: { team: { null: true } }) {
+    nodes { id name color }
+  }
+}
+"#;
+const ISSUE_CREATE_MUTATION: &str = r#"
+mutation InboxIssueCreate($input: IssueCreateInput!) {
+  issueCreate(input: $input) {
+    success
+    issue {
+      id
+      identifier
+      number
+      title
+      url
+      branchName
+      priority
+      updatedAt
+      state { name type }
+      team { id key name }
+      project { id name }
+      labels { nodes { name color } }
+      assignee { name displayName avatarUrl }
+    }
+  }
+}
+"#;
+const ISSUE_UPDATE_MUTATION: &str = r#"
+mutation InboxIssueUpdate($id: String!, $input: IssueUpdateInput!) {
+  issueUpdate(id: $id, input: $input) {
+    success
+    issue {
+      id
+      identifier
+      number
+      title
+      url
+      branchName
+      priority
       updatedAt
       state { name type }
       team { id key name }
@@ -430,6 +601,12 @@ fn parse_linear_issue(node: &Value) -> Option<LinearIssue> {
         .and_then(|value| string_field(value, "name"))
         .unwrap_or_default();
     let state = node.get("state");
+    let branch_name = string_field(node, "branchName").filter(|b| !b.is_empty());
+    let priority = node
+        .get("priority")
+        .and_then(Value::as_i64)
+        .and_then(linear_priority_label)
+        .map(str::to_string);
     Some(LinearIssue {
         provider: "linear".into(),
         kind: "linear".into(),
@@ -454,6 +631,218 @@ fn parse_linear_issue(node: &Value) -> Option<LinearIssue> {
         project_id,
         project_name,
         project_path: String::new(),
+        branch_name,
+        priority,
+    })
+}
+
+pub fn linear_priority_label(priority: i64) -> Option<&'static str> {
+    match priority {
+        1 => Some("Urgent"),
+        2 => Some("High"),
+        3 => Some("Medium"),
+        4 => Some("Low"),
+        _ => None,
+    }
+}
+
+pub fn linear_priority_value(label_or_id: &str) -> i64 {
+    match label_or_id.trim().to_ascii_lowercase().as_str() {
+        "1" | "urgent" => 1,
+        "2" | "high" => 2,
+        "3" | "medium" => 3,
+        "4" | "low" => 4,
+        _ => 0,
+    }
+}
+
+fn pick_started_state(states: &[LinearWorkflowState]) -> Option<&LinearWorkflowState> {
+    states
+        .iter()
+        .find(|s| {
+            s.state_type.eq_ignore_ascii_case("started")
+                && s.name.to_ascii_lowercase().contains("progress")
+        })
+        .or_else(|| {
+            states
+                .iter()
+                .find(|s| s.state_type.eq_ignore_ascii_case("started"))
+        })
+}
+
+fn build_linear_create_input(
+    team_id: &str,
+    title: &str,
+    description: &str,
+    priority: Option<&str>,
+    label_ids: &[String],
+    assignee_id: Option<&str>,
+) -> Result<Value, String> {
+    let team_id = team_id.trim();
+    if !valid_linear_id(team_id) {
+        return Err("Missing Linear team".into());
+    }
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("Issue title cannot be empty".into());
+    }
+    let mut input = serde_json::Map::new();
+    input.insert("teamId".into(), json!(team_id));
+    input.insert("title".into(), json!(title));
+    if !description.trim().is_empty() {
+        input.insert("description".into(), json!(description.trim()));
+    }
+    if let Some(p) = priority {
+        let value = linear_priority_value(p);
+        if value > 0 {
+            input.insert("priority".into(), json!(value));
+        }
+    }
+    let labels: Vec<&str> = label_ids
+        .iter()
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .collect();
+    if !labels.is_empty() {
+        input.insert("labelIds".into(), json!(labels));
+    }
+    if let Some(assignee) = assignee_id.map(str::trim).filter(|s| !s.is_empty()) {
+        input.insert("assigneeId".into(), json!(assignee));
+    }
+    Ok(Value::Object(input))
+}
+
+fn build_linear_update_input(
+    state_id: Option<&str>,
+    assignee_id: Option<Option<&str>>,
+    priority: Option<Option<&str>>,
+    label_ids: Option<&[String]>,
+) -> Result<Value, String> {
+    let mut input = serde_json::Map::new();
+    if let Some(state) = state_id.map(str::trim).filter(|s| !s.is_empty()) {
+        input.insert("stateId".into(), json!(state));
+    }
+    if let Some(assignee) = assignee_id {
+        match assignee.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(id) => {
+                input.insert("assigneeId".into(), json!(id));
+            }
+            None => {
+                input.insert("assigneeId".into(), Value::Null);
+            }
+        }
+    }
+    if let Some(priority) = priority {
+        let value = priority.map(linear_priority_value).unwrap_or(0);
+        input.insert("priority".into(), json!(value));
+    }
+    if let Some(labels) = label_ids {
+        let ids: Vec<&str> = labels
+            .iter()
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .collect();
+        input.insert("labelIds".into(), json!(ids));
+    }
+    if input.is_empty() {
+        return Err("No Linear issue changes requested".into());
+    }
+    Ok(Value::Object(input))
+}
+
+fn parse_linear_issue_mutation(data: &Value, field: &str) -> Result<LinearIssue, String> {
+    let payload = data
+        .get(field)
+        .ok_or_else(|| format!("Linear did not return {field}"))?;
+    if !payload
+        .get("success")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return Err("Linear rejected the issue update".into());
+    }
+    let issue = payload
+        .get("issue")
+        .ok_or_else(|| "Linear did not return the updated issue".to_string())?;
+    parse_linear_issue(issue).ok_or_else(|| "Could not parse Linear issue".into())
+}
+
+fn parse_linear_team_metadata(data: &Value) -> Result<LinearTeamMetadata, String> {
+    let team = data
+        .get("team")
+        .ok_or_else(|| "Linear did not return team metadata".to_string())?;
+    let states = team
+        .pointer("/states/nodes")
+        .and_then(Value::as_array)
+        .map(|nodes| {
+            nodes
+                .iter()
+                .filter_map(|n| {
+                    let id = string_field(n, "id").filter(|s| !s.is_empty())?;
+                    let name = string_field(n, "name").filter(|s| !s.is_empty())?;
+                    let state_type = string_field(n, "type").unwrap_or_default();
+                    Some(LinearWorkflowState {
+                        id,
+                        name,
+                        state_type,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let members = team
+        .pointer("/members/nodes")
+        .and_then(Value::as_array)
+        .map(|nodes| {
+            nodes
+                .iter()
+                .filter_map(|n| {
+                    let id = string_field(n, "id").filter(|s| !s.is_empty())?;
+                    let display = string_field(n, "displayName").filter(|s| !s.is_empty());
+                    let name = string_field(n, "name").filter(|s| !s.is_empty());
+                    let login = display.clone().or_else(|| name.clone())?;
+                    let full_name = name.unwrap_or_else(|| login.clone());
+                    let avatar_url = string_field(n, "avatarUrl").unwrap_or_default();
+                    Some(LinearMember {
+                        id,
+                        login,
+                        name: full_name,
+                        avatar_url,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut seen_labels = HashSet::new();
+    let mut labels = Vec::new();
+    for pointer in ["/team/labels/nodes", "/issueLabels/nodes"] {
+        if let Some(nodes) = data.pointer(pointer).and_then(Value::as_array) {
+            for n in nodes {
+                let Some(id) = string_field(n, "id").filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let Some(name) = string_field(n, "name").filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                if seen_labels.insert(id.clone()) {
+                    labels.push(LinearTeamLabel {
+                        id,
+                        name,
+                        color: string_field(n, "color")
+                            .unwrap_or_default()
+                            .trim_start_matches('#')
+                            .to_string(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(LinearTeamMetadata {
+        states,
+        members,
+        labels,
     })
 }
 
@@ -709,5 +1098,88 @@ fn write_secret_file(path: &std::path::Path, token: &str) -> Result<(), String> 
     #[cfg(not(unix))]
     {
         fs::write(path, token).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_linear_issue_branch_name_and_priority() {
+        let data = json!({
+            "issues": {
+                "nodes": [{
+                    "id": "issue-1",
+                    "identifier": "ENG-123",
+                    "number": 123,
+                    "title": "Add worktree launch",
+                    "url": "https://linear.app/acme/issue/ENG-123",
+                    "branchName": "eng-123-add-worktree-launch",
+                    "priority": 2,
+                    "updatedAt": "2027-01-01T00:00:00Z",
+                    "state": { "name": "Todo", "type": "unstarted" },
+                    "team": { "id": "team-1", "key": "ENG", "name": "Engineering" },
+                    "labels": { "nodes": [] },
+                    "assignee": null
+                }]
+            }
+        });
+        let issues = parse_linear_issues(&data).unwrap();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(
+            issues[0].branch_name.as_deref(),
+            Some("eng-123-add-worktree-launch")
+        );
+        assert_eq!(issues[0].priority.as_deref(), Some("High"));
+    }
+
+    #[test]
+    fn builds_linear_create_and_update_inputs_and_picks_started_state() {
+        let create = build_linear_create_input(
+            "team-1",
+            "Ship feature",
+            "Details",
+            Some("Urgent"),
+            &["lbl-1".into()],
+            Some("usr-1"),
+        )
+        .unwrap();
+        assert_eq!(create["teamId"], "team-1");
+        assert_eq!(create["title"], "Ship feature");
+        assert_eq!(create["priority"], 1);
+        assert_eq!(create["labelIds"], json!(["lbl-1"]));
+        assert_eq!(create["assigneeId"], "usr-1");
+
+        let update = build_linear_update_input(
+            Some("state-2"),
+            Some(None),
+            Some(Some("Low")),
+            Some(&["lbl-2".into()]),
+        )
+        .unwrap();
+        assert_eq!(update["stateId"], "state-2");
+        assert!(update["assigneeId"].is_null());
+        assert_eq!(update["priority"], 4);
+        assert_eq!(update["labelIds"], json!(["lbl-2"]));
+
+        let states = vec![
+            LinearWorkflowState {
+                id: "s1".into(),
+                name: "Todo".into(),
+                state_type: "unstarted".into(),
+            },
+            LinearWorkflowState {
+                id: "s2".into(),
+                name: "In Review".into(),
+                state_type: "started".into(),
+            },
+            LinearWorkflowState {
+                id: "s3".into(),
+                name: "In Progress".into(),
+                state_type: "started".into(),
+            },
+        ];
+        assert_eq!(pick_started_state(&states).unwrap().id, "s3");
     }
 }

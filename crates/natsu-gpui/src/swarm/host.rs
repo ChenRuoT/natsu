@@ -30,6 +30,7 @@ use std::{
 };
 
 /// What the engine thread asks of the UI, delivered in the order sent.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum UiCommand {
     /// A member's session exists in the store with these settings; show it
     /// before its first turn. `created`: it is new.

@@ -218,6 +218,8 @@ fn seed_startup_database(db_path: &Path) -> Result<(Vec<String>, String), String
                     if i % 14 == 0 { "pull" } else { "issues" },
                     100 + i
                 ),
+                provider: Some("github".into()),
+                identifier: Some(format!("#{}", 100 + i)),
             };
             db.set_work_item(session.id, Some(&item))?;
         }

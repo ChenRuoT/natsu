@@ -177,6 +177,10 @@ pub struct Item {
     pub project_name: String,
     pub project_path: String,
     pub attention_reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
 }
 impl Item {
     pub fn key(&self) -> String {
@@ -247,6 +251,65 @@ impl Item {
             repo: self.repo.clone(),
             number: self.number.max(0) as u64,
             url: self.url.clone(),
+            provider: Some(self.provider.clone()),
+            identifier: (!self.identifier.is_empty()).then(|| self.identifier.clone()),
+        }
+    }
+    /// Suggested git branch name for starting a worktree from this item.
+    /// Linear items prefer their API-provided `branchName`; Jira and GitHub
+    /// generate `<identifier-or-number>-<slug>`.
+    pub fn suggested_branch_name(&self) -> String {
+        if let Some(branch) = self
+            .branch_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return branch.to_string();
+        }
+        let raw_id = self.identifier.trim().trim_start_matches('#');
+        let prefix = if !raw_id.is_empty() {
+            slugify_branch_segment(raw_id, 32)
+        } else if self.number > 0 {
+            self.number.to_string()
+        } else {
+            "issue".to_string()
+        };
+        let slug = slugify_branch_segment(&self.title, 48);
+        if slug.is_empty() {
+            prefix
+        } else {
+            format!("{prefix}-{slug}")
+        }
+    }
+    /// Scope key for remembering per-team / per-project "auto In Progress" preference.
+    pub fn auto_in_progress_key(&self) -> Option<String> {
+        if !is_tracker(&self.provider) {
+            return None;
+        }
+        let scope = if !self.team_id.trim().is_empty() {
+            self.team_id.trim()
+        } else if !self.repo.trim().is_empty() {
+            self.repo.trim()
+        } else {
+            "default"
+        };
+        Some(format!("{}:{scope}", self.provider))
+    }
+    /// Scope key used for caching issue metadata (statuses, members, labels, priorities).
+    pub fn metadata_cache_key(&self) -> Option<String> {
+        match self.provider.as_str() {
+            "github" if !self.repo.trim().is_empty() => {
+                Some(format!("github:{}", self.repo.trim().to_ascii_lowercase()))
+            }
+            "linear" if !self.team_id.trim().is_empty() => {
+                Some(format!("linear:{}", self.team_id.trim()))
+            }
+            "jira" if !self.identifier.trim().is_empty() => Some(format!(
+                "jira:{}",
+                self.identifier.trim().to_ascii_uppercase()
+            )),
+            _ => None,
         }
     }
     pub fn prompt(&self, body: &str, ask: bool) -> String {
@@ -380,6 +443,87 @@ pub struct OptionRow {
     pub id: String,
     pub name: String,
     pub key: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StatusOption {
+    pub id: String,
+    pub name: String,
+    pub state_type: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MemberOption {
+    pub id: String,
+    pub login: String,
+    pub name: String,
+    pub avatar_url: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LabelOption {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PriorityOption {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct IssueMetadata {
+    pub statuses: Vec<StatusOption>,
+    pub members: Vec<MemberOption>,
+    pub labels: Vec<LabelOption>,
+    pub priorities: Vec<PriorityOption>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IssueUpdate {
+    pub status_id: Option<String>,
+    pub assignee_id: Option<Option<String>>,
+    pub priority_id: Option<Option<String>>,
+    pub label_ids: Option<Vec<String>>,
+    pub add_labels: Vec<String>,
+    pub remove_labels: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IssueCreate {
+    pub provider: String,
+    pub target_id: String,
+    pub project_path: String,
+    pub title: String,
+    pub description: String,
+    pub priority_id: Option<String>,
+    pub label_ids: Vec<String>,
+    pub assignee_id: Option<String>,
+}
+
+fn slugify_branch_segment(title: &str, max_len: usize) -> String {
+    let mut slug = String::new();
+    let mut last_dash = true;
+    for ch in title.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash {
+            slug.push('-');
+            last_dash = true;
+        }
+        if slug.len() >= max_len {
+            break;
+        }
+    }
+    slug.trim_matches('-').to_string()
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -528,6 +672,8 @@ pub struct ViewState {
     pub hidden_linear_teams: Vec<String>,
     pub hidden_jira_projects: Vec<String>,
     pub list_width: f32,
+    #[serde(default)]
+    pub auto_in_progress: BTreeMap<String, bool>,
 }
 impl Default for ViewState {
     fn default() -> Self {
@@ -538,6 +684,7 @@ impl Default for ViewState {
             hidden_linear_teams: vec![],
             hidden_jira_projects: vec![],
             list_width: 280.,
+            auto_in_progress: BTreeMap::new(),
         }
     }
 }
@@ -1251,6 +1398,358 @@ impl Service {
         updated.project_path = item.project_path.clone();
         Ok(updated)
     }
+    /// Lists GitHub repositories `(owner/repo, project_path)` across the known local projects.
+    pub fn github_repos(&self, projects: &[PathBuf]) -> Vec<(String, String)> {
+        repo_checkouts(projects, &self.cwd, |project| {
+            github::git_github_repositories_for(project).ok()
+        })
+        .into_iter()
+        .map(|(project, repo)| (repo, project.to_string_lossy().into_owned()))
+        .collect()
+    }
+    /// Queries available statuses, members, labels, and priorities for an issue or target container.
+    pub fn issue_metadata(
+        &self,
+        provider: &str,
+        target_id: &str,
+        item: Option<&Item>,
+    ) -> Result<IssueMetadata, String> {
+        match provider {
+            "github" => {
+                let root = item.map(|i| self.project(i)).unwrap_or(self.cwd.as_path());
+                let repo = item
+                    .map(|i| i.repo.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(target_id);
+                let labels = github::git_github_repo_labels_for(root, repo)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|l| LabelOption {
+                        id: l.name.clone(),
+                        name: l.name,
+                        color: l.color,
+                    })
+                    .collect();
+                let members = github::git_github_repo_collaborators_for(root, repo)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|u| MemberOption {
+                        id: u.login.clone(),
+                        name: u.login.clone(),
+                        login: u.login,
+                        avatar_url: u.avatar_url,
+                    })
+                    .collect();
+                Ok(IssueMetadata {
+                    statuses: vec![
+                        StatusOption {
+                            id: "open".into(),
+                            name: "Open".into(),
+                            state_type: "open".into(),
+                        },
+                        StatusOption {
+                            id: "closed".into(),
+                            name: "Closed".into(),
+                            state_type: "closed".into(),
+                        },
+                    ],
+                    members,
+                    labels,
+                    priorities: Vec::new(),
+                })
+            }
+            "linear" => {
+                let team_id = item
+                    .map(|i| i.team_id.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(target_id);
+                let meta = linear::linear_team_metadata(self.data_dir.clone(), team_id.into())?;
+                Ok(IssueMetadata {
+                    statuses: meta
+                        .states
+                        .into_iter()
+                        .map(|s| StatusOption {
+                            id: s.id,
+                            name: s.name,
+                            state_type: s.state_type,
+                        })
+                        .collect(),
+                    members: meta
+                        .members
+                        .into_iter()
+                        .map(|m| MemberOption {
+                            id: m.id,
+                            login: m.login,
+                            name: m.name,
+                            avatar_url: m.avatar_url,
+                        })
+                        .collect(),
+                    labels: meta
+                        .labels
+                        .into_iter()
+                        .map(|l| LabelOption {
+                            id: l.id,
+                            name: l.name,
+                            color: l.color,
+                        })
+                        .collect(),
+                    priorities: vec![
+                        PriorityOption {
+                            id: "1".into(),
+                            name: "Urgent".into(),
+                        },
+                        PriorityOption {
+                            id: "2".into(),
+                            name: "High".into(),
+                        },
+                        PriorityOption {
+                            id: "3".into(),
+                            name: "Medium".into(),
+                        },
+                        PriorityOption {
+                            id: "4".into(),
+                            name: "Low".into(),
+                        },
+                        PriorityOption {
+                            id: "0".into(),
+                            name: "No priority".into(),
+                        },
+                    ],
+                })
+            }
+            "jira" => {
+                let project = item
+                    .map(|i| {
+                        if !i.repo.is_empty() {
+                            i.repo.as_str()
+                        } else {
+                            i.team_id.as_str()
+                        }
+                    })
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(target_id);
+                let issue_key = item.map(|i| i.identifier.clone()).filter(|s| !s.is_empty());
+                let meta =
+                    jira::jira_project_metadata(self.data_dir.clone(), project.into(), issue_key)?;
+                Ok(IssueMetadata {
+                    statuses: meta
+                        .transitions
+                        .into_iter()
+                        .map(|t| StatusOption {
+                            id: t.id,
+                            name: t.name,
+                            state_type: t.state_type,
+                        })
+                        .collect(),
+                    members: meta
+                        .users
+                        .into_iter()
+                        .map(|u| MemberOption {
+                            id: u.account_id,
+                            login: u.display_name.clone(),
+                            name: u.display_name,
+                            avatar_url: u.avatar_url,
+                        })
+                        .collect(),
+                    labels: meta
+                        .labels
+                        .into_iter()
+                        .map(|l| LabelOption {
+                            id: l.clone(),
+                            name: l,
+                            color: String::new(),
+                        })
+                        .collect(),
+                    priorities: meta
+                        .priorities
+                        .into_iter()
+                        .map(|p| PriorityOption {
+                            id: p.id,
+                            name: p.name,
+                        })
+                        .collect(),
+                })
+            }
+            _ => Err("Issue editing is not supported for this provider".into()),
+        }
+    }
+    /// Updates an existing GitHub, Linear, or Jira issue and returns the refreshed `Item`.
+    pub fn update_issue(&self, item: &Item, update: &IssueUpdate) -> Result<Item, String> {
+        match item.provider.as_str() {
+            "github" => {
+                if item.kind != "issue" {
+                    return Err("Use pull request actions for pull requests".into());
+                }
+                let root = self.project(item);
+                let mut latest: Option<Item> = None;
+                if let Some(status) = update.status_id.as_deref() {
+                    let close = status.eq_ignore_ascii_case("closed")
+                        || status.eq_ignore_ascii_case("close");
+                    let raw =
+                        github::git_github_issue_state_for(root, &item.repo, item.number, close)?;
+                    latest = Some(convert(raw)?);
+                }
+                let mut add_assignees = Vec::new();
+                let mut remove_assignees = Vec::new();
+                if let Some(assignee) = &update.assignee_id {
+                    match assignee.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        Some(login) => {
+                            for existing in &item.assignees {
+                                if !existing.login.eq_ignore_ascii_case(login) {
+                                    remove_assignees.push(existing.login.clone());
+                                }
+                            }
+                            if !item
+                                .assignees
+                                .iter()
+                                .any(|existing| existing.login.eq_ignore_ascii_case(login))
+                            {
+                                add_assignees.push(login.to_string());
+                            }
+                        }
+                        None => {
+                            for existing in &item.assignees {
+                                remove_assignees.push(existing.login.clone());
+                            }
+                        }
+                    }
+                }
+                let mut add_labels = update.add_labels.clone();
+                let mut remove_labels = update.remove_labels.clone();
+                if let Some(desired) = &update.label_ids {
+                    for label in desired {
+                        if !item
+                            .labels
+                            .iter()
+                            .any(|existing| existing.name.eq_ignore_ascii_case(label))
+                        {
+                            add_labels.push(label.clone());
+                        }
+                    }
+                    for existing in &item.labels {
+                        if !desired
+                            .iter()
+                            .any(|label| label.eq_ignore_ascii_case(&existing.name))
+                        {
+                            remove_labels.push(existing.name.clone());
+                        }
+                    }
+                }
+                if !add_labels.is_empty()
+                    || !remove_labels.is_empty()
+                    || !add_assignees.is_empty()
+                    || !remove_assignees.is_empty()
+                {
+                    let raw = github::git_github_issue_edit_for(
+                        root,
+                        &item.repo,
+                        item.number,
+                        &add_labels,
+                        &remove_labels,
+                        &add_assignees,
+                        &remove_assignees,
+                    )?;
+                    latest = Some(convert(raw)?);
+                }
+                let mut updated = latest.unwrap_or_else(|| item.clone());
+                updated.provider = "github".into();
+                updated.project_path = item.project_path.clone();
+                Ok(updated)
+            }
+            "linear" => {
+                let updated: Item = convert(linear::linear_issue_update(
+                    self.data_dir.clone(),
+                    item.id.clone(),
+                    update.status_id.clone(),
+                    update.assignee_id.clone(),
+                    update.priority_id.clone(),
+                    update.label_ids.clone(),
+                )?)?;
+                Ok(updated)
+            }
+            "jira" => {
+                let mut latest: Option<Item> = None;
+                if let Some(transition_id) = update.status_id.as_deref() {
+                    latest = Some(convert(jira::jira_issue_transition(
+                        self.data_dir.clone(),
+                        item.identifier.clone(),
+                        transition_id.to_string(),
+                    )?)?);
+                }
+                if update.assignee_id.is_some()
+                    || update.priority_id.is_some()
+                    || update.label_ids.is_some()
+                {
+                    latest = Some(convert(jira::jira_issue_update(
+                        self.data_dir.clone(),
+                        item.identifier.clone(),
+                        update.assignee_id.clone(),
+                        update.priority_id.clone(),
+                        update.label_ids.clone(),
+                    )?)?);
+                }
+                latest.ok_or_else(|| "No Jira issue changes requested".into())
+            }
+            _ => Err("Issue editing is not supported for this provider".into()),
+        }
+    }
+    /// Creates a new GitHub, Linear, or Jira issue and returns the created `Item`.
+    pub fn create_issue(&self, request: &IssueCreate) -> Result<Item, String> {
+        match request.provider.as_str() {
+            "github" => {
+                let root = if request.project_path.is_empty() {
+                    self.cwd.as_path()
+                } else {
+                    Path::new(&request.project_path)
+                };
+                let mut item: Item = convert(github::git_github_issue_create_for(
+                    root,
+                    &request.target_id,
+                    &request.title,
+                    &request.description,
+                    &request.label_ids,
+                    request.assignee_id.as_deref(),
+                )?)?;
+                item.provider = "github".into();
+                item.project_path = request.project_path.clone();
+                Ok(item)
+            }
+            "linear" => convert(linear::linear_issue_create(
+                self.data_dir.clone(),
+                request.target_id.clone(),
+                request.title.clone(),
+                request.description.clone(),
+                request.priority_id.clone(),
+                request.label_ids.clone(),
+                request.assignee_id.clone(),
+            )?),
+            "jira" => convert(jira::jira_issue_create(
+                self.data_dir.clone(),
+                request.target_id.clone(),
+                request.title.clone(),
+                request.description.clone(),
+                request.priority_id.clone(),
+                request.label_ids.clone(),
+                request.assignee_id.clone(),
+            )?),
+            _ => Err("Creating issues is not supported for this provider".into()),
+        }
+    }
+    /// Transitions a Linear or Jira issue to its "In Progress" state.
+    pub fn transition_in_progress(&self, item: &Item) -> Result<Item, String> {
+        match item.provider.as_str() {
+            "linear" => convert(linear::linear_transition_in_progress(
+                self.data_dir.clone(),
+                item.id.clone(),
+                item.team_id.clone(),
+            )?),
+            "jira" => convert(jira::jira_transition_in_progress(
+                self.data_dir.clone(),
+                item.identifier.clone(),
+            )?),
+            _ => Ok(item.clone()),
+        }
+    }
     /// The local worktree a merged pull request came from, if there is one.
     pub fn merged_worktree(
         &self,
@@ -1805,5 +2304,41 @@ mod notification_tests {
             par_elapsed * 3 < seq_elapsed,
             "expected concurrent refresh ({par_elapsed:?}) to be at least 3x faster than sequential baseline ({seq_elapsed:?})"
         );
+    }
+
+    #[test]
+    fn suggested_branch_name_prefers_linear_branch_name_and_slugifies_fallback() {
+        let mut linear = item(123, "linear");
+        linear.team_id = "team-1".into();
+        linear.identifier = "ENG-123".into();
+        linear.title = "Fix OAuth Refresh".into();
+        linear.branch_name = Some("alice/eng-123-fix-oauth-refresh".into());
+        assert_eq!(
+            linear.suggested_branch_name(),
+            "alice/eng-123-fix-oauth-refresh"
+        );
+        assert_eq!(
+            linear.auto_in_progress_key().as_deref(),
+            Some("linear:team-1")
+        );
+
+        linear.branch_name = None;
+        assert_eq!(linear.suggested_branch_name(), "eng-123-fix-oauth-refresh");
+
+        let mut jira = item(45, "jira");
+        jira.identifier = "PROJ-45".into();
+        jira.repo = "PROJ".into();
+        jira.title = "Add Dark Mode / Toggle!".into();
+        assert_eq!(jira.suggested_branch_name(), "proj-45-add-dark-mode-toggle");
+        assert_eq!(jira.auto_in_progress_key().as_deref(), Some("jira:PROJ"));
+
+        let mut gh = item(77, "github");
+        gh.identifier = "#77".into();
+        gh.title = "Fix crash on startup".into();
+        assert_eq!(gh.suggested_branch_name(), "77-fix-crash-on-startup");
+        assert_eq!(gh.auto_in_progress_key(), None);
+        let work = gh.work_item();
+        assert_eq!(work.provider.as_deref(), Some("github"));
+        assert_eq!(work.identifier.as_deref(), Some("#77"));
     }
 }

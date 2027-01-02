@@ -304,8 +304,8 @@ impl Shell {
                 |this, _, event: &inbox::Event, window, cx| match event {
                     inbox::Event::Close => this.close_app_view(window, cx),
                     inbox::Event::OpenSession(id) => this.open(*id, window, cx),
-                    inbox::Event::StartSession { item, prompt } => {
-                        this.start_inbox_session(item.as_ref().clone(), prompt.clone(), cx);
+                    inbox::Event::StartSession(request) => {
+                        this.start_inbox_session(request.as_ref().clone(), cx);
                     }
                     inbox::Event::CleanUpWorktree(request) => {
                         this.clean_up_merged_worktree(request.as_ref().clone(), cx);
@@ -466,20 +466,29 @@ impl Shell {
         self.focus_active(window, cx);
     }
 
-    fn start_inbox_session(
-        &mut self,
-        item: natsu_core::inbox::Item,
-        prompt: String,
-        cx: &mut Context<Self>,
-    ) {
-        let cwd = if item.project_path.is_empty() {
+    pub(super) fn sync_inbox_sessions(&mut self, cx: &mut Context<Self>) {
+        let Some(inbox) = self.inbox.clone() else {
+            return;
+        };
+        let sessions: Vec<natsu_core::store::Session> = self
+            .order
+            .iter()
+            .filter_map(|id| self.session_summaries.get(id).cloned())
+            .collect();
+        inbox.update(cx, |inbox, cx| inbox.sync_sessions(sessions, cx));
+    }
+
+    fn start_inbox_session(&mut self, request: inbox::StartSessionRequest, cx: &mut Context<Self>) {
+        let cwd = if let Some(wt) = &request.worktree {
+            wt.project.to_string_lossy().into_owned()
+        } else if request.item.project_path.is_empty() {
             self.workspace.project.clone()
         } else {
-            item.project_path.clone()
+            request.item.project_path.clone()
         };
         let choice = self.new_chat_choice(&cwd);
         let kind = choice.kind;
-        let settings = natsu_core::agent::Settings {
+        let mut settings = natsu_core::agent::Settings {
             model: choice.model,
             effort: crate::conversation::preferred_effort(kind.id(), cx),
             access: self
@@ -495,33 +504,92 @@ impl Shell {
             ..Default::default()
         };
         let store = self.store.clone();
+        let inbox_service = self.inbox.as_ref().map(|inbox| inbox.read(cx).service());
         self.navigation_revision += 1;
         let revision = self.navigation_revision;
         let work = cx.background_executor().spawn(async move {
             if !std::path::Path::new(&cwd).is_dir() {
                 return Err(tr("Choose a project folder before starting work on this item").into());
             }
+            let created_worktree = if let Some(wt) = &request.worktree {
+                let created = natsu_core::git::create_project_worktree(
+                    &wt.project,
+                    &wt.branch,
+                    wt.base.as_deref(),
+                    false,
+                )?;
+                settings.worktree_cwd = Some(created.path.clone());
+                Some(crate::worktree_switcher::WorktreeFocus {
+                    path: created.path,
+                    branch: created.branch,
+                })
+            } else {
+                None
+            };
             let store = locked(&store)?;
             let mut summary = store.create(kind.id(), &cwd)?;
-            summary.title = format!("{} · {}", item.reference(), item.title);
-            summary.work_item = Some(item.work_item());
+            summary.title = format!("{} · {}", request.item.reference(), request.item.title);
+            summary.work_item = Some(request.item.work_item());
             store.title(summary.id, &summary.title)?;
             store.set_work_item(summary.id, summary.work_item.as_ref())?;
             store.save_agent_settings(summary.id, &settings)?;
-            Ok::<_, String>((summary, settings, prompt))
+            Ok::<_, String>((summary, settings, request, created_worktree))
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok((summary, settings, prompt)) => {
+                Ok((summary, settings, request, created_worktree)) => {
                     let id = summary.id;
                     this.add(summary, cx);
-                    this.sessions[&id]
-                        .update(cx, |view, cx| view.quick_submit(prompt, settings, cx));
+                    if let Some(focus) = created_worktree.as_ref() {
+                        this.seed_worktree(id, Some(focus), cx);
+                    }
+                    if request.send_prompt {
+                        this.sessions[&id].update(cx, |view, cx| {
+                            view.quick_submit(request.prompt.clone(), settings, cx)
+                        });
+                    } else {
+                        this.sessions[&id]
+                            .update(cx, |view, cx| view.seed_new_settings(settings, cx));
+                    }
+                    this.sync_inbox_sessions(cx);
                     if this.navigation_revision == revision {
                         this.activate_session(id, window, cx);
                     }
                     this.persist(cx);
+
+                    if request
+                        .worktree
+                        .as_ref()
+                        .is_some_and(|wt| wt.auto_in_progress)
+                        && request.item.auto_in_progress_key().is_some()
+                        && let Some(service) = inbox_service
+                    {
+                        let item = request.item.clone();
+                        let transition = cx
+                            .background_executor()
+                            .spawn(async move { service.transition_in_progress(&item) });
+                        cx.spawn(async move |this, cx| {
+                            let outcome = transition.await;
+                            let _ = this.update(cx, |this, cx| match outcome {
+                                Ok(updated) => {
+                                    if let Some(inbox) = &this.inbox {
+                                        inbox.update(cx, |inbox, cx| {
+                                            inbox.upsert_item(updated, cx);
+                                        });
+                                    }
+                                }
+                                Err(error) => {
+                                    this.error = Some(tr_fmt(
+                                        "Could not transition issue to In Progress: {error}",
+                                        &[("error", &error)],
+                                    ));
+                                    cx.notify();
+                                }
+                            });
+                        })
+                        .detach();
+                    }
                 }
                 Err(error) => {
                     this.error = Some(error);

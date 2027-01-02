@@ -5,8 +5,7 @@ use chrono::{Local, NaiveDateTime, TimeZone};
 use gpui::EventEmitter;
 use natsu_core::{
     session_groups::{
-        Entry, Groups, build_list, format_reminder, navigation_ids, parse_github_work_item,
-        reminder_at, reminder_presets,
+        Entry, Groups, build_list, format_reminder, navigation_ids, reminder_at, reminder_presets,
     },
     store::Reminder,
     transcript_export::{ExportFormat, ExportOptions},
@@ -106,6 +105,7 @@ pub(super) struct Renaming {
 pub(super) struct LinkDialog {
     id: i64,
     input: Entity<input::Input>,
+    candidates: Vec<natsu_core::inbox::Item>,
     error: Option<SharedString>,
     editing: bool,
     focus: FocusHandle,
@@ -1161,8 +1161,7 @@ impl Shell {
         )
     }
 
-    /// SessionCard's linked issue or PR, opened on GitHub. Hover underlines
-    /// it as a link; with no number shown, the line runs under the icon.
+    /// SessionCard's linked issue or PR across GitHub, Linear, and Jira.
     pub(super) fn work_item_badge(
         &self,
         id: i64,
@@ -1171,15 +1170,22 @@ impl Shell {
     ) -> Option<AnyElement> {
         let item = self.session_metadata(id, cx).summary.work_item.clone()?;
         let is_pr = item.kind == "pr";
+        let label = item.display_label();
         let url = item.url.clone();
+        let badge_icon = match item.resolved_provider() {
+            "linear" => "inbox-linear",
+            "jira" => "inbox-jira",
+            _ if is_pr => "git-pull-request",
+            _ => "circle-dot",
+        };
         Some(
             div()
                 .id(("work-item", id as usize))
                 .role(Role::Link)
                 .aria_label(if is_pr {
-                    tr_fmt("Open PR #{number}", &[("number", &item.number)])
+                    tr_fmt("Open PR {label}", &[("label", &label)])
                 } else {
-                    tr_fmt("Open issue #{number}", &[("number", &item.number)])
+                    tr_fmt("Open issue {label}", &[("label", &label)])
                 })
                 .flex_shrink_0()
                 .flex()
@@ -1189,18 +1195,8 @@ impl Shell {
                 .rounded_sm()
                 .text_size(px(11.))
                 .text_color(rgb(ACCENT))
-                .child(
-                    icon(
-                        if item.kind == "pr" {
-                            "git-pull-request"
-                        } else {
-                            "circle-dot"
-                        },
-                        12.,
-                    )
-                    .text_color(rgb(ACCENT)),
-                )
-                .when(!compact, |d| d.child(format!("#{}", item.number)))
+                .child(icon(badge_icon, 12.).text_color(rgb(ACCENT)))
+                .when(!compact, |d| d.child(label))
                 .cursor_pointer()
                 .when(compact, |d| {
                     d.border_b_1()
@@ -1223,6 +1219,75 @@ impl Shell {
                 })
                 .into_any(),
         )
+    }
+
+    /// Top-bar trigger for viewing/linking the active session's work item.
+    pub(super) fn active_session_work_item_trigger(
+        &self,
+        id: i64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let item = self.session_metadata(id, cx).summary.work_item.clone();
+        if let Some(item) = item {
+            let label = item.display_label();
+            let badge_icon = match item.resolved_provider() {
+                "linear" => "inbox-linear",
+                "jira" => "inbox-jira",
+                _ if item.kind == "pr" => "git-pull-request",
+                _ => "circle-dot",
+            };
+            div()
+                .id("session-work-item-trigger")
+                .debug_selector(|| "session-work-item-trigger".into())
+                .role(Role::Button)
+                .aria_label(tr_fmt("Linked work item {label}", &[("label", &label)]))
+                .flex_shrink_0()
+                .max_w_full()
+                .h(px(24.))
+                .px(px(8.))
+                .rounded_md()
+                .border_1()
+                .border_color(content(0.1))
+                .bg(content(0.04))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(px(11.))
+                .text_color(rgb(ACCENT))
+                .cursor_pointer()
+                .hover(|s| s.bg(content(0.08)))
+                .child(icon(badge_icon, 12.).text_color(rgb(ACCENT)))
+                .child(div().min_w_0().truncate().child(label))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_link_dialog(id, window, cx);
+                }))
+                .into_any_element()
+        } else {
+            div()
+                .id("session-work-item-trigger")
+                .debug_selector(|| "session-work-item-trigger".into())
+                .role(Role::Button)
+                .aria_label(tr("Link work item"))
+                .flex_shrink_0()
+                .h(px(24.))
+                .px(px(7.))
+                .rounded_md()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(px(11.))
+                .text_color(content(0.5))
+                .cursor_pointer()
+                .hover(|s| s.bg(content(0.07)).text_color(content(0.9)))
+                .child(icon("link", 12.))
+                .child(tr("Link issue"))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_link_dialog(id, window, cx);
+                }))
+                .into_any_element()
+        }
     }
 
     /// A virtualized group renders its header separately from its member cards.
@@ -1749,13 +1814,30 @@ impl Shell {
             .into_any_element()
     }
 
-    fn open_link_dialog(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_link_dialog(
+        &mut self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_preview(cx);
         let initial = self.session_metadata(id, cx).summary.work_item.clone();
+        let candidates = self
+            .inbox
+            .as_ref()
+            .map(|inbox| {
+                inbox
+                    .read(cx)
+                    .cached_items()
+                    .into_iter()
+                    .filter(|item| matches!(item.provider.as_str(), "github" | "linear" | "jira"))
+                    .collect()
+            })
+            .unwrap_or_default();
         let input = cx.new(|cx| {
             input::Input::field(
-                tr("GitHub issue or pull request URL"),
-                "https://github.com/owner/repo/pull/123",
+                tr("Work item URL or search"),
+                tr("Paste GitHub, Linear, or Jira URL, or search cached issues"),
                 content(0.3),
                 cx,
             )
@@ -1771,9 +1853,8 @@ impl Shell {
                 |this, _, _: &input::Submitted, window, cx| this.save_link(true, window, cx),
             ),
             cx.subscribe(&input, |this, _, _: &input::Changed, cx| {
-                if let Some(dialog) = &mut this.link_dialog
-                    && dialog.error.take().is_some()
-                {
+                if let Some(dialog) = &mut this.link_dialog {
+                    dialog.error.take();
                     cx.notify();
                 }
             }),
@@ -1782,6 +1863,7 @@ impl Shell {
         self.link_dialog = Some(LinkDialog {
             id,
             input,
+            candidates,
             error: None,
             editing: initial.is_some(),
             focus: cx.focus_handle(),
@@ -1795,25 +1877,13 @@ impl Shell {
             cx.notify();
         }
     }
-    /// Saves the parsed link, or with `keep` false, removes it.
-    fn save_link(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(dialog) = &mut self.link_dialog else {
-            return;
-        };
-        let id = dialog.id;
-        let item = if keep {
-            match parse_github_work_item(dialog.input.read(cx).content.trim()) {
-                Some(item) => Some(item),
-                None => {
-                    dialog.error =
-                        Some(tr("Enter a valid GitHub issue or pull request URL.").into());
-                    cx.notify();
-                    return;
-                }
-            }
-        } else {
-            None
-        };
+    fn apply_link_item(
+        &mut self,
+        id: i64,
+        item: Option<natsu_core::session_groups::WorkItem>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(summary) = self.session_summaries.get_mut(&id) {
             summary.work_item = item.clone();
         }
@@ -1823,17 +1893,59 @@ impl Shell {
         self.store_write("link the session", cx, move |s| {
             s.set_work_item(id, item.as_ref())
         });
+        self.sync_inbox_sessions(cx);
         self.invalidate_chrome(cx);
         self.close_link_dialog(window, cx);
+    }
+    /// Saves the parsed link, or with `keep` false, removes it.
+    fn save_link(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dialog) = &mut self.link_dialog else {
+            return;
+        };
+        let id = dialog.id;
+        let item = if keep {
+            match natsu_core::session_groups::parse_work_item_url(
+                dialog.input.read(cx).content.trim(),
+            ) {
+                Some(item) => Some(item),
+                None => {
+                    dialog.error =
+                        Some(tr("Enter a valid GitHub, Linear, or Jira issue or PR URL.").into());
+                    cx.notify();
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        self.apply_link_item(id, item, window, cx);
     }
     /// LinkSessionWorkItemDialog, centred over the window.
     pub(super) fn link_modal(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dialog = self.link_dialog.as_ref()?;
         let title = self.session_metadata(dialog.id, cx).display_title();
         let viewport = window.viewport_size();
-        let width = 384f32.min(viewport.width.as_f32() - 24.);
+        let width = 420f32.min(viewport.width.as_f32() - 24.);
         let anchor = Anchor::Center;
         let weak = cx.weak_entity();
+        let query = dialog.input.read(cx).content.trim().to_ascii_lowercase();
+        let matching_items: Vec<natsu_core::inbox::Item> = dialog
+            .candidates
+            .iter()
+            .filter(|item| {
+                if query.is_empty() || query.starts_with("http://") || query.starts_with("https://")
+                {
+                    return true;
+                }
+                item.title.to_ascii_lowercase().contains(&query)
+                    || item.reference().to_ascii_lowercase().contains(&query)
+                    || item.repo.to_ascii_lowercase().contains(&query)
+                    || item.team_name.to_ascii_lowercase().contains(&query)
+            })
+            .take(8)
+            .cloned()
+            .collect();
+        let session_id = dialog.id;
         let button = |id: &'static str, label: &'static str| {
             div()
                 .id(id)
@@ -1879,9 +1991,9 @@ impl Shell {
                             crate::modal::dialog_shell(
                                 "link-work-item-dialog",
                                 if dialog.editing {
-                                    tr("Edit GitHub link")
+                                    tr("Edit work item link")
                                 } else {
-                                    tr("Link GitHub issue or PR")
+                                    tr("Link work item")
                                 },
                                 &dialog.focus,
                             )
@@ -1901,9 +2013,9 @@ impl Shell {
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(content(1.))
                                                 .child(if dialog.editing {
-                                                    tr("Edit GitHub link")
+                                                    tr("Edit work item link")
                                                 } else {
-                                                    tr("Link GitHub issue or PR")
+                                                    tr("Link work item")
                                                 }),
                                         )
                                         .child(
@@ -1919,7 +2031,7 @@ impl Shell {
                                         .p_4()
                                         .flex()
                                         .flex_col()
-                                        .gap_4()
+                                        .gap_3()
                                         .text_size(px(12.))
                                         .child(
                                             div()
@@ -1945,10 +2057,90 @@ impl Shell {
                                                         .text_size(px(11.))
                                                         .text_color(content(0.45))
                                                         .child(
-                                                            tr("Paste the full github.com URL. The linked item will appear on the session card."),
+                                                            tr("Paste a GitHub, Linear, or Jira URL, or pick an issue below."),
                                                         ),
                                                 }),
                                         )
+                                        .when(!matching_items.is_empty(), |d| {
+                                            d.child(
+                                                div()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .gap_1()
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(11.))
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(content(0.5))
+                                                            .child(tr("Inbox items")),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .id("link-inbox-items")
+                                                            .max_h(px(180.))
+                                                            .overflow_y_scroll()
+                                                            .rounded_md()
+                                                            .border_1()
+                                                            .border_color(content(0.08))
+                                                            .p_1()
+                                                            .flex()
+                                                            .flex_col()
+                                                            .gap_0p5()
+                                                            .children(
+                                                                matching_items
+                                                                    .into_iter()
+                                                                    .enumerate()
+                                                                    .map(|(ix, candidate)| {
+                                                                        let work = candidate.work_item();
+                                                                        let badge_icon = match candidate.provider.as_str() {
+                                                                            "linear" => "inbox-linear",
+                                                                            "jira" => "inbox-jira",
+                                                                            _ if candidate.kind == "pr" => "git-pull-request",
+                                                                            _ => "circle-dot",
+                                                                        };
+                                                                        div()
+                                                                            .id(("link-candidate", ix))
+                                                                            .role(Role::Button)
+                                                                            .px_2()
+                                                                            .py_1()
+                                                                            .rounded_sm()
+                                                                            .flex()
+                                                                            .items_center()
+                                                                            .gap_2()
+                                                                            .cursor_pointer()
+                                                                            .hover(|s| s.bg(content(0.06)))
+                                                                            .child(icon(badge_icon, 12.).text_color(rgb(ACCENT)))
+                                                                            .child(
+                                                                                div()
+                                                                                    .flex_shrink_0()
+                                                                                    .text_size(px(11.))
+                                                                                    .text_color(rgb(ACCENT))
+                                                                                    .child(candidate.reference()),
+                                                                            )
+                                                                            .child(
+                                                                                div()
+                                                                                    .flex_1()
+                                                                                    .min_w_0()
+                                                                                    .truncate()
+                                                                                    .text_size(px(12.))
+                                                                                    .text_color(content(0.85))
+                                                                                    .child(candidate.title),
+                                                                            )
+                                                                            .on_click(cx.listener(
+                                                                                move |this, _, window, cx| {
+                                                                                    this.apply_link_item(
+                                                                                        session_id,
+                                                                                        Some(work.clone()),
+                                                                                        window,
+                                                                                        cx,
+                                                                                    );
+                                                                                },
+                                                                            ))
+                                                                    }),
+                                                            ),
+                                                    ),
+                                            )
+                                        })
                                         .child(
                                             div()
                                                 .flex()
@@ -2901,6 +3093,87 @@ mod tests {
                 assert_eq!(groups, shell.groups["/project-b"]);
                 assert!(groups.folder("saved").is_some());
                 assert!(groups.folder("new").is_some());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn multi_platform_work_item_linking_and_unlinking_persists(cx: &mut TestAppContext) {
+        let (window, a, _b) = setup(cx);
+
+        // Link a Linear issue URL.
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open_link_dialog(a, w, cx);
+                let dialog = shell.link_dialog.as_ref().expect("link dialog should open");
+                dialog.input.update(cx, |input, cx| {
+                    input.set_text("https://linear.app/acme/issue/ENG-42/fix-login".into(), cx);
+                });
+                shell.save_link(true, w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                assert!(shell.link_dialog.is_none());
+                let linked = shell.sessions[&a]
+                    .read(cx)
+                    .summary
+                    .work_item
+                    .clone()
+                    .expect("Linear work item should be linked");
+                assert_eq!(linked.resolved_provider(), "linear");
+                assert_eq!(linked.display_label(), "ENG-42");
+
+                let stored = locked(&shell.store)
+                    .unwrap()
+                    .sessions()
+                    .unwrap()
+                    .into_iter()
+                    .find(|s| s.id == a)
+                    .unwrap()
+                    .work_item
+                    .expect("Linear work item should persist in store");
+                assert_eq!(stored, linked);
+
+                // Replace with a Jira issue URL.
+                shell.open_link_dialog(a, w, cx);
+                let dialog = shell.link_dialog.as_ref().unwrap();
+                dialog.input.update(cx, |input, cx| {
+                    input.set_text("https://acme.atlassian.net/browse/PROJ-99".into(), cx);
+                });
+                shell.save_link(true, w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                let linked = shell.sessions[&a]
+                    .read(cx)
+                    .summary
+                    .work_item
+                    .clone()
+                    .expect("Jira work item should be linked");
+                assert_eq!(linked.resolved_provider(), "jira");
+                assert_eq!(linked.display_label(), "PROJ-99");
+
+                // Unlink.
+                shell.open_link_dialog(a, w, cx);
+                shell.save_link(false, w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(shell.sessions[&a].read(cx).summary.work_item.is_none());
+                let stored = locked(&shell.store)
+                    .unwrap()
+                    .sessions()
+                    .unwrap()
+                    .into_iter()
+                    .find(|s| s.id == a)
+                    .unwrap();
+                assert!(stored.work_item.is_none());
             })
             .unwrap();
     }
