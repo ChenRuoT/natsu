@@ -52,9 +52,11 @@ vi.mock("node:child_process", async (importOriginal) => {
 
 import {
   chunkGitPaths,
+  chunkGitPathspecs,
   createHostPath,
   hostFileDiff,
   hostFileDiffsBatch,
+  hostFileDiffVersions,
   hostGitAction,
   hostGitAheadCount,
   hostGitBranch,
@@ -67,6 +69,8 @@ import {
   invalidateHostFilePaths,
   listHostFiles,
   MAX_DIFF_BATCH_FILES,
+  MAX_GIT_PATHSPEC_ARGS,
+  MAX_GIT_PATHSPEC_BYTES,
   readHostFile,
   searchHostContent,
   searchHostFiles,
@@ -1220,4 +1224,269 @@ it("sees external untracked changes after two seconds or immediately on a tree r
   } finally {
     clock.mockRestore();
   }
+});
+
+it("chunks Git pathspecs by 256-arg and 16 KiB limits with 4-byte per-arg overhead", () => {
+  expect(MAX_GIT_PATHSPEC_ARGS).toBe(256);
+  expect(MAX_GIT_PATHSPEC_BYTES).toBe(16 * 1024);
+  expect(chunkGitPathspecs([])).toEqual([]);
+  expect(
+    chunkGitPathspecs(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"], 2, 1000),
+  ).toEqual([["a.ts", "b.ts"], ["c.ts", "d.ts"], ["e.ts"]]);
+  // Clamps maxArgs < 1 to 1 so iteration always progresses.
+  expect(chunkGitPathspecs(["a.ts", "b.ts"], 0, 1000)).toEqual([
+    ["a.ts"],
+    ["b.ts"],
+  ]);
+  // Each "abcd" is 4 bytes + 4 bytes overhead = 8 bytes; maxBytes = 16 fits 2 items (16 <= 16).
+  expect(chunkGitPathspecs(["abcd", "efgh", "ijkl"], 100, 16)).toEqual([
+    ["abcd", "efgh"],
+    ["ijkl"],
+  ]);
+  // Multi-byte UTF-8 path still makes forward progress even when larger than maxBytes.
+  expect(chunkGitPathspecs(["日本語ファイル.ts", "a.ts"], 100, 10)).toEqual([
+    ["日本語ファイル.ts"],
+    ["a.ts"],
+  ]);
+  // Default 256-arg limit splits 260 short paths into 256 + 4.
+  const manyShort = Array.from({ length: 260 }, (_, i) => `f${i}.ts`);
+  const shortChunks = chunkGitPathspecs(manyShort);
+  expect(shortChunks.map((c) => c.length)).toEqual([256, 4]);
+  // Default 16 KiB byte limit splits 120 paths of 160 bytes each (120 * 164 = 19,680 > 16,384).
+  const longPaths = Array.from(
+    { length: 120 },
+    (_, i) => `${"a".repeat(150)}-${String(i).padStart(4, "0")}.txt`,
+  );
+  const longChunks = chunkGitPathspecs(longPaths);
+  expect(longChunks.length).toBeGreaterThan(1);
+  expect(longChunks.flat()).toEqual(longPaths);
+});
+
+it("handles literal pathspecs, merge conflicts, duplicate paths, untracked, and deleted files in hostFileDiffVersions", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-diff-versions-edges-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+
+  const specialPaths =
+    process.platform === "win32"
+      ? ["[a].txt", "-dash.txt"]
+      : ["[a].txt", "-dash.txt", "*.txt", "file?.txt", ":(exclude)a.txt"];
+
+  writeFileSync(join(root, "a.txt"), "base-a\n");
+  writeFileSync(join(root, "conflict.txt"), "base\n");
+  writeFileSync(join(root, "deleted-unstaged.txt"), "gone-unstaged\n");
+  writeFileSync(join(root, "deleted-staged.txt"), "gone-staged\n");
+  for (const name of specialPaths) {
+    writeFileSync(join(root, name), `content:${name}\n`);
+  }
+  git("add", "--", ".");
+  git("commit", "-qm", "base");
+
+  // Create a 3-way merge conflict on conflict.txt (stages 1, 2, 3).
+  git("checkout", "-qb", "side");
+  writeFileSync(join(root, "conflict.txt"), "side-change\n");
+  git("add", "--", "conflict.txt");
+  git("commit", "-qm", "side");
+  git("checkout", "-q", "main");
+  writeFileSync(join(root, "conflict.txt"), "main-change\n");
+  git("add", "--", "conflict.txt");
+  git("commit", "-qm", "main");
+  try {
+    git("merge", "side");
+  } catch {
+    // Expected merge conflict.
+  }
+
+  // Create untracked, unstaged-deleted, and staged-deleted files.
+  writeFileSync(join(root, "untracked.txt"), "new-file\n");
+  rmSync(join(root, "deleted-unstaged.txt"));
+  git("rm", "-q", "--", "deleted-staged.txt");
+
+  const head = git("rev-parse", "HEAD").trim();
+  const requestFiles = [
+    ...specialPaths.map((relative) => ({
+      relative,
+      staged: true,
+      unstaged: true,
+    })),
+    { relative: "conflict.txt", staged: true, unstaged: true },
+    // Duplicate entries (exact and differently normalized) must be deduplicated.
+    { relative: "a.txt", staged: true, unstaged: false },
+    { relative: "./a.txt", staged: false, unstaged: true },
+    { relative: "a.txt", staged: false, unstaged: true },
+    { relative: "untracked.txt", staged: false, unstaged: true },
+    { relative: "deleted-unstaged.txt", staged: false, unstaged: true },
+    { relative: "deleted-staged.txt", staged: true, unstaged: false },
+  ];
+
+  const { result, calls } = await countGitCalls(() =>
+    hostFileDiffVersions(root, head, requestFiles),
+  );
+  const lsCalls = calls.filter((args) => args.includes("ls-files"));
+  expect(lsCalls).toHaveLength(1);
+  expect(lsCalls[0]).toContain("--literal-pathspecs");
+  const pathArgs = lsCalls[0].slice(lsCalls[0].indexOf("--") + 1);
+  expect(pathArgs).not.toContain(".");
+  // "a.txt" appears only once despite 3 entries referencing it.
+  expect(pathArgs.filter((p) => p === "a.txt")).toHaveLength(1);
+
+  for (const name of specialPaths) {
+    const stageLines = result[`staged:${name}`].index.trim().split("\n");
+    expect(stageLines).toHaveLength(1);
+    expect(stageLines[0]).toMatch(/^100644 [0-9a-f]{40} 0$/);
+    expect(result[`unstaged:${name}`].disk).not.toBeNull();
+  }
+
+  // Merge conflict preserves all 3 stages (1, 2, 3) concatenated with newlines.
+  const conflictStages = result["staged:conflict.txt"].index.trim().split("\n");
+  expect(conflictStages).toHaveLength(3);
+  expect(conflictStages.map((line) => line.split(" ")[2])).toEqual([
+    "1",
+    "2",
+    "3",
+  ]);
+  expect(result["unstaged:conflict.txt"].index).toBe(
+    result["staged:conflict.txt"].index,
+  );
+
+  // Deduplicated paths must not repeat stage lines in the index value.
+  expect(result["staged:a.txt"].index.trim().split("\n")).toHaveLength(1);
+  expect(result["unstaged:./a.txt"].index).toBe(result["staged:a.txt"].index);
+  expect(result["unstaged:a.txt"].index).toBe(result["staged:a.txt"].index);
+
+  // Untracked and deleted edge cases.
+  expect(result["unstaged:untracked.txt"].index).toBe("");
+  expect(result["unstaged:untracked.txt"].disk).not.toBeNull();
+  expect(result["unstaged:deleted-unstaged.txt"].index).toMatch(
+    /^100644 [0-9a-f]{40} 0\n$/,
+  );
+  expect(result["unstaged:deleted-unstaged.txt"].disk).toBeNull();
+  expect(result["staged:deleted-staged.txt"].index).toBe("");
+  expect(result["staged:deleted-staged.txt"].disk).toBeNull();
+});
+
+it("scopes and batches ls-files pathspecs by count and byte limits in hostFileDiffVersions", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-diff-versions-batch-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  git("init", "-q");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+
+  // Create 270 short tracked files and 120 long tracked files (> 16 KiB total).
+  const shortPaths: string[] = [];
+  for (let i = 0; i < 270; i++) {
+    const rel = `short/f-${String(i).padStart(3, "0")}.txt`;
+    shortPaths.push(rel);
+  }
+  mkdirSync(join(root, "short"), { recursive: true });
+  for (const rel of shortPaths) {
+    writeFileSync(join(root, rel), `${rel}\n`);
+  }
+
+  const longDir = `long/${"segment-".repeat(16)}dir`;
+  mkdirSync(join(root, longDir), { recursive: true });
+  const longPaths: string[] = [];
+  for (let i = 0; i < 120; i++) {
+    const rel = `${longDir}/long-file-name-${String(i).padStart(4, "0")}.txt`;
+    longPaths.push(rel);
+    writeFileSync(join(root, rel), `${i}\n`);
+  }
+
+  git("add", "--", ".");
+  git("commit", "-qm", "initial");
+  const head = git("rev-parse", "HEAD").trim();
+
+  // Regression: querying 3 changed files in a repo with 390 tracked files only passes those 3 paths.
+  const subset = [shortPaths[0], shortPaths[10], shortPaths[20]];
+  const smallRun = await countGitCalls(() =>
+    hostFileDiffVersions(
+      root,
+      head,
+      subset.map((relative) => ({ relative, staged: true, unstaged: true })),
+    ),
+  );
+  const smallLsCalls = smallRun.calls.filter((args) =>
+    args.includes("ls-files"),
+  );
+  expect(smallLsCalls).toHaveLength(1);
+  expect(smallLsCalls[0].slice(2)).toEqual([
+    "--literal-pathspecs",
+    "ls-files",
+    "--stage",
+    "-z",
+    "--",
+    ...subset,
+  ]);
+  for (const rel of subset) {
+    expect(smallRun.result[`staged:${rel}`].index).toMatch(
+      /^100644 [0-9a-f]{40} 0\n$/,
+    );
+  }
+
+  // Count-based batching: 270 paths (> 256) splits into 2 ls-files calls.
+  const countRun = await countGitCalls(() =>
+    hostFileDiffVersions(
+      root,
+      head,
+      shortPaths.map((relative) => ({
+        relative,
+        staged: true,
+        unstaged: false,
+      })),
+    ),
+  );
+  const countLsCalls = countRun.calls.filter((args) =>
+    args.includes("ls-files"),
+  );
+  expect(countLsCalls).toHaveLength(2);
+  for (const call of countLsCalls) {
+    expect(call).toContain("--literal-pathspecs");
+    expect(call.slice(call.indexOf("--") + 1).length).toBeLessThanOrEqual(
+      MAX_GIT_PATHSPEC_ARGS,
+    );
+  }
+  expect(Object.keys(countRun.result)).toHaveLength(270);
+  expect(countRun.result[`staged:${shortPaths[269]}`].index).toMatch(
+    /^100644 [0-9a-f]{40} 0\n$/,
+  );
+
+  // Byte-based batching: 120 long paths (> 16 KiB) splits into multiple ls-files calls.
+  const byteRun = await countGitCalls(() =>
+    hostFileDiffVersions(
+      root,
+      head,
+      longPaths.map((relative) => ({
+        relative,
+        staged: true,
+        unstaged: false,
+      })),
+    ),
+  );
+  const byteLsCalls = byteRun.calls.filter((args) => args.includes("ls-files"));
+  expect(byteLsCalls.length).toBeGreaterThan(1);
+  for (const call of byteLsCalls) {
+    expect(call).toContain("--literal-pathspecs");
+    const args = call.slice(call.indexOf("--") + 1);
+    const totalBytes = args.reduce(
+      (sum, path) => sum + Buffer.byteLength(path, "utf8") + 4,
+      0,
+    );
+    expect(totalBytes).toBeLessThanOrEqual(MAX_GIT_PATHSPEC_BYTES);
+  }
+  expect(Object.keys(byteRun.result)).toHaveLength(120);
+  expect(byteRun.result[`staged:${longPaths[119]}`].index).toMatch(
+    /^100644 [0-9a-f]{40} 0\n$/,
+  );
 });

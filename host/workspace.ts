@@ -579,6 +579,36 @@ export async function createHostPath(
 export const HOST_CONCURRENCY = 8;
 export const MAX_GIT_PATH_CHUNK_COUNT = 200;
 export const MAX_GIT_PATH_CHUNK_BYTES = 16_384;
+export const MAX_GIT_PATHSPEC_ARGS = 256;
+// Keep pathspec chunks safely under Windows' 32 KiB CreateProcess command-line limit and Unix ARG_MAX.
+export const MAX_GIT_PATHSPEC_BYTES = 16 * 1024;
+
+export function chunkGitPathspecs(
+  paths: readonly string[],
+  maxArgs = MAX_GIT_PATHSPEC_ARGS,
+  maxBytes = MAX_GIT_PATHSPEC_BYTES,
+): string[][] {
+  const limitArgs = Math.max(1, maxArgs);
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  let currentBytes = 0;
+  for (const path of paths) {
+    // Account for quoting and separator overhead per argument.
+    const argBytes = Buffer.byteLength(path, "utf8") + 4;
+    if (
+      current.length > 0 &&
+      (current.length >= limitArgs || currentBytes + argBytes > maxBytes)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(path);
+    currentBytes += argBytes;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
 
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
@@ -1373,6 +1403,8 @@ export async function hostFileDiffVersions(
     staged: boolean;
     unstaged: boolean;
   }> = [];
+  const seenNormalized = new Set<string>();
+  const uniquePaths: string[] = [];
   for (const item of files) {
     if (!item || typeof item !== "object" || Array.isArray(item))
       throw new Error("Invalid file entry");
@@ -1387,30 +1419,42 @@ export async function hostFileDiffVersions(
       staged: record.staged === true,
       unstaged: record.unstaged === true,
     });
+    if (normalized && !seenNormalized.has(normalized)) {
+      seenNormalized.add(normalized);
+      uniquePaths.push(normalized);
+    }
   }
   if (entries.length === 0) return {};
 
-  const listing = await git(
-    root,
-    ["ls-files", "--stage", "-z", "--", "."],
-    16 * 1024 * 1024,
-  );
+  const chunks = chunkGitPathspecs(uniquePaths);
+  const [listings, unstagedDisk] = await Promise.all([
+    mapWithConcurrency(chunks, HOST_CONCURRENCY, (chunk) =>
+      git(root, [
+        "--literal-pathspecs",
+        "ls-files",
+        "--stage",
+        "-z",
+        "--",
+        ...chunk,
+      ]),
+    ),
+    mapWithConcurrency(entries, HOST_CONCURRENCY, async (entry) =>
+      entry.unstaged ? statDiskVersion(root, entry.relative) : null,
+    ),
+  ]);
+
   const index = new Map<string, string>();
-  for (const record of listing.split("\0")) {
-    const tab = record.indexOf("\t");
-    if (tab === -1) continue;
-    const version = record.slice(0, tab);
-    const path = record.slice(tab + 1);
-    index.set(path, `${index.get(path) ?? ""}${version}\n`);
+  for (const listing of listings) {
+    for (const record of listing.split("\0")) {
+      const tab = record.indexOf("\t");
+      if (tab === -1) continue;
+      const version = record.slice(0, tab);
+      const path = record.slice(tab + 1);
+      index.set(path, `${index.get(path) ?? ""}${version}\n`);
+    }
   }
 
   const normalizedHead = head ?? null;
-  const unstagedDisk = await mapWithConcurrency(
-    entries,
-    HOST_CONCURRENCY,
-    async (entry) =>
-      entry.unstaged ? statDiskVersion(root, entry.relative) : null,
-  );
 
   const versions: Record<string, GitFileDiffVersion> = {};
   for (let i = 0; i < entries.length; i++) {
