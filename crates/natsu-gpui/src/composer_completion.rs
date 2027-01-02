@@ -81,6 +81,7 @@ pub(crate) struct Completion {
     dismissed: Option<Token>,
     skills: Vec<DiscoveredSkill>,
     provider: natsu_core::provider::Kind,
+    command_scope: input::CommandScope,
     native_commands: Vec<natsu_core::provider::NativeCommand>,
     native_loading: bool,
     native_revision: usize,
@@ -148,6 +149,7 @@ impl Completion {
             dismissed: None,
             skills: Vec::new(),
             provider: natsu_core::provider::Kind::Codex,
+            command_scope: input::CommandScope::Local,
             native_commands: Vec::new(),
             native_loading: false,
             native_revision: 0,
@@ -155,21 +157,7 @@ impl Completion {
             selected_mcp: Vec::new(),
             mcp_open: false,
             disabled_paths: Vec::new(),
-            known: [
-                "/plan",
-                "/operator",
-                "/orchestrator",
-                "/swarm",
-                "/compact",
-                "/mcp",
-                "/btw",
-                "/stage",
-                "/commit",
-                "/visualize",
-            ]
-            .map(str::to_owned)
-            .into_iter()
-            .collect(),
+            known: Self::builtin_known(input::CommandScope::Local).collect(),
             files: Vec::new(),
             short_mentions: Default::default(),
             choices: Vec::new(),
@@ -225,7 +213,15 @@ impl Completion {
         self.files.clear();
         self.short_mentions.clear();
         self.notes.clear();
-        self.known = [
+        self.known = Self::builtin_known(self.command_scope).collect();
+        self.loaded = None;
+        self.loading = false;
+        self.token = None;
+        self.dismissed = None;
+        self.sync(cx);
+    }
+    fn builtin_known(scope: input::CommandScope) -> impl Iterator<Item = String> {
+        [
             "/plan",
             "/operator",
             "/orchestrator",
@@ -237,14 +233,25 @@ impl Completion {
             "/commit",
             "/visualize",
         ]
-        .map(str::to_owned)
         .into_iter()
-        .collect();
-        self.loaded = None;
-        self.loading = false;
-        self.token = None;
-        self.dismissed = None;
-        self.sync(cx);
+        .filter(move |token| scope.allows_name(token.trim_start_matches('/')))
+        .map(str::to_owned)
+    }
+    pub(crate) fn set_command_scope(&mut self, scope: input::CommandScope, cx: &mut Context<Self>) {
+        if self.command_scope == scope {
+            return;
+        }
+        self.command_scope = scope;
+        for token in ["/plan", "/operator", "/orchestrator", "/swarm"] {
+            if scope.allows_name(token.trim_start_matches('/')) {
+                self.known.insert(token.to_owned());
+            } else {
+                self.known.remove(token);
+            }
+        }
+        self.highlight(cx);
+        self.rank();
+        cx.notify();
     }
     pub(crate) fn set_provider(&mut self, provider: &str, cx: &mut Context<Self>) {
         let provider = natsu_core::provider::Kind::from_id(provider);
@@ -535,35 +542,22 @@ impl Completion {
                     Err(error) => this.error = Some(error),
                 }
                 this.short_mentions = short_mentions(&this.files);
-                this.known = [
-                    "/plan",
-                    "/operator",
-                    "/orchestrator",
-                    "/swarm",
-                    "/compact",
-                    "/mcp",
-                    "/btw",
-                    "/stage",
-                    "/commit",
-                    "/visualize",
-                ]
-                .map(str::to_owned)
-                .into_iter()
-                .chain(
-                    this.native_commands
-                        .iter()
-                        .map(|c| format!("/{}", c.invocation)),
-                )
-                .chain(this.selected_mcp.iter().map(|(token, _)| token.clone()))
-                .chain(this.skills.iter().map(|s| format!("/{}", s.name)))
-                .chain(
-                    this.files
-                        .iter()
-                        .map(|f| composer::mention_text(&f.relative)),
-                )
-                .chain(this.short_mentions.keys().cloned())
-                .chain(this.notes.iter().map(|n| format!("@note/{}", n.slug)))
-                .collect();
+                this.known = Self::builtin_known(this.command_scope)
+                    .chain(
+                        this.native_commands
+                            .iter()
+                            .map(|c| format!("/{}", c.invocation)),
+                    )
+                    .chain(this.selected_mcp.iter().map(|(token, _)| token.clone()))
+                    .chain(this.skills.iter().map(|s| format!("/{}", s.name)))
+                    .chain(
+                        this.files
+                            .iter()
+                            .map(|f| composer::mention_text(&f.relative)),
+                    )
+                    .chain(this.short_mentions.keys().cloned())
+                    .chain(this.notes.iter().map(|n| format!("@note/{}", n.slug)))
+                    .collect();
                 this.highlight(cx);
                 this.rank();
                 cx.notify();
@@ -730,6 +724,9 @@ impl Completion {
             .into_iter()
             .enumerate()
             {
+                if !self.command_scope.allows_name(id) {
+                    continue;
+                }
                 if matches!(id, "stage" | "commit") && self.has_user_command(id) {
                     continue;
                 }
@@ -1490,6 +1487,55 @@ mod tests {
                     v.expand_mentions("see @README.md and @src/mod.rs\n> @README.md"),
                     "see @app/apps/README.md and @src/mod.rs\n> @README.md"
                 );
+            })
+            .unwrap();
+    }
+    #[gpui::test]
+    fn slash_completion_filters_mode_commands_by_scope(cx: &mut TestAppContext) {
+        let window = window(cx);
+        let choice_ids = |view: &Completion| -> Vec<&'static str> {
+            view.choices.iter().filter_map(|c| c.builtin).collect()
+        };
+        window
+            .update(cx, |v, _, cx| {
+                v.input.update(cx, |i, cx| {
+                    i.set_text("/".into(), cx);
+                    i.select_range(1..1, cx);
+                });
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |v, _, _| {
+                let ids = choice_ids(v);
+                for mode in ["draft", "plan", "operator", "orchestrator", "swarm"] {
+                    assert!(ids.contains(&mode), "Local should offer /{mode}");
+                }
+            })
+            .unwrap();
+
+        window
+            .update(cx, |v, _, cx| {
+                v.set_command_scope(input::CommandScope::Mono, cx);
+                let ids = choice_ids(v);
+                assert!(ids.contains(&"draft"), "Mono should still offer /draft");
+                for mode in ["plan", "operator", "orchestrator", "swarm"] {
+                    assert!(!ids.contains(&mode), "Mono should hide /{mode}");
+                    assert!(!v.known.contains(&format!("/{mode}")));
+                }
+            })
+            .unwrap();
+
+        window
+            .update(cx, |v, _, cx| {
+                v.set_command_scope(input::CommandScope::Remote, cx);
+                let ids = choice_ids(v);
+                assert!(ids.contains(&"draft"), "Remote should offer /draft");
+                assert!(ids.contains(&"plan"), "Remote should offer /plan");
+                for mode in ["operator", "orchestrator", "swarm"] {
+                    assert!(!ids.contains(&mode), "Remote should hide /{mode}");
+                    assert!(!v.known.contains(&format!("/{mode}")));
+                }
             })
             .unwrap();
     }

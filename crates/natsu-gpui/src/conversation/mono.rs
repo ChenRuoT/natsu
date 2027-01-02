@@ -299,6 +299,7 @@ impl Conversation {
             root,
             executable: std::env::current_exe().unwrap_or_default(),
         });
+        self.sync_mode_scope(cx);
         self.sync_tool_paths(cx);
         cx.notify();
     }
@@ -1138,6 +1139,13 @@ impl Conversation {
     /// picker, its settings, access and send.
     fn mono_composer_box(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let radius = COMPOSER_RADIUS;
+        self.sync_mode_scope(cx);
+        let command = self
+            .follow_ups
+            .draft_selected
+            .then_some(input::Command::Draft);
+        self.input
+            .update(cx, |input, cx| input.selected_command(command, cx));
         let has_value = self.input.read(cx).has_message_text() || !self.attachments.is_empty();
         // As the session composer: setting pills only with controls beside
         // the model, otherwise the effort rides inside the model pill.
@@ -1555,6 +1563,20 @@ impl Conversation {
                     .flex()
                     .items_center()
                     .gap_1()
+                    .when_some(self.footer_status().map(str::to_owned), |d, status| {
+                        d.child(
+                            div()
+                                .id("provider-status")
+                                .debug_selector(|| "provider-status".into())
+                                .role(Role::Status)
+                                .aria_label(status.clone())
+                                .max_w(px(if self.busy { 420. } else { 320. }))
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(content(0.45))
+                                .child(status),
+                        )
+                    })
                     .child(
                         // A Mono is one long conversation; this is how full its
                         // current thread is. It rotates threads itself.
@@ -1700,5 +1722,228 @@ mod tests {
                 );
             });
         }
+    }
+
+    fn mono_fixture() -> Mono {
+        Mono {
+            id: "mono-test".into(),
+            name: "Mochi".into(),
+            ..Default::default()
+        }
+    }
+
+    #[gpui::test]
+    fn mono_send_blocks_unsupported_mode_commands_and_preserves_draft(cx: &mut TestAppContext) {
+        let store = Store::open_natsu(Path::new(":memory:")).unwrap();
+        let session = store.create("codex", "/project").unwrap();
+        let chat = cx.new(|cx| Conversation::new(session, Arc::new(Mutex::new(store)), cx));
+        let submitted = Arc::new(Mutex::new(Vec::<(String, Vec<PathBuf>)>::new()));
+        let sink = submitted.clone();
+        let _sub = cx.update(|cx| {
+            cx.subscribe(&chat, move |_, event: &Submitted, _| {
+                sink.lock()
+                    .unwrap()
+                    .push((event.text.clone(), event.attachments.clone()));
+            })
+        });
+        let attachment = PathBuf::from("/tmp/note.txt");
+        chat.update(cx, |chat, cx| {
+            chat.loaded = true;
+            chat.configure_mono(
+                mono_fixture(),
+                PathBuf::from("/tmp/mono"),
+                Default::default(),
+                cx,
+            );
+            for raw in [
+                "/swarm discuss this",
+                "/plan check files",
+                "/operator do something",
+                "/orchestrator coordinate",
+                "  /PLAN uppercase",
+            ] {
+                chat.attachments = vec![attachment.clone()];
+                chat.input
+                    .update(cx, |input, cx| input.set_text(raw.into(), cx));
+                chat.send_follow_up(false, cx);
+                assert!(
+                    submitted.lock().unwrap().is_empty(),
+                    "Mono must not emit mono::Submitted for {raw}"
+                );
+                assert_eq!(chat.input.read(cx).content.as_ref(), raw);
+                assert_eq!(chat.attachments, vec![attachment.clone()]);
+                assert_eq!(chat.status, "This mode is not available in Mono chats.");
+                assert_eq!(
+                    chat.turn_notice.as_deref(),
+                    Some("This mode is not available in Mono chats.")
+                );
+            }
+
+            chat.attachments = vec![attachment.clone()];
+            chat.input
+                .update(cx, |input, cx| input.set_text("hello mono".into(), cx));
+            chat.send_follow_up(false, cx);
+            assert!(chat.input.read(cx).content.is_empty());
+            assert!(chat.attachments.is_empty());
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            submitted.lock().unwrap().as_slice(),
+            &[("hello mono".to_owned(), vec![attachment])]
+        );
+    }
+
+    #[gpui::test]
+    fn mono_saved_draft_send_blocks_unsupported_mode_commands(cx: &mut TestAppContext) {
+        let store = Store::open_natsu(Path::new(":memory:")).unwrap();
+        let session = store.create("codex", "/project").unwrap();
+        let chat = cx.new(|cx| Conversation::new(session, Arc::new(Mutex::new(store)), cx));
+        let submitted = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = submitted.clone();
+        let _sub = cx.update(|cx| {
+            cx.subscribe(&chat, move |_, event: &Submitted, _| {
+                sink.lock().unwrap().push(event.text.clone());
+            })
+        });
+        chat.update(cx, |chat, cx| {
+            chat.loaded = true;
+            chat.configure_mono(
+                mono_fixture(),
+                PathBuf::from("/tmp/mono"),
+                Default::default(),
+                cx,
+            );
+
+            for (text, mode) in [
+                ("check files", Some("plan")),
+                ("discuss together", Some("swarm")),
+                ("run cli", Some("operator")),
+                ("split tasks", Some("orchestrator")),
+                ("/plan raw prefix", None),
+                ("/swarm raw prefix", None),
+            ] {
+                let draft = chat.message(text.into(), Vec::new(), mode.map(str::to_owned), cx);
+                let id = draft.id.clone();
+                chat.follow_ups.state.draft = Some(draft);
+                chat.draft_action(true, cx);
+                assert!(
+                    submitted.lock().unwrap().is_empty(),
+                    "Mono draft ({mode:?}, {text}) must not emit mono::Submitted"
+                );
+                assert_eq!(
+                    chat.follow_ups.state.draft.as_ref().map(|d| d.id.as_str()),
+                    Some(id.as_str()),
+                    "Rejected Mono draft must remain saved"
+                );
+                assert_eq!(chat.status, "This mode is not available in Mono chats.");
+            }
+
+            let normal = chat.message("plain mono draft".into(), Vec::new(), None, cx);
+            chat.follow_ups.state.draft = Some(normal);
+            chat.draft_action(true, cx);
+            assert!(chat.follow_ups.state.draft.is_none());
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            submitted.lock().unwrap().as_slice(),
+            &["plain mono draft".to_owned()]
+        );
+    }
+
+    #[gpui::test]
+    fn mono_and_remote_mode_entrypoints_enforce_scope(cx: &mut TestAppContext) {
+        let store = Store::open_natsu(Path::new(":memory:")).unwrap();
+        let mono_session = store.create("codex", "/project").unwrap();
+        let mut remote_session = store.create("codex", "/project").unwrap();
+        remote_session.cwd = "remote://host/project".into();
+        let store = Arc::new(Mutex::new(store));
+
+        let mono_window = cx.open_window(Default::default(), |_, cx| {
+            let mut chat = Conversation::new(mono_session, store.clone(), cx);
+            chat.loaded = true;
+            chat.configure_mono(
+                mono_fixture(),
+                PathBuf::from("/tmp/mono"),
+                Default::default(),
+                cx,
+            );
+            chat
+        });
+        mono_window
+            .update(cx, |chat, window, cx| {
+                for mode in ["plan", "operator", "orchestrator", "swarm"] {
+                    chat.toggle_mode(mode, cx);
+                    assert_eq!(chat.status, "This mode is not available in Mono chats.");
+                }
+                assert!(!chat.settings.plan);
+                assert!(!chat.settings.operator);
+                assert!(!chat.settings.orchestrator);
+                assert!(!chat.swarm_selected);
+
+                chat.plan_swarm("discuss".into(), cx);
+                assert_eq!(chat.status, "This mode is not available in Mono chats.");
+                assert!(!chat.swarm_selected);
+
+                chat.toggle_mode("draft", cx);
+                assert!(chat.follow_ups.draft_selected);
+
+                let mut events = Vec::new();
+                let (_, items, _, _) = chat.menu_items(ComposerMenu::Add, &mut events, window, cx);
+                let disabled = |id: &str| {
+                    items
+                        .iter()
+                        .find_map(|item| match item {
+                            MenuItem::Action(action) if action.id.as_ref() == id => {
+                                Some(action.disabled)
+                            }
+                            _ => None,
+                        })
+                        .unwrap()
+                };
+                assert!(disabled("plan"));
+                assert!(disabled("operator"));
+                assert!(disabled("orchestrator"));
+                assert!(disabled("swarm"));
+                assert!(!disabled("draft"));
+            })
+            .unwrap();
+
+        let remote_window = cx.open_window(Default::default(), |_, cx| {
+            let mut chat = Conversation::new(remote_session, store.clone(), cx);
+            chat.loaded = true;
+            chat
+        });
+        remote_window
+            .update(cx, |chat, window, cx| {
+                for mode in ["operator", "orchestrator", "swarm"] {
+                    chat.toggle_mode(mode, cx);
+                    assert_eq!(
+                        chat.status,
+                        "This mode is not available on remote projects."
+                    );
+                }
+                chat.toggle_mode("plan", cx);
+                assert!(chat.settings.plan);
+
+                let mut events = Vec::new();
+                let (_, items, _, _) = chat.menu_items(ComposerMenu::Add, &mut events, window, cx);
+                let disabled = |id: &str| {
+                    items
+                        .iter()
+                        .find_map(|item| match item {
+                            MenuItem::Action(action) if action.id.as_ref() == id => {
+                                Some(action.disabled)
+                            }
+                            _ => None,
+                        })
+                        .unwrap()
+                };
+                assert!(!disabled("plan"));
+                assert!(disabled("operator"));
+                assert!(disabled("orchestrator"));
+                assert!(disabled("swarm"));
+                assert!(!disabled("draft"));
+            })
+            .unwrap();
     }
 }

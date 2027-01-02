@@ -592,8 +592,11 @@ impl Conversation {
             crate::composer_completion::Completion::new(input.clone(), summary.cwd.clone(), cx)
                 .with_store(store.clone())
         });
+        let scope = input::CommandScope::from_session(false, summary.cwd.starts_with("remote://"));
+        input.update(cx, |input, cx| input.set_command_scope(scope, cx));
         completion.update(cx, |completion, cx| {
-            completion.set_provider(&summary.provider, cx)
+            completion.set_provider(&summary.provider, cx);
+            completion.set_command_scope(scope, cx);
         });
         let completion_event = cx.subscribe(
             &completion,
@@ -1205,6 +1208,10 @@ impl Conversation {
         }
         if self.settings.mono.is_some() {
             if self.attaching || self.input.read(cx).is_composing() {
+                return;
+            }
+            if let Some(reason) = self.unavailable_leading_mode(&self.input.read(cx).content) {
+                self.show_notice(reason, cx);
                 return;
             }
             let text = self
@@ -3344,6 +3351,7 @@ impl Conversation {
             }
             // Composer.tsx's plus menu with native mode and attachment actions.
             ComposerMenu::Add => {
+                let scope = self.mode_scope();
                 let mut items = vec![MenuItem::Header(tr("Add to message").into())];
                 items.extend(
                     [
@@ -3351,22 +3359,23 @@ impl Conversation {
                             .icon("file-add")
                             .description(tr("Attach files or images")),
                         MenuAction::new("plan", tr("Plan mode"))
+                            .disabled(!scope.allows(input::Command::Plan))
                             .icon("ai-idea")
                             .icon_color(tint(YELLOW_300, 0.8))
                             .description(tr("Review a plan before building")),
                         MenuAction::new("operator", "Operator")
-                            .disabled(self.is_remote())
+                            .disabled(!scope.allows(input::Command::Operator))
                             .icon("cursor-magic")
                             .icon_color(tint(SKY_300, 0.8))
                             .description(tr("Give this thread access to Natsu")),
                         MenuAction::new("orchestrator", tr("Orchestrator"))
-                            .disabled(self.is_remote())
+                            .disabled(!scope.allows(input::Command::Orchestrator))
                             .icon("share")
                             .icon_color(tint(FUCHSIA_300, 0.65))
                             .badge("v1")
                             .description(tr("Plan and coordinate agent work")),
                         MenuAction::new("swarm", tr("Swarm"))
-                            .disabled(self.is_remote() || self.settings.mono.is_some())
+                            .disabled(!scope.allows(input::Command::Swarm))
                             .icon(input::Command::Swarm.icon())
                             .icon_color(input::Command::Swarm.color())
                             .description(tr("Agents that work together on a shared board")),
@@ -3673,6 +3682,8 @@ impl Conversation {
     }
     fn composer(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let radius = COMPOSER_RADIUS;
+        self.sync_mode_scope(cx);
+        let scope = self.mode_scope();
         let command = if self.follow_ups.draft_selected {
             Some(input::Command::Draft)
         } else if self.swarm_selected {
@@ -3685,7 +3696,8 @@ impl Conversation {
             Some(input::Command::Operator)
         } else {
             None
-        };
+        }
+        .filter(|command| scope.allows(*command));
         self.input
             .update(cx, |input, cx| input.selected_command(command, cx));
         if !self.swarm_hydrated && self.history_ready() {
