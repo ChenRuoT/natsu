@@ -1,6 +1,9 @@
 //! Chinese text for the shell screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("Compare · {count} models", "对比 · {count} 个模型"),
+    ("Keep this & clean up others", "保留此方案并清理其余"),
+    ("{count}f", "{count} 文件"),
     ("New", "新建"),
     ("The CLI cannot preserve plan or read-only restrictions.","CLI 无法保留计划模式或只读限制。"),
     ("Resume in the terminal using the CLI’s own permission settings","在终端中继续，使用 CLI 自身的权限设置"),

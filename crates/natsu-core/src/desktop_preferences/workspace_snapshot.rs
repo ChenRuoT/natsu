@@ -72,6 +72,7 @@ impl DesktopPreferences {
                     .filter(|_| custom_color.is_none())
                     .map(|n| n as usize),
                 custom_color,
+                compare_group_id: None,
             });
         }
         groups.pinned_collapsed = self

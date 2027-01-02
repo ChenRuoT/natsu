@@ -744,6 +744,24 @@ impl Store {
         self.save_setting(&format!("unread-reply:{id}"), reply)
     }
 
+    /// Session-to-compare-group membership recovered from persisted agent settings.
+    pub fn compare_groups(&self) -> Result<std::collections::HashMap<i64, String>, String> {
+        #[derive(serde::Deserialize)]
+        struct CompareOnly {
+            #[serde(default)]
+            compare_group_id: Option<String>,
+        }
+        let mut out = std::collections::HashMap::new();
+        for (id, value) in self.settings_with_prefix("agent:")? {
+            if let Ok(parsed) = serde_json::from_str::<CompareOnly>(&value) {
+                if let Some(group_id) = parsed.compare_group_id.filter(|g| !g.trim().is_empty()) {
+                    out.insert(id, group_id);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Called under the same database lock that settles a new reply. An old
     /// phone, tab or retried acknowledgement cannot consume the next reply.
     pub fn mark_reply_read(&self, id: i64, reply: &str) -> Result<bool, String> {
@@ -2178,6 +2196,68 @@ mod tests {
             assert_eq!(found[1].session_id, armed_unknown.id);
             assert_eq!(found[1].provider, "codex");
             assert_eq!(found[1].resets_at, None);
+        }
+    }
+
+    #[test]
+    fn compare_groups_round_trip_in_native_and_shared_stores() {
+        for shared in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = if shared {
+                Store::open_natsu(&dir.path().join("natsu.db")).unwrap()
+            } else {
+                Store::open(&dir.path().join("native.db")).unwrap()
+            };
+            let s1 = store.create("claude", "/project").unwrap();
+            let s2 = store.create("codex", "/project").unwrap();
+            let s3 = store.create("claude", "/project").unwrap();
+
+            store
+                .save_agent_settings(
+                    s1.id,
+                    &crate::agent::Settings {
+                        compare_group_id: Some("cmp-abc".into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            store
+                .save_agent_settings(
+                    s2.id,
+                    &crate::agent::Settings {
+                        compare_group_id: Some("cmp-abc".into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            store
+                .save_agent_settings(s3.id, &crate::agent::Settings::default())
+                .unwrap();
+
+            let groups = store.compare_groups().unwrap();
+            assert_eq!(
+                groups.get(&s1.id).map(String::as_str),
+                Some("cmp-abc"),
+                "shared={shared}"
+            );
+            assert_eq!(
+                groups.get(&s2.id).map(String::as_str),
+                Some("cmp-abc"),
+                "shared={shared}"
+            );
+            assert!(!groups.contains_key(&s3.id), "shared={shared}");
+
+            // Clearing compare_group_id removes the session from compare_groups.
+            store
+                .save_agent_settings(s1.id, &crate::agent::Settings::default())
+                .unwrap();
+            let groups = store.compare_groups().unwrap();
+            assert!(!groups.contains_key(&s1.id), "shared={shared}");
+            assert_eq!(
+                groups.get(&s2.id).map(String::as_str),
+                Some("cmp-abc"),
+                "shared={shared}"
+            );
         }
     }
 }

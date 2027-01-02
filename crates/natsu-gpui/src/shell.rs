@@ -10,6 +10,7 @@ mod classic_sidebar;
 #[cfg(test)]
 mod classic_surface_tests;
 mod classic_surfaces;
+mod compare;
 mod detached;
 pub(crate) use detached::ChatWindow;
 mod file_panes;
@@ -603,6 +604,8 @@ pub(crate) struct Shell {
     /// Fork lineage metadata for forked child sessions.
     forking: std::collections::HashSet<i64>,
     fork_origins: HashMap<i64, natsu_core::agent::ForkOrigin>,
+    /// Multi-model parallel comparison groups, diff stats, and cleanup state.
+    compare: compare::CompareState,
     /// The sidebar rails under orchestrators and /operator threads.
     rails: rails::Rails,
     usage_footer: Entity<UsageFooter>,
@@ -1110,6 +1113,12 @@ impl Shell {
             fork_origins: locked(&store)
                 .and_then(|s| s.fork_origins())
                 .unwrap_or_default(),
+            compare: compare::CompareState {
+                groups: locked(&store)
+                    .and_then(|s| s.compare_groups())
+                    .unwrap_or_default(),
+                ..Default::default()
+            },
             rails: Default::default(),
             usage_footer,
             keep_awake,
@@ -1354,6 +1363,7 @@ impl Shell {
                 cx,
             )
         });
+        this.reconcile_compare_groups();
         this.observations.push(
             cx.subscribe(&monos, |this, _, _: &crate::monos::Changed, cx| {
                 this.sync_mono_search(cx);
@@ -1584,6 +1594,10 @@ impl Shell {
                 }
                 this.session_worktrees
                     .insert(id, view.read(cx).settings.worktree_cwd.clone());
+                if let Some(group_id) = view.read(cx).settings.compare_group_id.clone() {
+                    this.compare.groups.insert(id, group_id);
+                }
+                this.refresh_compare_diff_stats(id, cx);
                 // A finished turn may have edited files or moved to a worktree.
                 if this.workspace.active == Some(id) {
                     this.sync_git(cx);
@@ -1609,6 +1623,12 @@ impl Shell {
             &view,
             |this, _, request: &crate::response_actions::ForkRequest, cx| {
                 this.fork_session(request.clone(), false, cx)
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
+            |this, _, request: &crate::conversation::CompareFanoutRequest, cx| {
+                this.handle_compare_fanout(request.clone(), cx)
             },
         ));
         self.observations.push(cx.subscribe(
@@ -7257,6 +7277,8 @@ impl Shell {
             || work_item.is_some()
             || mode.is_some()
             || self.automation_state.session_automations.contains_key(&id);
+        let compare_meta = self.compare_member_meta(id, cx);
+        let has_compare_meta = compare_meta.is_some();
         let session = self.session_metadata(id, cx);
         let active = self.selected_sessions.contains(&id)
             || (self.workspace.active == Some(id)
@@ -7417,13 +7439,22 @@ impl Shell {
         let body = if compact {
             div()
                 .w_full()
+                .min_w_0()
                 .flex()
-                .items_center()
-                .gap(px(if nested { 6. } else { 8. }))
-                .child(mark)
-                .child(title)
-                .when(has_badges, |d| d.child(badges))
-                .child(suffix)
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(if nested { 6. } else { 8. }))
+                        .child(mark)
+                        .child(title)
+                        .when(has_badges, |d| d.child(badges))
+                        .child(suffix),
+                )
+                .children(compare_meta)
                 .into_any_element()
         } else {
             div()
@@ -7511,7 +7542,13 @@ impl Shell {
             .cursor_pointer()
             // A nested row's `h-5` line and `px-1.5`, inside the card border.
             .h(px(if compact {
-                if nested { 28. } else { 32. }
+                if has_compare_meta {
+                    44.
+                } else if nested {
+                    28.
+                } else {
+                    32.
+                }
             } else if nested {
                 56.
             } else {

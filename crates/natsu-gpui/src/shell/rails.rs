@@ -344,6 +344,7 @@ impl Shell {
             Some((Rail::Agents(summary), true)) => Some(self.agents(id, summary, cx)),
             _ => None,
         };
+        let compare_meta = self.compare_member_meta(id, cx);
         let session = self.session_metadata(id, cx);
         let selected = self.selected_sessions.contains(&id);
         let active =
@@ -500,6 +501,7 @@ impl Shell {
                     }),
             )
             .children(agents)
+            .when_some(compare_meta, |d, meta| d.child(div().mt_1().child(meta)))
             .child(
                 div()
                     .mt_1()

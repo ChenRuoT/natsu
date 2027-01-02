@@ -3,8 +3,8 @@
 // owns a search field; arrows and Enter in it move and pick in the list.
 use crate::{input, theme::*, workspace::project_name};
 use gpui::{
-    AnyElement, Context, Entity, EventEmitter, FocusHandle, Focusable, Role, SharedString,
-    Subscription, Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, Role,
+    SharedString, Subscription, Window, div, prelude::*, px,
 };
 use natsu_core::catalog::{self, Model};
 use natsu_core::i18n::{tr, tr_fmt};
@@ -462,8 +462,15 @@ struct ModelEntry {
     enabled: bool,
 }
 
+/// Maximum number of models that can be compared in parallel (including primary).
+pub(crate) const MAX_COMPARE_MODELS: usize = 4;
+
 /// The model the next turn uses; `None` is the provider's default.
 pub(crate) struct ModelPicked(pub Kind, pub Option<String>);
+
+/// Updated multi-model selection from Shift+click in [`ModelList`].
+/// Index 0 is the primary model; remaining entries are parallel compare targets.
+pub(crate) struct CompareModelsChanged(pub Vec<(Kind, Option<String>)>);
 
 /// ModelFlyout: providers down a rail on the left, a search field over the
 /// selected provider's models on the right. Switching providers is available
@@ -499,6 +506,8 @@ pub(crate) struct ModelList {
     hidden: Vec<String>,
     /// QuickModelSelector.tsx: providers as tabs above the search and list.
     quick: bool,
+    multi_select_allowed: bool,
+    selected_models: Vec<(Kind, Option<String>)>,
     tab: ModelTab,
     highlighted: usize,
     search: Entity<input::Input>,
@@ -506,6 +515,7 @@ pub(crate) struct ModelList {
     _changed: Subscription,
 }
 impl EventEmitter<ModelPicked> for ModelList {}
+impl EventEmitter<CompareModelsChanged> for ModelList {}
 impl ModelList {
     /// `hidden` (the project's hidden provider IDs) is ignored for remote
     /// projects, whose host decides what is available. `switch_allowed`
@@ -558,6 +568,8 @@ impl ModelList {
             switch_allowed,
             hidden: if local { hidden } else { Vec::new() },
             quick: false,
+            multi_select_allowed: false,
+            selected_models: Vec::new(),
             tab: cx
                 .try_global::<crate::settings::Preferences>()
                 .and_then(|prefs| prefs.model_picker_tab.as_deref())
@@ -1199,6 +1211,36 @@ impl ModelList {
             cx.notify();
         }
     }
+    pub(crate) fn with_multi_select(
+        mut self,
+        allowed: bool,
+        selected: Vec<(Kind, Option<String>)>,
+    ) -> Self {
+        let allowed = allowed && self.remote_project.is_none();
+        self.multi_select_allowed = allowed;
+        if allowed {
+            let mut deduped = Vec::new();
+            for item in selected {
+                if !deduped.contains(&item) && deduped.len() < MAX_COMPARE_MODELS {
+                    deduped.push(item);
+                }
+            }
+            if deduped.is_empty() {
+                deduped.push((self.provider, self.current.clone()));
+            }
+            self.selected_models = deduped;
+        } else {
+            self.selected_models.clear();
+        }
+        self
+    }
+    fn is_multi_selected(&self, kind: Kind, id: &Option<String>) -> bool {
+        self.multi_select_allowed
+            && self
+                .selected_models
+                .iter()
+                .any(|(k, m)| *k == kind && m == id)
+    }
     fn pick(&mut self, ix: usize, cx: &mut Context<Self>) {
         if let Some(entry) = self.entries(cx).into_iter().nth(ix)
             && entry.enabled
@@ -1206,6 +1248,42 @@ impl ModelList {
             remember_model(entry.kind, entry.id.clone(), cx);
             cx.emit(ModelPicked(entry.kind, entry.id));
         }
+    }
+    fn toggle_multi_select(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if !self.multi_select_allowed {
+            return;
+        }
+        let Some(entry) = self.entries(cx).into_iter().nth(ix) else {
+            return;
+        };
+        if !entry.enabled {
+            return;
+        }
+        if self.selected_models.is_empty() {
+            self.selected_models
+                .push((self.provider, self.current.clone()));
+        }
+        let key = (entry.kind, entry.id);
+        if let Some(pos) = self.selected_models.iter().position(|item| item == &key) {
+            if self.selected_models.len() <= 1 {
+                return;
+            }
+            self.selected_models.remove(pos);
+            if pos == 0
+                && let Some((primary_kind, primary_model)) = self.selected_models.first()
+            {
+                self.provider = *primary_kind;
+                self.current = primary_model.clone();
+            }
+        } else {
+            if self.selected_models.len() >= MAX_COMPARE_MODELS {
+                return;
+            }
+            remember_model(key.0, key.1.clone(), cx);
+            self.selected_models.push(key);
+        }
+        cx.emit(CompareModelsChanged(self.selected_models.clone()));
+        cx.notify();
     }
     fn tab(&self, tab: ModelTab, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.tab == tab;
@@ -1282,6 +1360,8 @@ impl Render for ModelList {
             .map(|(ix, entry)| {
                 let highlighted = self.highlighted == ix && entry.enabled;
                 let current = entry.kind == self.provider && entry.id == self.current;
+                let multi_selected = self.is_multi_selected(entry.kind, &entry.id);
+                let checked = current || multi_selected;
                 let starred = self.favorite(entry.kind, entry.id.as_deref(), cx);
                 let (star_kind, star_id) = (entry.kind, entry.id.clone());
                 let row_group: SharedString = format!("model-row-{ix}").into();
@@ -1296,6 +1376,9 @@ impl Render for ModelList {
                     .text_size(px(13.))
                     .text_color(content(if entry.enabled { 1. } else { 0.3 }))
                     .when(highlighted, |d| d.bg(content(0.1)))
+                    .when(!highlighted && multi_selected && self.selected_models.len() > 1, |d| {
+                        d.bg(content(0.06))
+                    })
                     .when(!highlighted && entry.enabled, |d| {
                         d.hover(|s| s.bg(content(0.05)))
                     })
@@ -1310,7 +1393,7 @@ impl Render for ModelList {
                             .id(("model-option", ix))
                             .role(Role::ListBoxOption)
                             .aria_label(entry.name.clone())
-                            .aria_selected(current)
+                            .aria_selected(checked)
                             .when(!entry.enabled, |d| {
                                 d.aria_description(if self.missing.contains(&entry.kind) {
                                     if self.remote_project.is_some() { tr("This provider is not installed on the connected machine. Install it there, then retry model discovery") } else { tr("This provider is not installed. Install it, then retry model discovery") }
@@ -1333,7 +1416,13 @@ impl Render for ModelList {
                                     .truncate()
                                     .child(entry.name.clone()),
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| this.pick(ix, cx))),
+                            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                                if this.multi_select_allowed && event.modifiers().shift {
+                                    this.toggle_multi_select(ix, cx);
+                                } else {
+                                    this.pick(ix, cx);
+                                }
+                            })),
                     )
                     .child(
                         div()
@@ -1360,7 +1449,7 @@ impl Render for ModelList {
                                 this.toggle_favorite(star_kind, star_id.clone(), cx)
                             })),
                     )
-                    .when(current, |d| {
+                    .when(checked, |d| {
                         d.child(
                             div()
                                 .size(px(24.))
@@ -1368,7 +1457,13 @@ impl Render for ModelList {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(icon("check-2", 14.).text_color(content(0.55))),
+                                .child(icon("check-2", 14.).text_color(
+                                    if multi_selected && self.selected_models.len() > 1 {
+                                        accent_color()
+                                    } else {
+                                        content(0.55)
+                                    },
+                                )),
                         )
                     })
                     .into_any()
@@ -1466,6 +1561,32 @@ impl Render for ModelList {
                                 )
                             }),
                     )
+                    .when(self.multi_select_allowed, |d| {
+                        let count = self.selected_models.len();
+                        let label = if count > 1 {
+                            tr_fmt(
+                                "{count}/{max} models selected · Shift+click to toggle",
+                                &[("count", &count), ("max", &MAX_COMPARE_MODELS)],
+                            )
+                        } else {
+                            tr_fmt(
+                                "Shift+click to compare up to {max} models",
+                                &[("max", &MAX_COMPARE_MODELS)],
+                            )
+                        };
+                        d.child(
+                            div()
+                                .id("model-compare-hint")
+                                .flex_shrink_0()
+                                .border_t_1()
+                                .border_color(content(0.07))
+                                .px_3()
+                                .py(px(6.))
+                                .text_size(px(11.))
+                                .text_color(content(if count > 1 { 0.75 } else { 0.45 }))
+                                .child(label),
+                        )
+                    })
                     .when_some(error, |d, error| {
                         let (summary, has_details) = model_error_summary(&error);
                         let details_open =
@@ -1633,6 +1754,8 @@ impl ModelList {
             .map(|(ix, entry)| {
                 let highlighted = self.highlighted == ix;
                 let current = entry.kind == self.provider && entry.id == self.current;
+                let multi_selected = self.is_multi_selected(entry.kind, &entry.id);
+                let checked = current || multi_selected;
                 let starred = self.favorite(entry.kind, entry.id.as_deref(), cx);
                 let (star_kind, star_id) = (entry.kind, entry.id.clone());
                 div()
@@ -1656,7 +1779,7 @@ impl ModelList {
                             .id(("quick-model-option", ix))
                             .role(Role::ListBoxOption)
                             .aria_label(entry.name.clone())
-                            .aria_selected(current)
+                            .aria_selected(checked)
                             .flex_1()
                             .min_w_0()
                             .h_full()
@@ -1670,10 +1793,16 @@ impl ModelList {
                             .when(entry.enabled, |d| d.cursor_pointer())
                             .when(favorites, |d| d.child(provider_icon(entry.kind.id(), 14.)))
                             .child(div().min_w_0().truncate().child(entry.name.clone()))
-                            .when(current, |d| {
+                            .when(checked, |d| {
                                 d.child(icon("check-2", 14.).ml_auto().text_color(accent_color()))
                             })
-                            .on_click(cx.listener(move |this, _, _, cx| this.pick(ix, cx))),
+                            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                                if this.multi_select_allowed && event.modifiers().shift {
+                                    this.toggle_multi_select(ix, cx);
+                                } else {
+                                    this.pick(ix, cx);
+                                }
+                            })),
                     )
                     .child(
                         div()
@@ -3165,5 +3294,90 @@ mod warm_open_tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn model_list_multi_select_toggles_up_to_cap_without_emitting_single_pick(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _fakes = TestProbes::new(
+            |kind| kind == Kind::Claude,
+            |_, _| {
+                Ok(vec![
+                    model("claude-sonnet-4"),
+                    model("claude-opus-4"),
+                    model("claude-haiku-4"),
+                    model("claude-extra-1"),
+                    model("claude-extra-2"),
+                ])
+            },
+        );
+        cx.update(|cx| cx.set_global(prefs(None)));
+        provider::scan_availability(false);
+
+        let single_picks = std::sync::Arc::new(Mutex::new(Vec::<(Kind, Option<String>)>::new()));
+        let multi_changes =
+            std::sync::Arc::new(Mutex::new(Vec::<Vec<(Kind, Option<String>)>>::new()));
+        let single_picks_sub = single_picks.clone();
+        let multi_changes_sub = multi_changes.clone();
+
+        let window = cx.add_window(|_, cx| {
+            ModelList::new_for(
+                Kind::Claude,
+                Some("claude-sonnet-4".into()),
+                "/work/repo",
+                Profile::default(),
+                Vec::new(),
+                true,
+                cx,
+            )
+            .with_multi_select(true, vec![(Kind::Claude, Some("claude-sonnet-4".into()))])
+        });
+        let list_entity = window.entity(cx).unwrap();
+        cx.update(|cx| {
+            cx.subscribe(&list_entity, move |_, picked: &ModelPicked, _| {
+                single_picks_sub
+                    .lock()
+                    .unwrap()
+                    .push((picked.0, picked.1.clone()));
+            })
+            .detach();
+            cx.subscribe(&list_entity, move |_, changed: &CompareModelsChanged, _| {
+                multi_changes_sub.lock().unwrap().push(changed.0.clone());
+            })
+            .detach();
+        });
+        cx.run_until_parked();
+
+        window
+            .update(cx, |list, _, cx| {
+                // entries: [0]=None (Default), [1]=sonnet, [2]=opus, [3]=haiku, [4]=extra-1, [5]=extra-2
+                list.toggle_multi_select(2, cx);
+                list.toggle_multi_select(3, cx);
+                assert_eq!(list.selected_models.len(), 3);
+                // Fourth model hits MAX_COMPARE_MODELS (4).
+                list.toggle_multi_select(4, cx);
+                assert_eq!(list.selected_models.len(), MAX_COMPARE_MODELS);
+                // Fifth model is ignored because cap is reached.
+                list.toggle_multi_select(5, cx);
+                assert_eq!(list.selected_models.len(), MAX_COMPARE_MODELS);
+                // Toggling an already-selected model removes it.
+                list.toggle_multi_select(3, cx);
+                assert_eq!(list.selected_models.len(), 3);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        // No single ModelPicked was emitted during multi-select.
+        assert!(single_picks.lock().unwrap().is_empty());
+        assert!(!multi_changes.lock().unwrap().is_empty());
+
+        // Normal pick emits ModelPicked as before.
+        window
+            .update(cx, |list, _, cx| {
+                list.pick(2, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(single_picks.lock().unwrap().len(), 1);
     }
 }

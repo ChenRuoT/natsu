@@ -31,7 +31,8 @@ use crate::{
     git_picker::{GitPicker, Mode as GitMode, Picked as GitPicked},
     input,
     pickers::{
-        ModelList, ModelPicked, cached_model_name, model_display_name, model_name, remember_model,
+        CompareModelsChanged, MAX_COMPARE_MODELS, ModelList, ModelPicked, cached_model_name,
+        model_display_name, model_name, remember_model,
     },
     popover::{
         Align, Anchor, AnchorSlot, Flyout, Menu, MenuAction, MenuEvent, MenuItem, MenuStyle, Side,
@@ -143,6 +144,18 @@ pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 pub(crate) struct OpenWorktreeSettings;
 pub(crate) struct OpenSessionChanges(pub(crate) crate::review::ReviewTab);
 pub(crate) struct ContinueInTerminal(pub(crate) i64);
+#[derive(Clone, Debug)]
+pub(crate) struct CompareFanoutRequest {
+    pub source_session_id: i64,
+    pub compare_group_id: String,
+    pub cwd: String,
+    pub worktree_base: Option<String>,
+    pub prompt: String,
+    pub prepared_prompt: Option<String>,
+    pub attachments: Vec<std::path::PathBuf>,
+    pub access: AccessMode,
+    pub targets: Vec<(Kind, Option<String>)>,
+}
 pub(crate) struct Conversation {
     find: Option<find::State>,
     editing_last_turn: edit_last_turn::State,
@@ -229,6 +242,8 @@ pub(crate) struct Conversation {
     pub(crate) draft_hint: bool,
     /// The provider model for the next turn; `None` uses its configured default.
     model: Option<String>,
+    /// Additional models selected via Shift+click for parallel worktree comparison.
+    pub(crate) compare_models: Vec<(Kind, Option<String>)>,
     resolved_model: Option<String>,
     pub(crate) settings: Settings,
     pub(crate) mono_turn: u64,
@@ -769,6 +784,7 @@ impl Conversation {
             turn_error: None,
             draft_hint: false,
             model: std::env::var(format!("NATSU_{}_MODEL", summary.provider.to_uppercase())).ok(),
+            compare_models: Vec::new(),
             resolved_model: None,
             settings: Settings {
                 account,
@@ -1431,6 +1447,20 @@ impl Conversation {
             }
             self.generate_title(&prompt, cx);
         }
+        let compare_fanout = if !self.summary.has_messages
+            && !self.compare_models.is_empty()
+            && self.can_multi_model_compare(cx)
+        {
+            let group_id = format!("cmp-{:x}-{}", natsu_core::time::now_ms(), self.summary.id);
+            let targets = std::mem::take(&mut self.compare_models);
+            self.settings.new_worktree = true;
+            self.settings.worktree_cwd = None;
+            self.settings.compare_group_id = Some(group_id.clone());
+            self.save_settings(cx);
+            Some((group_id, targets))
+        } else {
+            None
+        };
         let model_label = self.model_label();
         self.sync_tool_paths(cx);
         self.transcript
@@ -1524,6 +1554,22 @@ impl Conversation {
                 .update(cx, |view, _| view.file_link_base = None);
             settings.worktree_base = settings.worktree_base.or(self.branch.clone());
             self.status = tr("Creating worktree…").into();
+        }
+        if let Some((compare_group_id, targets)) = compare_fanout {
+            cx.emit(CompareFanoutRequest {
+                source_session_id: self.summary.id,
+                compare_group_id,
+                cwd: self.summary.cwd.clone(),
+                worktree_base: settings
+                    .worktree_base
+                    .clone()
+                    .or_else(|| self.branch.clone()),
+                prompt: prompt.clone(),
+                prepared_prompt: settings.prepared_prompt.clone(),
+                attachments: settings.attachments.clone(),
+                access: settings.access,
+                targets,
+            });
         }
         if settings.mono.is_none()
             && settings
@@ -2037,6 +2083,7 @@ impl EventEmitter<OpenWorktreeSettings> for Conversation {}
 impl EventEmitter<ContinueInTerminal> for Conversation {}
 impl EventEmitter<Transfer> for Conversation {}
 impl EventEmitter<ForkRequest> for Conversation {}
+impl EventEmitter<CompareFanoutRequest> for Conversation {}
 impl EventEmitter<composer_features::StartOrchestration> for Conversation {}
 impl EventEmitter<composer_features::StopOrchestration> for Conversation {}
 impl EventEmitter<composer_features::SwarmEvent> for Conversation {}
@@ -2535,7 +2582,7 @@ impl Conversation {
         self.settings = settings;
         cx.notify();
     }
-    fn save_settings(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(cancel) = &self.workspace_cancel {
             cancel.store(true, Ordering::Release);
             self.workspace_settings_deferred = true;
@@ -2812,6 +2859,92 @@ impl Conversation {
         } else {
             name
         }
+    }
+    pub(crate) fn turn_failed(&self) -> bool {
+        self.turn_error.is_some()
+    }
+    pub(crate) fn can_multi_model_compare(&self, cx: &gpui::App) -> bool {
+        if self.is_remote()
+            || self.summary.has_messages
+            || self.busy
+            || self.swarm_selected
+            || self.settings.mono.is_some()
+            || self.settings.orchestrator
+        {
+            return false;
+        }
+        let cwd = self
+            .settings
+            .worktree_cwd
+            .as_deref()
+            .unwrap_or(&self.summary.cwd);
+        let is_local_git = self.git.is_some()
+            || Path::new(cwd)
+                .ancestors()
+                .any(|dir| dir.join(".git").exists());
+        if !is_local_git {
+            return false;
+        }
+        !self
+            .transcript
+            .read(cx)
+            .source_rows()
+            .iter()
+            .any(|row| row.is_prompt())
+    }
+    pub(crate) fn apply_compare_models(
+        &mut self,
+        models: &[(Kind, Option<String>)],
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_multi_model_compare(cx) || models.is_empty() {
+            return;
+        }
+        let mut deduped: Vec<(Kind, Option<String>)> = Vec::new();
+        for item in models {
+            if !deduped.contains(item) && deduped.len() < MAX_COMPARE_MODELS {
+                deduped.push(item.clone());
+            }
+        }
+        let Some((primary_kind, primary_model)) = deduped.first().cloned() else {
+            return;
+        };
+        let rest = deduped[1..].to_vec();
+        if self.summary.provider != primary_kind.id() || self.model != primary_model {
+            let _ = self.apply_model_pick(&ModelPicked(primary_kind, primary_model), cx);
+        }
+        self.compare_models = rest;
+        cx.notify();
+    }
+    pub(crate) fn submit_compare_prompt(
+        &mut self,
+        prompt: String,
+        prepared_prompt: Option<String>,
+        attachments: Vec<std::path::PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        self.attachments = attachments;
+        let original = self.settings.prepared_prompt.clone();
+        self.settings.prepared_prompt = prepared_prompt;
+        let _ = self.launch_prompt(prompt, cx);
+        self.settings.prepared_prompt = original;
+    }
+    fn compare_models_label(&self) -> Option<String> {
+        if self.compare_models.is_empty() {
+            return None;
+        }
+        let mut names = vec![self.model_label().to_string()];
+        for (kind, model) in &self.compare_models {
+            let name = cached_model_name(*kind, model.as_deref());
+            let short = if *kind == Kind::Claude {
+                name.strip_prefix("Claude ")
+                    .map_or_else(|| name.to_string(), str::to_owned)
+            } else {
+                name.to_string()
+            };
+            names.push(short);
+        }
+        Some(names.join(", "))
     }
     /// A different provider is armed for the next submission. The running
     /// provider retains its controls, account and immutable turn identity.
@@ -3426,6 +3559,11 @@ impl Conversation {
             ),
             // ModelPicker: a tr("Model") row whose flyout lists the models.
             ComposerMenu::Model => {
+                let multi_allowed = self.can_multi_model_compare(cx);
+                let mut selected_models = vec![(provider, self.model.clone())];
+                if multi_allowed {
+                    selected_models.extend(self.compare_models.iter().cloned());
+                }
                 let list = cx.new(|cx| {
                     let hidden = cx
                         .try_global::<crate::settings::Preferences>()
@@ -3440,14 +3578,23 @@ impl Conversation {
                         true,
                         cx,
                     )
+                    .with_multi_select(multi_allowed, selected_models)
                 });
                 events.push(cx.subscribe_in(
                     &list,
                     window,
                     |this, _, picked: &ModelPicked, window, cx| {
+                        this.compare_models.clear();
                         if this.apply_model_pick(picked, cx) {
                             this.close_menu(window, cx);
                         }
+                    },
+                ));
+                events.push(cx.subscribe_in(
+                    &list,
+                    window,
+                    |this, _, changed: &CompareModelsChanged, _, cx| {
+                        this.apply_compare_models(&changed.0, cx);
                     },
                 ));
                 let focus = list.read(cx).search_focus(cx);
@@ -3868,17 +4015,29 @@ impl Conversation {
                                     .child(
                                         tool_pill("composer-model", tr("Model"))
                                             .min_w_0()
-                                            .max_w(px(220.))
+                                            .max_w(px(if self.compare_models.is_empty() {
+                                                220.
+                                            } else {
+                                                300.
+                                            }))
                                             .flex_shrink(1.)
-                                            .aria_label(format!(
-                                                "{}, {}{}",
-                                                kind.label(),
-                                                self.model_label(),
-                                                trigger_effort
-                                                    .as_ref()
-                                                    .map(|effort| tr_fmt(", effort {effort}", &[("effort", &effort)]))
-                                                    .unwrap_or_default()
-                                            ))
+                                            .aria_label(if let Some(list) = self.compare_models_label() {
+                                                let total = self.compare_models.len() + 1;
+                                                tr_fmt(
+                                                    "Compare {count} models: {models}",
+                                                    &[("count", &total), ("models", &list)],
+                                                )
+                                            } else {
+                                                format!(
+                                                    "{}, {}{}",
+                                                    kind.label(),
+                                                    self.model_label(),
+                                                    trigger_effort
+                                                        .as_ref()
+                                                        .map(|effort| tr_fmt(", effort {effort}", &[("effort", &effort)]))
+                                                        .unwrap_or_default()
+                                                )
+                                            })
                                             .child(self.model_anchor.probe())
                                             .aria_expanded(self.menu_is(ComposerMenu::Model) || self.menu_is(ComposerMenu::Recent) || self.mono_ui.models.is_some())
                                             .on_click(cx.listener(|this, _, window, cx| {
@@ -3892,8 +4051,33 @@ impl Conversation {
                                                 }),
                                             )
                                             .child(provider_icon(&self.summary.provider, 16.))
-                                            .child(pill_label(self.model_label()))
-                                            .when_some(trigger_effort, |d, effort| {
+                                            .child(pill_label(
+                                                self.compare_models_label()
+                                                    .map(SharedString::from)
+                                                    .unwrap_or_else(|| self.model_label()),
+                                            ))
+                                            .when(!self.compare_models.is_empty(), |d| {
+                                                let total = self.compare_models.len() + 1;
+                                                d.child(
+                                                    div()
+                                                        .debug_selector(|| "composer-compare-count".into())
+                                                        .flex_shrink_0()
+                                                        .px(px(5.))
+                                                        .py(px(1.))
+                                                        .rounded(px(999.))
+                                                        .bg(crate::theme::accent_color().opacity(0.18))
+                                                        .text_size(px(10.))
+                                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                        .text_color(crate::theme::accent_color())
+                                                        .child(tr_fmt(
+                                                            "{count} models",
+                                                            &[("count", &total)],
+                                                        )),
+                                                )
+                                            })
+                                            .when_some(
+                                                self.compare_models.is_empty().then_some(trigger_effort).flatten(),
+                                                |d, effort| {
                                                 d.child(
                                                     div()
                                                         .debug_selector(|| "composer-model-effort".into())
