@@ -132,6 +132,10 @@ impl Store {
             };
             // Remote sessions are not listed locally; leave them alone.
             if id.starts_with(REMOTE_PREFIX) || self.session_row_exists(&id)? {
+                let _ = crate::project_env::cleanup_expired_secret_files(
+                    &entry.path().join(ATTACHMENTS),
+                    std::time::SystemTime::now(),
+                );
                 continue;
             }
             if std::fs::remove_dir_all(entry.path()).is_ok() {
