@@ -158,7 +158,7 @@ export type HarnessEvent =
    */
   | { type: "output.started"; at: number }
   /** Provider token accounting for the active user turn. */
-  | ({ type: "turn.metrics" } & TurnMetrics);
+  | ({ type: "turn.metrics"; resolvedModel?: string } & TurnMetrics);
 
 export type ApprovalDecision = "allow" | "deny";
 

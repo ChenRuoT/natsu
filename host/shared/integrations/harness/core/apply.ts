@@ -268,7 +268,18 @@ function mergeTurnMetrics(
       : {}),
   };
   const blocks = session.blocks.slice();
-  blocks[userIndex] = { ...current, turnMetrics: metrics };
+  blocks[userIndex] = {
+    ...current,
+    turnMetrics: metrics,
+    ...(current.turnModel && event.resolvedModel
+      ? {
+          turnModel: {
+            ...current.turnModel,
+            resolvedId: `${current.turnModel.harness}:${event.resolvedModel}`,
+          },
+        }
+      : {}),
+  };
   return { ...session, blocks };
 }
 

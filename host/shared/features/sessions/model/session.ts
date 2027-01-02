@@ -273,6 +273,7 @@ export type UsageLimit = {
 
 /** Provider/model provenance captured when a user turn is submitted. */
 export type TurnModel = {
+  resolvedId?: string;
   harness: HarnessId;
   id: string;
   name: string;

@@ -390,7 +390,19 @@ export class HostChildBackend implements ChildBackend {
         stdio: ["pipe", "pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
         windowsHide: true,
-        env: { ...process.env, NATSU_HOST: "1" },
+        env: {
+          ...process.env,
+          NATSU_HOST: "1",
+          ...(args.binaryProvider === "dsh"
+            ? {
+                DSH_PERMISSION_MODE:
+                  args.dshPermissionMode === "danger-full-access" ||
+                  args.dshPermissionMode === "read-only"
+                    ? args.dshPermissionMode
+                    : "workspace-write",
+              }
+            : {}),
+        },
       },
     );
     this.children.set(id, child);

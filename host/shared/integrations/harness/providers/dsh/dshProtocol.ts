@@ -293,3 +293,75 @@ export function dshError(error: unknown): Error {
   }
   return new Error(`${detail}\n\n${DSH_API_KEY_HELP}`);
 }
+
+// Only a complete turn from the appended v4 log frames counts. Context
+// occupancy and time between model calls are not part of these totals.
+export async function dshTurnMetrics(rows: AsyncIterable<unknown>) {
+  let turn: number | undefined;
+  let resolvedModel: string | undefined;
+  const metrics = {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    timedOutputMs: 0,
+    timedOutputTokens: 0,
+  };
+  for await (const value of rows) {
+    const row = asRecord(value);
+    const data = asRecord(row?.data);
+    if (!data) continue;
+    if (row?.type === "turn/start") {
+      if (turn !== undefined || typeof data.turn !== "number") return;
+      turn = data.turn;
+    }
+    if (turn === undefined || data.turn !== turn) continue;
+    if (row?.type === "turn/end") {
+      const total =
+        metrics.inputTokens +
+        metrics.cacheReadTokens +
+        metrics.cacheWriteTokens;
+      if (!total && !metrics.outputTokens) return;
+      return {
+        ...metrics,
+        resolvedModel,
+        ...(total
+          ? { cacheHitPercent: (100 * metrics.cacheReadTokens) / total }
+          : {}),
+      };
+    }
+    if (row?.type !== "assistant/message" || data.usage == null) continue;
+    const model = asRecord(asRecord(data.message)?.source)?.model;
+    if (typeof model === "string") resolvedModel = model;
+    const usage = asRecord(data.usage);
+    for (const key of [
+      "inputTokens",
+      "outputTokens",
+      "cacheReadTokens",
+      "cacheWriteTokens",
+    ] as const) {
+      const n = usage?.[key] ?? (key.startsWith("cache") ? 0 : undefined);
+      if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) return;
+      metrics[key] += n;
+    }
+    if (!Array.isArray(data.stream)) continue;
+    const chunks = data.stream.map(asRecord);
+    const start = chunks.find(
+      (s) => asRecord(s?.chunk)?.type === "block-start",
+    )?.time;
+    const end = chunks.findLast(
+      (s) => asRecord(s?.chunk)?.type === "finish",
+    )?.time;
+    const output = usage?.outputTokens;
+    if (
+      typeof output === "number" &&
+      output > 0 &&
+      typeof start === "number" &&
+      typeof end === "number" &&
+      end - start >= 250
+    ) {
+      metrics.timedOutputMs += end - start;
+      metrics.timedOutputTokens += output;
+    }
+  }
+}

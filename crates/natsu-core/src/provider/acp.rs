@@ -53,6 +53,7 @@ pub(super) struct State {
     antigravity_load: bool,
     /// dsh's `initialize` said the active model takes inline images.
     dsh_images: bool,
+    dsh_log: Option<super::dsh_log::Cursor>,
     /// agy's quota error, held back until the next update shows whether it
     /// ended the turn or was part of the reply after all.
     held_quota: Option<(String, crate::usage::Limit)>,
@@ -79,7 +80,9 @@ pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), 
             command.arg("acp");
         }
         Kind::Dsh => {
-            command.args(super::dsh::ARGS);
+            command
+                .args(super::dsh::ARGS)
+                .env("DSH_PERMISSION_MODE", super::dsh_log::mode(settings));
         }
         Kind::Grok => {
             command.arg("--no-auto-update");
@@ -386,6 +389,9 @@ impl Protocol {
                 stdin,
             )
         } else {
+            if self.request.kind == Kind::Dsh {
+                self.acp.dsh_log = super::dsh_log::begin(&self.request, &self.acp.session)?;
+            }
             self.acp_send(
                 Stage::Prompt,
                 "session/prompt",
@@ -1095,6 +1101,14 @@ impl Protocol {
                 self.acp_next(stdin)?;
             }
             Stage::Prompt => {
+                if let Some(cursor) = self.acp.dsh_log.take() {
+                    if let Some((metrics, model)) = cursor.finish() {
+                        if let Some(model) = model {
+                            events.push(Event::Model(model));
+                        }
+                        events.push(Event::Metrics(metrics));
+                    }
+                }
                 // agy reports the turn's tokens on the prompt result, not as
                 // a session update.
                 if self.request.kind == Kind::Antigravity {
@@ -2389,6 +2403,25 @@ fn a() {}
     }
     fn chunk(text: &str) -> Value {
         update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}))
+    }
+    #[test]
+    fn dsh_sets_permission_before_launch() {
+        for (access, plan, expected) in [
+            (AccessMode::FullAccess, false, "danger-full-access"),
+            (AccessMode::FullAccess, true, "read-only"),
+            (AccessMode::ReadOnly, false, "read-only"),
+            (AccessMode::Auto, false, "workspace-write"),
+            (AccessMode::Supervised, false, "workspace-write"),
+        ] {
+            let mut p = protocol(Kind::Dsh);
+            p.request.settings.access = access;
+            p.request.settings.plan = plan;
+            let mut command = Command::new("dsh");
+            configure(&mut command, &p.request).unwrap();
+            assert!(command
+                .get_envs()
+                .any(|(k, v)| k == "DSH_PERMISSION_MODE" && v == Some(expected.as_ref())));
+        }
     }
     /// Start a prompt and return its request ID.
     fn prompted(p: &mut Protocol, out: &mut Vec<u8>) -> Value {
