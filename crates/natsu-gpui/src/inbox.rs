@@ -49,10 +49,26 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Debug)]
+pub(crate) struct WorktreeLaunch {
+    pub project: PathBuf,
+    pub branch: String,
+    pub base: Option<String>,
+    pub auto_in_progress: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct StartSessionRequest {
+    pub item: Item,
+    pub prompt: String,
+    pub send_prompt: bool,
+    pub worktree: Option<WorktreeLaunch>,
+}
+
 pub(crate) enum Event {
     Close,
     OpenSession(i64),
-    StartSession { item: Box<Item>, prompt: String },
+    StartSession(Box<StartSessionRequest>),
     CleanUpWorktree(Box<cleanup::Request>),
     ItemsChanged(Vec<Item>),
 }
@@ -62,6 +78,39 @@ enum Tab {
     Summary,
     Code,
     Checks,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PropertyMenu {
+    Status,
+    Assignee,
+    Priority,
+    Labels,
+}
+
+struct WorktreeDialog {
+    item: Item,
+    project: PathBuf,
+    branch: Entity<Input>,
+    base: Option<String>,
+    branches: Vec<String>,
+    loading_branches: bool,
+    project_menu: bool,
+    base_menu: bool,
+    send_prompt: bool,
+    auto_in_progress: bool,
+    error: Option<String>,
+    branch_generation: u64,
+}
+
+#[derive(Clone, Default)]
+struct CreateIssueDraft {
+    provider: String,
+    target_id: String,
+    project_path: String,
+    priority_id: Option<String>,
+    label_ids: Vec<String>,
+    assignee_id: Option<String>,
 }
 
 pub(crate) struct Inbox {
@@ -140,6 +189,25 @@ pub(crate) struct Inbox {
     confirm_action: Option<String>,
     confirm_focus: FocusHandle,
     cleanup: Option<cleanup::Dialog>,
+    worktree_dialog: Option<WorktreeDialog>,
+    metadata_cache: std::collections::HashMap<String, model::IssueMetadata>,
+    metadata_loading: std::collections::HashSet<String>,
+    metadata_errors: std::collections::HashMap<String, String>,
+    property_menu: Option<PropertyMenu>,
+    property_anchor: AnchorSlot,
+    updating_field: Option<&'static str>,
+    edit_error: Option<String>,
+    create_open: bool,
+    create_draft: CreateIssueDraft,
+    create_title: Entity<Input>,
+    create_body: Entity<Input>,
+    create_submitting: bool,
+    create_error: Option<String>,
+    create_provider_menu: bool,
+    create_target_menu: bool,
+    create_priority_menu: bool,
+    create_labels_menu: bool,
+    github_repos: Vec<(String, String)>,
     resize_start: Option<(f32, f32)>,
     active: bool,
     refresh_queued: bool,
@@ -229,9 +297,21 @@ impl Inbox {
                 cx,
             )
         });
+        let create_title = cx.new(|cx| {
+            Input::field(
+                tr("Issue title"),
+                tr("Short summary of the issue"),
+                content(0.4),
+                cx,
+            )
+        });
+        let create_body =
+            cx.new(|cx| Input::field(tr("Description"), tr("Optional details…"), content(0.4), cx));
         let diff_view = cx.new(DiffView::new);
         let subscriptions = vec![
             cx.subscribe(&search, |_, _, _: &input::Changed, cx| cx.notify()),
+            cx.subscribe(&create_title, |_, _, _: &input::Changed, cx| cx.notify()),
+            cx.subscribe(&create_body, |_, _, _: &input::Changed, cx| cx.notify()),
             cx.subscribe(&comment, |this, _, _: &input::Changed, cx| {
                 let count = this.summary_scroll.item_count();
                 this.summary_scroll
@@ -366,6 +446,25 @@ impl Inbox {
             confirm_action: None,
             confirm_focus: cx.focus_handle(),
             cleanup: None,
+            worktree_dialog: None,
+            metadata_cache: Default::default(),
+            metadata_loading: Default::default(),
+            metadata_errors: Default::default(),
+            property_menu: None,
+            property_anchor: AnchorSlot::default(),
+            updating_field: None,
+            edit_error: None,
+            create_open: false,
+            create_draft: CreateIssueDraft::default(),
+            create_title,
+            create_body,
+            create_submitting: false,
+            create_error: None,
+            create_provider_menu: false,
+            create_target_menu: false,
+            create_priority_menu: false,
+            create_labels_menu: false,
+            github_repos: Vec::new(),
             resize_start: None,
             active: false,
             refresh_queued: false,
@@ -643,6 +742,49 @@ impl Inbox {
         self.session_index = index::SessionIndex::build(&self.sessions);
     }
 
+    pub(crate) fn sync_sessions(&mut self, sessions: Vec<Session>, cx: &mut Context<Self>) {
+        self.set_sessions(sessions);
+        cx.notify();
+    }
+
+    pub(crate) fn cached_items(&self) -> Vec<Item> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out =
+            Vec::with_capacity(self.snapshot.items.len() + self.snapshot.github.items.len());
+        for item in self
+            .snapshot
+            .items
+            .iter()
+            .chain(&self.snapshot.github.items)
+        {
+            if seen.insert(item.key()) {
+                out.push(item.clone());
+            }
+        }
+        out
+    }
+
+    pub(crate) fn service(&self) -> Service {
+        self.service.clone()
+    }
+
+    pub(crate) fn upsert_item(&mut self, item: Item, cx: &mut Context<Self>) {
+        let key = item.key();
+        if let Some(existing) = self
+            .snapshot
+            .items
+            .iter_mut()
+            .chain(&mut self.snapshot.github.items)
+            .find(|existing| existing.key() == key)
+        {
+            *existing = item;
+        } else {
+            self.snapshot.items.insert(0, item);
+        }
+        self.snapshot_revision = self.snapshot_revision.wrapping_add(1);
+        cx.notify();
+    }
+
     fn related_session_count(&self, item: &Item) -> usize {
         self.session_index.count_for(item)
     }
@@ -715,6 +857,9 @@ impl Inbox {
             if !item.project_path.is_empty() {
                 self.start_project = PathBuf::from(&item.project_path);
             }
+            if Self::supports_inline_edit(&item) {
+                self.ensure_metadata_for_item(&item, cx);
+            }
         }
         self.load_detail(true, cx);
         cx.notify();
@@ -763,6 +908,9 @@ impl Inbox {
         self.action_error = None;
         self.action_notice = None;
         self.action_menu = false;
+        self.property_menu = None;
+        self.edit_error = None;
+        self.updating_field = None;
         self.comment
             .update(cx, |input, cx| input.set_text(String::new(), cx));
     }
@@ -1004,24 +1152,477 @@ impl Inbox {
             .map(|item| PathBuf::from(item.project_path))
             .unwrap_or_else(|| self.start_project.clone())
     }
+    fn build_prompt(&self, item: &Item) -> String {
+        let body = self.details.as_ref().map(|d| d.body.as_str()).unwrap_or("");
+        let discussion = self
+            .comments
+            .iter()
+            .map(|(c, _)| format!("{}: {}", c.author, c.body))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        item.prompt(&format!("{body}\n\n{discussion}"), false)
+    }
+
     fn start(&mut self, cx: &mut Context<Self>) {
         if let Some(mut item) = self.item() {
             if item.project_path.is_empty() {
                 item.project_path = self.start_project.to_string_lossy().into_owned();
             }
-            let body = self.details.as_ref().map(|d| d.body.as_str()).unwrap_or("");
-            let discussion = self
-                .comments
-                .iter()
-                .map(|(c, _)| format!("{}: {}", c.author, c.body))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            let prompt = item.prompt(&format!("{body}\n\n{discussion}"), false);
-            cx.emit(Event::StartSession {
-                item: Box::new(item),
+            let prompt = self.build_prompt(&item);
+            cx.emit(Event::StartSession(Box::new(StartSessionRequest {
+                item,
                 prompt,
-            });
+                send_prompt: true,
+                worktree: None,
+            })));
         }
+    }
+
+    fn open_worktree_dialog(&mut self, cx: &mut Context<Self>) {
+        let Some(item) = self.item() else {
+            return;
+        };
+        let project = if !item.project_path.is_empty() {
+            PathBuf::from(&item.project_path)
+        } else {
+            self.start_project.clone()
+        };
+        let suggested = item.suggested_branch_name();
+        let branch = cx.new(|cx| {
+            let mut input = Input::field(
+                tr("Branch name"),
+                tr("feature/issue-branch"),
+                content(0.4),
+                cx,
+            );
+            input.set_text(suggested, cx);
+            input
+        });
+        let auto_in_progress = item
+            .auto_in_progress_key()
+            .and_then(|key| self.state.auto_in_progress.get(&key).copied())
+            .unwrap_or(false);
+        self.worktree_dialog = Some(WorktreeDialog {
+            item,
+            project: project.clone(),
+            branch,
+            base: None,
+            branches: Vec::new(),
+            loading_branches: false,
+            project_menu: false,
+            base_menu: false,
+            send_prompt: true,
+            auto_in_progress,
+            error: None,
+            branch_generation: 0,
+        });
+        self.load_worktree_branches(project, cx);
+        cx.notify();
+    }
+
+    fn load_worktree_branches(&mut self, project: PathBuf, cx: &mut Context<Self>) {
+        let Some(dialog) = self.worktree_dialog.as_mut() else {
+            return;
+        };
+        dialog.branch_generation += 1;
+        let generation = dialog.branch_generation;
+        dialog.loading_branches = true;
+        dialog.branches.clear();
+        dialog.base = None;
+        let task = cx
+            .background_executor()
+            .spawn(async move { natsu_core::git::snapshot(&project) });
+        cx.spawn(async move |this, cx| {
+            let snapshot = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(dialog) = this.worktree_dialog.as_mut() else {
+                    return;
+                };
+                if dialog.branch_generation != generation {
+                    return;
+                }
+                dialog.loading_branches = false;
+                if let Ok(snap) = snapshot {
+                    let mut branches = Vec::new();
+                    if let Some(current) = snap
+                        .current
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        branches.push(current.to_string());
+                    }
+                    for b in snap.branches {
+                        if !b.name.is_empty()
+                            && !branches.iter().any(|existing| existing == &b.name)
+                        {
+                            branches.push(b.name);
+                        }
+                    }
+                    dialog.base = branches
+                        .iter()
+                        .find(|b| b.as_str() == "main" || b.as_str() == "master")
+                        .cloned()
+                        .or_else(|| snap.current.filter(|s| !s.trim().is_empty()))
+                        .or_else(|| branches.first().cloned());
+                    dialog.branches = branches;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn launch_worktree_session(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.worktree_dialog.as_mut() else {
+            return;
+        };
+        let branch = dialog.branch.read(cx).content.trim().to_string();
+        if branch.is_empty() {
+            dialog.error = Some(tr("Enter a branch name").into());
+            cx.notify();
+            return;
+        }
+        if !dialog.project.is_dir() {
+            dialog.error =
+                Some(tr("Choose a project folder before starting work on this item").into());
+            cx.notify();
+            return;
+        }
+        let mut item = dialog.item.clone();
+        let project = dialog.project.clone();
+        if item.project_path.is_empty() {
+            item.project_path = project.to_string_lossy().into_owned();
+        }
+        let base = dialog.base.clone();
+        let send_prompt = dialog.send_prompt;
+        let auto_in_progress = dialog.auto_in_progress;
+        if let Some(key) = item.auto_in_progress_key() {
+            self.state.auto_in_progress.insert(key, auto_in_progress);
+            self.save();
+        }
+        self.start_project = project.clone();
+        let prompt = self.build_prompt(&item);
+        self.worktree_dialog = None;
+        cx.emit(Event::StartSession(Box::new(StartSessionRequest {
+            item,
+            prompt,
+            send_prompt,
+            worktree: Some(WorktreeLaunch {
+                project,
+                branch,
+                base,
+                auto_in_progress,
+            }),
+        })));
+        cx.notify();
+    }
+
+    fn supports_inline_edit(item: &Item) -> bool {
+        matches!(item.provider.as_str(), "linear" | "jira")
+            || (item.provider == "github" && item.kind == "issue")
+    }
+
+    fn supports_create_provider(provider: &str) -> bool {
+        matches!(provider, "github" | "linear" | "jira")
+    }
+
+    fn ensure_metadata_for_item(&mut self, item: &Item, cx: &mut Context<Self>) {
+        if !Self::supports_inline_edit(item) {
+            return;
+        }
+        let Some(cache_key) = item.metadata_cache_key() else {
+            return;
+        };
+        if self.metadata_cache.contains_key(&cache_key)
+            || self.metadata_loading.contains(&cache_key)
+        {
+            return;
+        }
+        self.metadata_loading.insert(cache_key.clone());
+        self.metadata_errors.remove(&cache_key);
+        let service = self.service.clone();
+        let item_clone = item.clone();
+        let provider = item.provider.clone();
+        let target_id = if item.provider == "linear" {
+            item.team_id.clone()
+        } else {
+            item.repo.clone()
+        };
+        let task = cx
+            .background_executor()
+            .spawn(async move { service.issue_metadata(&provider, &target_id, Some(&item_clone)) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.metadata_loading.remove(&cache_key);
+                match result {
+                    Ok(meta) => {
+                        this.metadata_cache.insert(cache_key, meta);
+                    }
+                    Err(error) => {
+                        this.metadata_errors.insert(cache_key, error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn ensure_metadata_for_target(
+        &mut self,
+        provider: String,
+        target_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        if !Self::supports_create_provider(&provider) || target_id.trim().is_empty() {
+            return;
+        }
+        let cache_key = format!("{provider}:{target_id}");
+        if self.metadata_cache.contains_key(&cache_key)
+            || self.metadata_loading.contains(&cache_key)
+        {
+            return;
+        }
+        self.metadata_loading.insert(cache_key.clone());
+        self.metadata_errors.remove(&cache_key);
+        let service = self.service.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { service.issue_metadata(&provider, &target_id, None) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.metadata_loading.remove(&cache_key);
+                match result {
+                    Ok(meta) => {
+                        this.metadata_cache.insert(cache_key, meta);
+                    }
+                    Err(error) => {
+                        this.metadata_errors.insert(cache_key, error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn apply_issue_update(
+        &mut self,
+        field: &'static str,
+        update: model::IssueUpdate,
+        cx: &mut Context<Self>,
+    ) {
+        if self.updating_field.is_some() {
+            return;
+        }
+        let Some(item) = self.item() else {
+            return;
+        };
+        self.updating_field = Some(field);
+        self.edit_error = None;
+        self.property_menu = None;
+        let service = self.service.clone();
+        let key = item.key();
+        let provider = item.provider.clone();
+        let meta_key = item.metadata_cache_key();
+        let status_changed = update.status_id.is_some();
+        let task = cx
+            .background_executor()
+            .spawn(async move { service.update_issue(&item, &update) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.updating_field = None;
+                match result {
+                    Ok(updated) => {
+                        this.upsert_item(updated.clone(), cx);
+                        if provider == "jira" && status_changed {
+                            if let Some(meta_key) = &meta_key {
+                                this.metadata_cache.remove(meta_key);
+                            }
+                            this.ensure_metadata_for_item(&updated, cx);
+                        }
+                        if this.selected.as_ref() == Some(&key) {
+                            this.load_detail(false, cx);
+                        }
+                    }
+                    Err(error) => {
+                        this.edit_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn available_create_providers(&self) -> Vec<&'static str> {
+        ["github", "linear", "jira"]
+            .into_iter()
+            .filter(|provider| {
+                self.snapshot
+                    .connections
+                    .get(*provider)
+                    .is_some_and(|status| status.connected)
+            })
+            .collect()
+    }
+
+    fn open_create_issue(&mut self, cx: &mut Context<Self>) {
+        let providers = self.available_create_providers();
+        if providers.is_empty() {
+            return;
+        }
+        if self.create_draft.provider.is_empty()
+            || !providers.contains(&self.create_draft.provider.as_str())
+        {
+            self.create_draft.provider = if providers.contains(&self.state.source.as_str()) {
+                self.state.source.clone()
+            } else {
+                providers[0].to_string()
+            };
+            self.create_draft.target_id.clear();
+            self.create_draft.project_path.clear();
+        }
+        self.create_open = true;
+        self.create_error = None;
+        self.create_provider_menu = false;
+        self.create_target_menu = false;
+        self.create_priority_menu = false;
+        self.create_labels_menu = false;
+        self.sync_create_targets(cx);
+        cx.notify();
+    }
+
+    fn sync_create_targets(&mut self, cx: &mut Context<Self>) {
+        let provider = self.create_draft.provider.clone();
+        match provider.as_str() {
+            "github" => {
+                if self.github_repos.is_empty() {
+                    let service = self.service.clone();
+                    let projects = self.projects.clone();
+                    let task = cx
+                        .background_executor()
+                        .spawn(async move { service.github_repos(&projects) });
+                    cx.spawn(async move |this, cx| {
+                        let repos = task.await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.github_repos = repos;
+                            if this.create_draft.provider == "github"
+                                && this.create_draft.target_id.is_empty()
+                                && let Some((repo, path)) = this.github_repos.first().cloned()
+                            {
+                                this.create_draft.target_id = repo.clone();
+                                this.create_draft.project_path = path;
+                                this.ensure_metadata_for_target("github".into(), repo, cx);
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                } else if self.create_draft.target_id.is_empty()
+                    && let Some((repo, path)) = self.github_repos.first().cloned()
+                {
+                    self.create_draft.target_id = repo.clone();
+                    self.create_draft.project_path = path;
+                    self.ensure_metadata_for_target("github".into(), repo, cx);
+                } else if !self.create_draft.target_id.is_empty() {
+                    let target = self.create_draft.target_id.clone();
+                    self.ensure_metadata_for_target("github".into(), target, cx);
+                }
+            }
+            "linear" => {
+                if self.create_draft.target_id.is_empty()
+                    && let Some(team) = self.snapshot.linear_teams.first()
+                {
+                    self.create_draft.target_id = team.id.clone();
+                }
+                if !self.create_draft.target_id.is_empty() {
+                    let target = self.create_draft.target_id.clone();
+                    self.ensure_metadata_for_target("linear".into(), target, cx);
+                }
+            }
+            "jira" => {
+                if self.create_draft.target_id.is_empty()
+                    && let Some(project) = self.snapshot.jira_projects.first()
+                {
+                    self.create_draft.target_id = project.key.clone();
+                }
+                if !self.create_draft.target_id.is_empty() {
+                    let target = self.create_draft.target_id.clone();
+                    self.ensure_metadata_for_target("jira".into(), target, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn submit_create_issue(&mut self, cx: &mut Context<Self>) {
+        if self.create_submitting {
+            return;
+        }
+        let title = self.create_title.read(cx).content.trim().to_string();
+        if title.is_empty() {
+            self.create_error = Some(tr("Enter an issue title").into());
+            cx.notify();
+            return;
+        }
+        let target_id = self.create_draft.target_id.trim().to_string();
+        if target_id.is_empty() {
+            self.create_error =
+                Some(tr("Select a destination repository, team, or project").into());
+            cx.notify();
+            return;
+        }
+        let request = model::IssueCreate {
+            provider: self.create_draft.provider.clone(),
+            target_id,
+            project_path: self.create_draft.project_path.clone(),
+            title,
+            description: self.create_body.read(cx).content.trim().to_string(),
+            priority_id: self.create_draft.priority_id.clone(),
+            label_ids: self.create_draft.label_ids.clone(),
+            assignee_id: self.create_draft.assignee_id.clone(),
+        };
+        self.create_submitting = true;
+        self.create_error = None;
+        let service = self.service.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { service.create_issue(&request) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.create_submitting = false;
+                match result {
+                    Ok(created) => {
+                        this.create_open = false;
+                        this.create_draft = CreateIssueDraft::default();
+                        this.create_title
+                            .update(cx, |input, cx| input.set_text(String::new(), cx));
+                        this.create_body
+                            .update(cx, |input, cx| input.set_text(String::new(), cx));
+                        if this.state.source != created.provider {
+                            this.state.source = created.provider.clone();
+                            this.save();
+                        }
+                        let key = created.key();
+                        this.upsert_item(created, cx);
+                        this.select(key, cx);
+                    }
+                    Err(error) => {
+                        this.create_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
     pub(crate) fn open_connection(&mut self, provider: String, cx: &mut Context<Self>) {
         self.connections_open = false;

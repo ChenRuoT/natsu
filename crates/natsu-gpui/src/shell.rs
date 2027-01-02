@@ -9145,7 +9145,12 @@ impl Shell {
         let (dock, dock_width) = self
             .pinned_dock(&closing, window, cx)
             .map_or((None, 0.), |(dock, w)| (Some(dock), w));
-        let viewport = (strip_width - dock_width).max(0.);
+        let work_item_slot = if !self.app_view_open() && self.workspace.active.is_some() {
+            104.0f32
+        } else {
+            0.
+        };
+        let viewport = (strip_width - dock_width - work_item_slot).max(0.);
         // Every tab fits: they share the strip, however many there are. A tab
         // easing in or out holds its share of a slot, so the others give way
         // to it gradually, as flex-shrink does in TitleBar.tsx.
@@ -9619,6 +9624,20 @@ impl Shell {
                     )
                     .child(titlebar_drag_area().flex_1().min_w_0()),
             )
+            .when(!self.app_view_open(), |d| {
+                d.when_some(self.workspace.active, |d, active_id| {
+                    d.child(
+                        div()
+                            .w(px(104.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .pr(px(4.))
+                            .child(self.active_session_work_item_trigger(active_id, cx)),
+                    )
+                })
+            })
             .into_any()
     }
 }

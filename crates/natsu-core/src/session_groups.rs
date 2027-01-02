@@ -289,14 +289,189 @@ pub fn format_reminder(at: NaiveDateTime) -> String {
     at.format("%a, %b %-d, %-H:%M").to_string()
 }
 
-/// session.ts's `LinkedWorkItem`.
+/// session.ts's `LinkedWorkItem`, extended with optional multi-platform identity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkItem {
-    /// "issue" or "pr".
+    /// "issue", "pr", "linear", "jira", etc.
     pub kind: String,
     pub repo: String,
     pub number: u64,
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
+}
+
+impl WorkItem {
+    /// Human-readable short badge label (e.g. "ENG-123", "PROJ-45", or "#42").
+    pub fn display_label(&self) -> String {
+        if let Some(id) = self
+            .identifier
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            id.to_string()
+        } else {
+            format!("#{}", self.number)
+        }
+    }
+
+    /// Provider id ("github", "linear", "jira", ...), falling back for legacy records.
+    pub fn resolved_provider(&self) -> &str {
+        if let Some(provider) = self
+            .provider
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return provider;
+        }
+        match self.kind.as_str() {
+            "linear" => "linear",
+            "jira" => "jira",
+            _ => "github",
+        }
+    }
+}
+
+/// Parses a GitHub, Linear, or Jira work-item URL from free text.
+pub fn parse_work_item_url(text: &str) -> Option<WorkItem> {
+    parse_github_work_item(text)
+        .or_else(|| parse_linear_work_item(text))
+        .or_else(|| parse_jira_work_item(text))
+}
+
+fn parse_issue_key(raw: &str) -> Option<(String, String, u64)> {
+    let trimmed = raw
+        .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
+        .trim();
+    let (prefix, num_str) = trimmed.rsplit_once('-')?;
+    if prefix.is_empty()
+        || !prefix
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+        || !prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    if num_str.is_empty() || !num_str.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let number = num_str.parse::<u64>().ok().filter(|&n| n > 0)?;
+    let prefix_upper = prefix.to_ascii_uppercase();
+    let identifier = format!("{prefix_upper}-{number}");
+    Some((identifier, prefix_upper, number))
+}
+
+/// Parses a Linear issue URL like `https://linear.app/<workspace>/issue/ENG-123[/slug]`.
+pub fn parse_linear_work_item(text: &str) -> Option<WorkItem> {
+    let lower = text.to_ascii_lowercase();
+    for (start, _) in lower.match_indices("linear.app/") {
+        let scheme = &lower[..start];
+        let scheme_prefix = if scheme.ends_with("https://") {
+            "https://"
+        } else if scheme.ends_with("http://") {
+            "http://"
+        } else {
+            continue;
+        };
+        let rest = &text[start + "linear.app/".len()..];
+        let url_end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, ')' | ']' | '>' | '"' | '\''))
+            .unwrap_or(rest.len());
+        let path_with_query = &rest[..url_end];
+        let path_only = path_with_query
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(path_with_query);
+        let mut parts = path_only.split('/');
+        let (Some(workspace), Some(issue_seg), Some(key_seg)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        if workspace.is_empty() || !issue_seg.eq_ignore_ascii_case("issue") {
+            continue;
+        }
+        let Some((identifier, team_key, number)) = parse_issue_key(key_seg) else {
+            continue;
+        };
+        let url = format!("{scheme_prefix}linear.app/{workspace}/issue/{identifier}");
+        return Some(WorkItem {
+            kind: "linear".into(),
+            repo: team_key,
+            number,
+            url,
+            provider: Some("linear".into()),
+            identifier: Some(identifier),
+        });
+    }
+    None
+}
+
+/// Parses a Jira issue URL like `https://acme.atlassian.net/browse/PROJ-45`.
+pub fn parse_jira_work_item(text: &str) -> Option<WorkItem> {
+    let lower = text.to_ascii_lowercase();
+    for (browse_pos, _) in lower.match_indices("/browse/") {
+        let before = &text[..browse_pos];
+        let scheme_pos = before
+            .rfind("https://")
+            .or_else(|| before.rfind("http://"))
+            .or_else(|| {
+                let b_lower = &lower[..browse_pos];
+                b_lower
+                    .rfind("https://")
+                    .or_else(|| b_lower.rfind("http://"))
+            });
+        let Some(scheme_pos) = scheme_pos else {
+            continue;
+        };
+        let origin = &text[scheme_pos..browse_pos];
+        if origin.contains(char::is_whitespace) {
+            continue;
+        }
+        let after_scheme = origin
+            .split_once("://")
+            .map(|(_, host)| host)
+            .unwrap_or_default();
+        if after_scheme.is_empty() || !after_scheme.contains('.') {
+            continue;
+        }
+        let host = after_scheme.split('/').next().unwrap_or_default();
+        if host.eq_ignore_ascii_case("github.com") || host.eq_ignore_ascii_case("linear.app") {
+            continue;
+        }
+        let after_browse = &text[browse_pos + "/browse/".len()..];
+        let key_end = after_browse
+            .find(|c: char| {
+                c.is_whitespace() || matches!(c, '/' | '?' | '#' | ')' | ']' | '>' | '"' | '\'')
+            })
+            .unwrap_or(after_browse.len());
+        let key_seg = &after_browse[..key_end];
+        let Some((identifier, project_key, number)) = parse_issue_key(key_seg) else {
+            continue;
+        };
+        let scheme_norm = if origin[..5].eq_ignore_ascii_case("https") {
+            "https"
+        } else {
+            "http"
+        };
+        let url = format!("{scheme_norm}://{after_scheme}/browse/{identifier}");
+        return Some(WorkItem {
+            kind: "jira".into(),
+            repo: project_key,
+            number,
+            url,
+            provider: Some("jira".into()),
+            identifier: Some(identifier),
+        });
+    }
+    None
 }
 
 /// parseGithubWorkItemUrl: the first github.com issue or pull request URL.
@@ -342,6 +517,8 @@ pub fn parse_github_work_item(text: &str) -> Option<WorkItem> {
             repo,
             number,
             url,
+            provider: Some("github".into()),
+            identifier: None,
         });
     }
     None
@@ -395,7 +572,7 @@ pub fn resolve_work_item(
     cwd: &Path,
     generated: Option<&crate::session_title::WorkItemHint>,
 ) -> Option<WorkItem> {
-    if let Some(item) = parse_github_work_item(message) {
+    if let Some(item) = parse_work_item_url(message) {
         return Some(item);
     }
     let hint = explicit_work_item_hint(message).or_else(|| {
@@ -416,6 +593,8 @@ pub fn resolve_work_item(
             url: github_url(&repo, kind, number),
             repo,
             number,
+            provider: Some("github".into()),
+            identifier: None,
         });
     }
     if !references_current_pr(message) {
@@ -437,6 +616,8 @@ pub fn resolve_work_item(
         repo,
         number,
         url,
+        provider: Some("github".into()),
+        identifier: None,
     })
 }
 
@@ -549,6 +730,8 @@ mod tests {
                 repo: "acme/app".into(),
                 number: 123,
                 url: "https://github.com/acme/app/pull/123".into(),
+                provider: Some("github".into()),
+                identifier: None,
             })
         );
         assert_eq!(
@@ -599,5 +782,66 @@ mod tests {
         assert!(references_current_pr("review the current PR"));
         assert!(references_current_pr("land this pull request"));
         assert!(!references_current_pr("open a PR for this"));
+    }
+
+    #[test]
+    fn work_item_deserializes_legacy_json_and_formats_display_label() {
+        let legacy = r#"{"kind":"pr","repo":"acme/app","number":42,"url":"https://github.com/acme/app/pull/42"}"#;
+        let parsed: WorkItem = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.provider, None);
+        assert_eq!(parsed.identifier, None);
+        assert_eq!(parsed.resolved_provider(), "github");
+        assert_eq!(parsed.display_label(), "#42");
+
+        let linear = WorkItem {
+            kind: "linear".into(),
+            repo: "ENG".into(),
+            number: 123,
+            url: "https://linear.app/acme/issue/ENG-123".into(),
+            provider: Some("linear".into()),
+            identifier: Some("ENG-123".into()),
+        };
+        let encoded = serde_json::to_string(&linear).unwrap();
+        let roundtrip: WorkItem = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(roundtrip, linear);
+        assert_eq!(roundtrip.resolved_provider(), "linear");
+        assert_eq!(roundtrip.display_label(), "ENG-123");
+    }
+
+    #[test]
+    fn parse_work_item_url_supports_github_linear_and_jira() {
+        let linear = parse_work_item_url(
+            "check https://linear.app/acme/issue/eng-123/fix-login-bug?utm=1 please",
+        )
+        .unwrap();
+        assert_eq!(linear.provider.as_deref(), Some("linear"));
+        assert_eq!(linear.kind, "linear");
+        assert_eq!(linear.identifier.as_deref(), Some("ENG-123"));
+        assert_eq!(linear.repo, "ENG");
+        assert_eq!(linear.number, 123);
+        assert_eq!(linear.url, "https://linear.app/acme/issue/ENG-123");
+
+        let jira =
+            parse_work_item_url("see https://acme.atlassian.net/browse/proj-45?focusedCommentId=9")
+                .unwrap();
+        assert_eq!(jira.provider.as_deref(), Some("jira"));
+        assert_eq!(jira.kind, "jira");
+        assert_eq!(jira.identifier.as_deref(), Some("PROJ-45"));
+        assert_eq!(jira.repo, "PROJ");
+        assert_eq!(jira.number, 45);
+        assert_eq!(jira.url, "https://acme.atlassian.net/browse/PROJ-45");
+
+        let gh = parse_work_item_url("https://github.com/acme/app/issues/77").unwrap();
+        assert_eq!(gh.provider.as_deref(), Some("github"));
+        assert_eq!(gh.display_label(), "#77");
+
+        for bad in [
+            "https://linear.app/acme/issue/invalid",
+            "https://acme.atlassian.net/browse/123",
+            "https://github.com/acme/app/browse/PROJ-1",
+            "not a url",
+        ] {
+            assert_eq!(parse_work_item_url(bad), None, "{bad}");
+        }
     }
 }

@@ -73,12 +73,14 @@ impl Hash for SessionRefKey {
 pub(super) struct SessionIndex {
     by_url: HashMap<String, Vec<usize>>,
     by_ref: HashMap<SessionRefKey, Vec<usize>>,
+    by_identifier: HashMap<(String, String), Vec<usize>>,
 }
 
 impl SessionIndex {
     pub(super) fn build(sessions: &[Session]) -> Self {
         let mut by_url: HashMap<String, Vec<usize>> = HashMap::new();
         let mut by_ref: HashMap<SessionRefKey, Vec<usize>> = HashMap::new();
+        let mut by_identifier: HashMap<(String, String), Vec<usize>> = HashMap::new();
         for (ix, session) in sessions.iter().enumerate() {
             let Some(work) = session.work_item.as_ref() else {
                 continue;
@@ -94,11 +96,29 @@ impl SessionIndex {
                 })
                 .or_default()
                 .push(ix);
+            if let Some(identifier) = work
+                .identifier
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                by_identifier
+                    .entry((
+                        work.resolved_provider().to_ascii_lowercase(),
+                        identifier.to_ascii_lowercase(),
+                    ))
+                    .or_default()
+                    .push(ix);
+            }
         }
-        Self { by_url, by_ref }
+        Self {
+            by_url,
+            by_ref,
+            by_identifier,
+        }
     }
 
-    fn lookup_slices<'a>(&'a self, item: &Item) -> (&'a [usize], &'a [usize]) {
+    fn lookup_slices<'a>(&'a self, item: &Item) -> (&'a [usize], &'a [usize], &'a [usize]) {
         let url_matches = if item.url.is_empty() {
             &[]
         } else {
@@ -117,63 +137,98 @@ impl SessionIndex {
                 .get(&lookup as &dyn SessionRefKeyRef)
                 .map_or(&[][..], Vec::as_slice)
         };
-        (url_matches, ref_matches)
+        let id_matches = if item.identifier.trim().is_empty() {
+            &[]
+        } else {
+            let key = (
+                if item.provider.trim().is_empty() {
+                    "github".to_string()
+                } else {
+                    item.provider.to_ascii_lowercase()
+                },
+                item.identifier.trim().to_ascii_lowercase(),
+            );
+            self.by_identifier.get(&key).map_or(&[][..], Vec::as_slice)
+        };
+        (url_matches, ref_matches, id_matches)
     }
 
     pub(super) fn count_for(&self, item: &Item) -> usize {
-        let (a, b) = self.lookup_slices(item);
+        let (a, b, c) = self.lookup_slices(item);
+        if c.is_empty() {
+            return union_len(a, b);
+        }
         if a.is_empty() {
-            return b.len();
+            return union_len(b, c);
         }
         if b.is_empty() {
-            return a.len();
+            return union_len(a, c);
         }
-        let (mut i, mut j, mut count) = (0, 0, 0);
-        while i < a.len() && j < b.len() {
-            match a[i].cmp(&b[j]) {
-                std::cmp::Ordering::Less => i += 1,
-                std::cmp::Ordering::Greater => j += 1,
-                std::cmp::Ordering::Equal => {
-                    i += 1;
-                    j += 1;
-                }
-            }
-            count += 1;
-        }
-        count + (a.len() - i) + (b.len() - j)
+        self.indices_for(item).len()
     }
 
     pub(super) fn indices_for(&self, item: &Item) -> Vec<usize> {
-        let (a, b) = self.lookup_slices(item);
-        if a.is_empty() {
-            return b.to_vec();
+        let (a, b, c) = self.lookup_slices(item);
+        let ab = merge_sorted(a, b);
+        if c.is_empty() {
+            ab
+        } else {
+            merge_sorted(&ab, c)
         }
-        if b.is_empty() {
-            return a.to_vec();
-        }
-        let mut merged = Vec::with_capacity(a.len() + b.len());
-        let (mut i, mut j) = (0, 0);
-        while i < a.len() && j < b.len() {
-            match a[i].cmp(&b[j]) {
-                std::cmp::Ordering::Less => {
-                    merged.push(a[i]);
-                    i += 1;
-                }
-                std::cmp::Ordering::Greater => {
-                    merged.push(b[j]);
-                    j += 1;
-                }
-                std::cmp::Ordering::Equal => {
-                    merged.push(a[i]);
-                    i += 1;
-                    j += 1;
-                }
+    }
+}
+
+fn union_len(a: &[usize], b: &[usize]) -> usize {
+    if a.is_empty() {
+        return b.len();
+    }
+    if b.is_empty() {
+        return a.len();
+    }
+    let (mut i, mut j, mut count) = (0, 0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                i += 1;
+                j += 1;
             }
         }
-        merged.extend_from_slice(&a[i..]);
-        merged.extend_from_slice(&b[j..]);
-        merged
+        count += 1;
     }
+    count + (a.len() - i) + (b.len() - j)
+}
+
+fn merge_sorted(a: &[usize], b: &[usize]) -> Vec<usize> {
+    if a.is_empty() {
+        return b.to_vec();
+    }
+    if b.is_empty() {
+        return a.to_vec();
+    }
+    let mut merged = Vec::with_capacity(a.len() + b.len());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Less => {
+                merged.push(a[i]);
+                i += 1;
+            }
+            std::cmp::Ordering::Greater => {
+                merged.push(b[j]);
+                j += 1;
+            }
+            std::cmp::Ordering::Equal => {
+                merged.push(a[i]);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    merged.extend_from_slice(&a[i..]);
+    merged.extend_from_slice(&b[j..]);
+    merged
 }
 
 /// Lightweight index into either `snapshot.items` or `snapshot.github.items`.

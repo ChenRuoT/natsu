@@ -11,8 +11,8 @@ use super::http::{Body, Client};
 static HTTP: Client = Client::new(5);
 const DEFAULT_LIMIT: u32 = 40;
 const COMMENT_LIMIT: u32 = 50;
-const ISSUE_FIELDS: [&str; 6] = [
-    "summary", "status", "updated", "labels", "assignee", "project",
+const ISSUE_FIELDS: [&str; 7] = [
+    "summary", "status", "updated", "labels", "assignee", "project", "priority",
 ];
 
 #[derive(Serialize)]
@@ -72,6 +72,40 @@ pub struct JiraIssue {
     pub team_id: String,
     pub team_name: String,
     pub project_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraTransition {
+    pub id: String,
+    pub name: String,
+    pub state_type: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraPriority {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraUser {
+    pub account_id: String,
+    pub display_name: String,
+    pub avatar_url: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraMetadata {
+    pub transitions: Vec<JiraTransition>,
+    pub users: Vec<JiraUser>,
+    pub labels: Vec<String>,
+    pub priorities: Vec<JiraPriority>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -216,6 +250,128 @@ pub fn jira_issue_comment(app: PathBuf, key: String, body: String) -> Result<Str
     Ok(comment_url(&config.site, key, &id))
 }
 
+pub fn jira_issue_transitions(app: PathBuf, key: String) -> Result<Vec<JiraTransition>, String> {
+    let config = require_config(&app)?;
+    let key = require_issue_key(&key)?;
+    let data = jira_get(&config, &format!("/rest/api/3/issue/{key}/transitions"))?;
+    Ok(parse_jira_transitions(&data))
+}
+
+pub fn jira_issue_transition(
+    app: PathBuf,
+    key: String,
+    transition_id: String,
+) -> Result<JiraIssue, String> {
+    let config = require_config(&app)?;
+    let key = require_issue_key(&key)?;
+    let transition_id = transition_id.trim();
+    if transition_id.is_empty() {
+        return Err("Missing Jira transition".into());
+    }
+    jira_post(
+        &config,
+        &format!("/rest/api/3/issue/{key}/transitions"),
+        &json!({ "transition": { "id": transition_id } }),
+    )?;
+    fetch_jira_issue(&config, key)
+}
+
+pub fn jira_issue_update(
+    app: PathBuf,
+    key: String,
+    assignee_id: Option<Option<String>>,
+    priority_id: Option<Option<String>>,
+    labels: Option<Vec<String>>,
+) -> Result<JiraIssue, String> {
+    let config = require_config(&app)?;
+    let key = require_issue_key(&key)?;
+    let payload = build_jira_update_payload(
+        assignee_id.as_ref().map(|v| v.as_deref()),
+        priority_id.as_ref().map(|v| v.as_deref()),
+        labels.as_deref(),
+    )?;
+    jira_put(&config, &format!("/rest/api/3/issue/{key}"), &payload)?;
+    fetch_jira_issue(&config, key)
+}
+
+pub fn jira_issue_create(
+    app: PathBuf,
+    project_id_or_key: String,
+    summary: String,
+    description: String,
+    priority_id: Option<String>,
+    labels: Vec<String>,
+    assignee_id: Option<String>,
+) -> Result<JiraIssue, String> {
+    let config = require_config(&app)?;
+    let payload = build_jira_create_payload(
+        &project_id_or_key,
+        &summary,
+        &description,
+        priority_id.as_deref(),
+        &labels,
+        assignee_id.as_deref(),
+    )?;
+    let created = jira_post(&config, "/rest/api/3/issue", &payload)?;
+    let key = string_field(&created, "key")
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| "Jira did not return the created issue key".to_string())?;
+    fetch_jira_issue(&config, &key)
+}
+
+pub fn jira_project_metadata(
+    app: PathBuf,
+    project_key_or_id: String,
+    issue_key: Option<String>,
+) -> Result<JiraMetadata, String> {
+    let config = require_config(&app)?;
+    let transitions = if let Some(key) = issue_key.as_deref().filter(|k| !k.trim().is_empty()) {
+        let key = require_issue_key(key)?;
+        jira_get(&config, &format!("/rest/api/3/issue/{key}/transitions"))
+            .map(|data| parse_jira_transitions(&data))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let priorities = jira_get(&config, "/rest/api/3/priority")
+        .map(|data| parse_jira_priorities(&data))
+        .unwrap_or_default();
+    let users = if !project_key_or_id.trim().is_empty() {
+        let query_param = project_key_or_id.trim();
+        jira_get(
+            &config,
+            &format!("/rest/api/3/user/assignable/search?project={query_param}&maxResults=50"),
+        )
+        .map(|data| parse_jira_users(&data))
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let labels = jira_get(&config, "/rest/api/3/label?maxResults=100")
+        .map(|data| parse_jira_labels_list(&data))
+        .unwrap_or_default();
+    Ok(JiraMetadata {
+        transitions,
+        users,
+        labels,
+        priorities,
+    })
+}
+
+pub fn jira_transition_in_progress(app: PathBuf, key: String) -> Result<JiraIssue, String> {
+    let transitions = jira_issue_transitions(app.clone(), key.clone())?;
+    let target = pick_in_progress_transition(&transitions)
+        .ok_or_else(|| "No In Progress transition available for this Jira issue".to_string())?;
+    jira_issue_transition(app, key, target.id.clone())
+}
+
+fn fetch_jira_issue(config: &JiraConfig, key: &str) -> Result<JiraIssue, String> {
+    let fields = ISSUE_FIELDS.join(",");
+    let data = jira_get(config, &format!("/rest/api/3/issue/{key}?fields={fields}"))?;
+    parse_jira_issue(&data, &config.site)
+        .ok_or_else(|| "Jira did not return the updated issue".into())
+}
+
 fn status_for(config: Option<&JiraConfig>) -> JiraStatus {
     JiraStatus {
         connected: config.is_some(),
@@ -279,6 +435,16 @@ fn jira_post(config: &JiraConfig, path: &str, body: &Value) -> Result<Value, Str
     }))
 }
 
+fn jira_put(config: &JiraConfig, path: &str, body: &Value) -> Result<Value, String> {
+    let payload = serde_json::to_string(body).map_err(|error| error.to_string())?;
+    read_jira_response(HTTP.write(Body::Json(&payload), |agent| {
+        agent
+            .put(&format!("{}{path}", config.site))
+            .set("Authorization", &jira_authorization(config))
+            .set("Accept", "application/json")
+    }))
+}
+
 /// Run a search that Jira takes as a POST. It changes nothing.
 fn jira_query(config: &JiraConfig, path: &str, body: &Value) -> Result<Value, String> {
     let payload = serde_json::to_string(body).map_err(|error| error.to_string())?;
@@ -315,6 +481,9 @@ fn read_jira_response(result: Result<ureq::Response, ureq::Error>) -> Result<Val
         .map_err(|_| "Jira returned an unreadable response".to_string())?;
     if !(200..300).contains(&status) {
         return Err(jira_http_error(status, &body));
+    }
+    if body.trim().is_empty() {
+        return Ok(Value::Null);
     }
     serde_json::from_str(&body).map_err(|_| "Jira returned invalid JSON".to_string())
 }
@@ -462,9 +631,201 @@ fn parse_jira_issue(node: &Value, site: &str) -> Option<JiraIssue> {
             .and_then(|value| string_field(value, "name"))
             .unwrap_or_default(),
         project_path: String::new(),
+        priority: fields
+            .get("priority")
+            .and_then(|value| string_field(value, "name"))
+            .filter(|name| !name.is_empty()),
         id,
         identifier: key,
     })
+}
+
+fn parse_jira_transitions(data: &Value) -> Vec<JiraTransition> {
+    data.get("transitions")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|t| {
+                    let id = string_field(t, "id").filter(|s| !s.is_empty())?;
+                    let name = string_field(t, "name").filter(|s| !s.is_empty())?;
+                    let state_type = t
+                        .pointer("/to/statusCategory/key")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    Some(JiraTransition {
+                        id,
+                        name,
+                        state_type,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_jira_priorities(data: &Value) -> Vec<JiraPriority> {
+    data.as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|p| {
+                    let id = string_field(p, "id").filter(|s| !s.is_empty())?;
+                    let name = string_field(p, "name").filter(|s| !s.is_empty())?;
+                    Some(JiraPriority { id, name })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_jira_users(data: &Value) -> Vec<JiraUser> {
+    data.as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|u| {
+                    let account_id = string_field(u, "accountId").filter(|s| !s.is_empty())?;
+                    let display_name = string_field(u, "displayName")
+                        .or_else(|| string_field(u, "emailAddress"))
+                        .filter(|s| !s.is_empty())?;
+                    let avatar_url = u
+                        .pointer("/avatarUrls/48x48")
+                        .or_else(|| u.pointer("/avatarUrls/32x32"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    Some(JiraUser {
+                        account_id,
+                        display_name,
+                        avatar_url,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_jira_labels_list(data: &Value) -> Vec<String> {
+    data.get("values")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn pick_in_progress_transition(transitions: &[JiraTransition]) -> Option<&JiraTransition> {
+    transitions
+        .iter()
+        .find(|t| {
+            t.state_type.eq_ignore_ascii_case("indeterminate")
+                && t.name.to_ascii_lowercase().contains("progress")
+        })
+        .or_else(|| {
+            transitions
+                .iter()
+                .find(|t| t.state_type.eq_ignore_ascii_case("indeterminate"))
+        })
+        .or_else(|| {
+            transitions
+                .iter()
+                .find(|t| t.name.to_ascii_lowercase().contains("progress"))
+        })
+}
+
+fn build_jira_update_payload(
+    assignee_id: Option<Option<&str>>,
+    priority_id: Option<Option<&str>>,
+    labels: Option<&[String]>,
+) -> Result<Value, String> {
+    let mut fields = serde_json::Map::new();
+    if let Some(assignee) = assignee_id {
+        match assignee.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(account_id) => {
+                fields.insert("assignee".into(), json!({ "accountId": account_id }));
+            }
+            None => {
+                fields.insert("assignee".into(), Value::Null);
+            }
+        }
+    }
+    if let Some(priority) = priority_id {
+        match priority.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(id) if id.chars().all(|c| c.is_ascii_digit()) => {
+                fields.insert("priority".into(), json!({ "id": id }));
+            }
+            Some(name) => {
+                fields.insert("priority".into(), json!({ "name": name }));
+            }
+            None => {}
+        }
+    }
+    if let Some(labels) = labels {
+        let cleaned: Vec<&str> = labels
+            .iter()
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        fields.insert("labels".into(), json!(cleaned));
+    }
+    if fields.is_empty() {
+        return Err("No Jira issue changes requested".into());
+    }
+    Ok(json!({ "fields": Value::Object(fields) }))
+}
+
+fn build_jira_create_payload(
+    project_id_or_key: &str,
+    summary: &str,
+    description: &str,
+    priority_id: Option<&str>,
+    labels: &[String],
+    assignee_id: Option<&str>,
+) -> Result<Value, String> {
+    let project = project_id_or_key.trim();
+    if project.is_empty() {
+        return Err("Missing Jira project".into());
+    }
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return Err("Issue title cannot be empty".into());
+    }
+    let mut fields = serde_json::Map::new();
+    if project.chars().all(|c| c.is_ascii_digit()) {
+        fields.insert("project".into(), json!({ "id": project }));
+    } else {
+        fields.insert("project".into(), json!({ "key": project }));
+    }
+    fields.insert("summary".into(), json!(summary));
+    fields.insert("issuetype".into(), json!({ "name": "Task" }));
+    if !description.trim().is_empty() {
+        fields.insert("description".into(), text_to_adf(description.trim()));
+    }
+    if let Some(p) = priority_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if p.chars().all(|c| c.is_ascii_digit()) {
+            fields.insert("priority".into(), json!({ "id": p }));
+        } else {
+            fields.insert("priority".into(), json!({ "name": p }));
+        }
+    }
+    let cleaned_labels: Vec<&str> = labels
+        .iter()
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !cleaned_labels.is_empty() {
+        fields.insert("labels".into(), json!(cleaned_labels));
+    }
+    if let Some(account_id) = assignee_id.map(str::trim).filter(|s| !s.is_empty()) {
+        fields.insert("assignee".into(), json!({ "accountId": account_id }));
+    }
+    Ok(json!({ "fields": Value::Object(fields) }))
 }
 
 fn parse_jira_issue_details(data: &Value) -> Result<JiraIssueDetails, String> {
@@ -978,5 +1339,57 @@ mod tests {
         assert!(server.seen()[0].header("authorization").is_some());
         assert_eq!(other.seen().len(), 1);
         assert_eq!(other.seen()[0].header("authorization"), None);
+    }
+
+    #[test]
+    fn parses_jira_priority_and_builds_create_update_payloads() {
+        let issue = parse_jira_issue(
+            &json!({
+                "id": "10001",
+                "key": "PROJ-45",
+                "fields": {
+                    "summary": "Support worktrees",
+                    "status": { "name": "To Do", "statusCategory": { "key": "new" } },
+                    "priority": { "id": "2", "name": "High" },
+                    "updated": "2027-01-01T00:00:00.000+0000",
+                    "labels": ["desktop"],
+                    "project": { "id": "100", "key": "PROJ", "name": "Project" }
+                }
+            }),
+            "https://acme.atlassian.net",
+        )
+        .unwrap();
+        assert_eq!(issue.priority.as_deref(), Some("High"));
+        assert_eq!(issue.identifier, "PROJ-45");
+
+        let create = build_jira_create_payload(
+            "PROJ",
+            "New task",
+            "Body text",
+            Some("2"),
+            &["backend".into()],
+            Some("acc-1"),
+        )
+        .unwrap();
+        assert_eq!(create["fields"]["project"]["key"], "PROJ");
+        assert_eq!(create["fields"]["summary"], "New task");
+        assert_eq!(create["fields"]["priority"]["id"], "2");
+        assert_eq!(create["fields"]["labels"], json!(["backend"]));
+        assert_eq!(create["fields"]["assignee"]["accountId"], "acc-1");
+
+        let update =
+            build_jira_update_payload(Some(None), Some(Some("High")), Some(&["frontend".into()]))
+                .unwrap();
+        assert!(update["fields"]["assignee"].is_null());
+        assert_eq!(update["fields"]["priority"]["name"], "High");
+        assert_eq!(update["fields"]["labels"], json!(["frontend"]));
+
+        let transitions = parse_jira_transitions(&json!({
+            "transitions": [
+                { "id": "11", "name": "Done", "to": { "statusCategory": { "key": "done" } } },
+                { "id": "21", "name": "In Progress", "to": { "statusCategory": { "key": "indeterminate" } } }
+            ]
+        }));
+        assert_eq!(pick_in_progress_transition(&transitions).unwrap().id, "21");
     }
 }

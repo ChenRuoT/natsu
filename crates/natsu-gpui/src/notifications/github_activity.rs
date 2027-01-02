@@ -278,6 +278,9 @@ fn api(endpoint: &str) -> Result<Value, String> {
 }
 /// Only canonical GitHub repository slugs enter a gh API endpoint or query.
 fn canonical(item: &WorkItem) -> bool {
+    if item.resolved_provider() != "github" {
+        return false;
+    }
     let parts = item.repo.split('/').collect::<Vec<_>>();
     item.number != 0
         && parts.len() == 2
