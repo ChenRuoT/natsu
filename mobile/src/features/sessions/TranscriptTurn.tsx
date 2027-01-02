@@ -200,7 +200,7 @@ function TurnFooter({ turn }: { turn: Turn }) {
               (pressed || showMetrics) && styles.footerButtonActive,
             ]}
           >
-            <Icon name="metrics" size={16} color={withAlpha(colors.content, 0.4)} />
+            <Icon name="metrics" size={16} color={colors.faint} />
           </Pressable>
         ) : null}
       </View>
@@ -240,7 +240,7 @@ function CopyButton({ text }: { text: string }) {
       hitSlop={6}
       style={({ pressed }) => [styles.footerButton, pressed && styles.footerButtonActive]}
     >
-      <Icon name={copied ? "check" : "copy"} size={16} color={withAlpha(colors.content, 0.4)} />
+      <Icon name={copied ? "check" : "copy"} size={16} color={colors.faint} />
     </Pressable>
   );
 }
@@ -405,9 +405,9 @@ function FoldLine({ item }: { item: HeaderItem }) {
     t,
   );
   const mark = shown ? (
-    <Icon name="chevronDown" size={FOLD_MARK} color={withAlpha(colors.content, 0.45)} />
+    <Icon name="chevronDown" size={FOLD_MARK} color={colors.faint} />
   ) : item.harness ? (
-    <ProviderLogo harness={item.harness} size={FOLD_MARK} color={withAlpha(colors.content, 0.45)} />
+    <ProviderLogo harness={item.harness} size={FOLD_MARK} color={colors.faint} />
   ) : null;
 
   return (
@@ -546,7 +546,7 @@ function Phase({ phase, active }: { phase: WorkPhase; active: boolean }) {
         accessibilityLabel={[phase.title, issues].filter(Boolean).join(" · ")}
         style={styles.phaseRow}
       >
-        {icon ? <Icon name={icon} size={PHASE_ICON} color={withAlpha(colors.content, 0.45)} /> : null}
+        {icon ? <Icon name={icon} size={PHASE_ICON} color={colors.faint} /> : null}
         {issues ? <Text style={styles.issue}>{issues}</Text> : null}
         {active ? (
           <Shimmer style={styles.phaseTitle}>{phase.title}</Shimmer>
@@ -601,7 +601,7 @@ const useStyles = themedStyles((colors) => ({
     paddingVertical: 4,
   },
   dayText: {
-    color: withAlpha(colors.content, 0.45),
+    color: colors.faint,
     fontSize: 12,
     lineHeight: 16,
   },
@@ -645,13 +645,13 @@ const useStyles = themedStyles((colors) => ({
   },
   showMore: {
     marginTop: 4,
-    color: withAlpha(colors.content, 0.6),
+    color: colors.muted,
     fontSize: 13,
   },
   userTime: {
     marginTop: 4,
     paddingHorizontal: 12,
-    color: withAlpha(colors.content, 0.4),
+    color: colors.faint,
     fontSize: 12,
   },
   emoji: {
@@ -685,7 +685,7 @@ const useStyles = themedStyles((colors) => ({
   },
   foldLabel: {
     flexShrink: 1,
-    color: withAlpha(colors.content, 0.5),
+    color: colors.muted,
     fontSize: WORK_TEXT,
     lineHeight: WORK_LINE,
   },
@@ -766,12 +766,12 @@ const useStyles = themedStyles((colors) => ({
     fontWeight: "500",
   },
   dot: {
-    color: withAlpha(colors.content, 0.25),
+    color: colors.faint,
     fontSize: 14,
   },
   monoStatus: {
     flex: 1,
-    color: withAlpha(colors.content, 0.5),
+    color: colors.muted,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -791,7 +791,7 @@ const useStyles = themedStyles((colors) => ({
   },
   phaseTitle: {
     flexShrink: 1,
-    color: withAlpha(colors.content, 0.5),
+    color: colors.muted,
     fontSize: WORK_TEXT,
     lineHeight: WORK_LINE,
   },
@@ -853,7 +853,7 @@ const useStyles = themedStyles((colors) => ({
   notice: {
     paddingHorizontal: GUTTER,
     paddingVertical: 8,
-    color: withAlpha(colors.content, 0.5),
+    color: colors.muted,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -914,7 +914,7 @@ const useStyles = themedStyles((colors) => ({
     backgroundColor: withAlpha(colors.content, 0.25),
   },
   footerTime: {
-    color: withAlpha(colors.content, 0.35),
+    color: colors.faint,
     fontSize: 14,
   },
 }));

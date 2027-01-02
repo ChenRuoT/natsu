@@ -535,7 +535,7 @@ const useStyles = themedStyles((colors) => ({
     width: NUMBER_WIDTH,
     paddingRight: 8,
     textAlign: "right",
-    color: withAlpha(colors.content, 0.35),
+    color: colors.faint,
     fontFamily: MONO,
     fontSize: 11,
     lineHeight: ROW_HEIGHT,
@@ -573,7 +573,7 @@ const useStyles = themedStyles((colors) => ({
     paddingHorizontal: 0,
   },
   hunkText: {
-    color: withAlpha(colors.content, 0.4),
+    color: colors.faint,
     fontFamily: MONO,
     fontSize: 11,
   },

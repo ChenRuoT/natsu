@@ -112,7 +112,7 @@ export function MonoChoices({ prompt, options, chosen }: {
                 <Icon name="check" size={11} color="#062e22" />
               </View>
             ) : (
-              <View style={[styles.ring, { borderColor: withAlpha(colors.content, 0.35) }]} />
+              <View style={[styles.ring, { borderColor: colors.faint }]} />
             )}
             <Text style={styles.label}>{option}</Text>
           </Pressable>
@@ -146,7 +146,7 @@ export function DocumentCard({ document }: { document: DocumentItem }) {
         <Icon
           name={visual ? "metrics" : "note"}
           size={16}
-          color={withAlpha(colors.content, 0.55)}
+          color={colors.muted}
         />
         <Text style={styles.title} numberOfLines={1}>
           {document.title}

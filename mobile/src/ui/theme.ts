@@ -18,8 +18,8 @@ const dark = {
   stroke: "rgba(235, 235, 235, 0.08)",
   selection: "rgba(235, 235, 235, 0.10)",
   content: "#ebebeb",
-  muted: "#8c8c8c",
-  faint: "#5c5c5c",
+  muted: "#9e9e9e",
+  faint: "#949494",
   accent: "#4c9ef5",
   additions: "#6ee7b7",
   deletions: "#f87171",
@@ -58,9 +58,9 @@ const light: Palette = {
   stroke: "rgba(46, 46, 46, 0.10)",
   selection: "rgba(46, 46, 46, 0.06)",
   content: "#2e2e2e",
-  muted: "#737373",
-  faint: "#a6a6a6",
-  accent: "#1f7ae0",
+  muted: "#595959",
+  faint: "#5f5f5f",
+  accent: "#1961b2",
   additions: "#047857",
   deletions: "#be123c",
   caution: "#b45309",
@@ -137,27 +137,27 @@ export const THEMES = {
   },
   ocean: {
     label: "Cobalt",
-    palettes: tinted(212, { dark: "#5aa9f7", light: "#1f6fc4" }),
+    palettes: tinted(212, { dark: "#5aa9f7", light: "#1b62ad" }),
     orb: { light: ["#ffffff", "#5c9be0"], dark: ["#6fb4ee", "#14283a"] },
   },
   grove: {
     label: "Jade",
-    palettes: tinted(150, { dark: "#4cc38a", light: "#13804f" }),
+    palettes: tinted(150, { dark: "#4cc38a", light: "#116f45" }),
     orb: { light: ["#f6f1e2", "#4f9d6e"], dark: ["#7ad9a0", "#1a2b20"] },
   },
   ember: {
     label: "Copper",
-    palettes: tinted(22, { dark: "#f0884a", light: "#c2531a" }),
+    palettes: tinted(22, { dark: "#f0884a", light: "#a14516" }),
     orb: { light: ["#fbefe8", "#cf7a45"], dark: ["#e79a62", "#2e1a12"] },
   },
   iris: {
     label: "Violet",
-    palettes: tinted(262, { dark: "#9d87f5", light: "#6a4fd6" }),
+    palettes: tinted(262, { dark: "#9d87f5", light: "#6448d4" }),
     orb: { light: ["#f6effc", "#9a7ee0"], dark: ["#9b7cf0", "#1d1730"] },
   },
   rose: {
     label: "Blush",
-    palettes: tinted(338, { dark: "#ec6fa3", light: "#c42a6c" }),
+    palettes: tinted(338, { dark: "#ec6fa3", light: "#b42763" }),
     orb: { light: ["#fdf0f5", "#de6b9a"], dark: ["#c94b7e", "#2b1220"] },
   },
 } satisfies Record<
@@ -207,13 +207,13 @@ export function useTheme(): ThemeName {
  * keeps the theme's own.
  */
 export const ACCENTS = {
-  blue: { label: "Blue", dark: "#4c9ef5", light: "#1f7ae0" },
-  teal: { label: "Teal", dark: "#3cc4c4", light: "#0f7f86" },
-  green: { label: "Green", dark: "#4cc38a", light: "#13804f" },
-  orange: { label: "Orange", dark: "#f0884a", light: "#c2531a" },
-  red: { label: "Red", dark: "#f06a6a", light: "#c9302c" },
-  pink: { label: "Pink", dark: "#ec6fa3", light: "#c42a6c" },
-  violet: { label: "Violet", dark: "#9d87f5", light: "#6a4fd6" },
+  blue: { label: "Blue", dark: "#4c9ef5", light: "#1961b2" },
+  teal: { label: "Teal", dark: "#3cc4c4", light: "#0d6b71" },
+  green: { label: "Green", dark: "#4cc38a", light: "#116f45" },
+  orange: { label: "Orange", dark: "#f0884a", light: "#a14516" },
+  red: { label: "Red", dark: "#f06a6a", light: "#b72c28" },
+  pink: { label: "Pink", dark: "#ec6fa3", light: "#b42763" },
+  violet: { label: "Violet", dark: "#9d87f5", light: "#6448d4" },
 } satisfies Record<string, { label: string } & Record<Scheme, string>>;
 
 export type AccentName = keyof typeof ACCENTS | "theme";

@@ -404,7 +404,7 @@ const useStyles = themedStyles((colors) => ({
     lineHeight: 24,
   },
   mutedText: {
-    color: withAlpha(colors.content, 0.65),
+    color: colors.muted,
   },
   mutedHeading: {
     fontSize: 14,

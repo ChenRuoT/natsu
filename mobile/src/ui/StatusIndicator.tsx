@@ -1,7 +1,7 @@
 import { View, type StyleProp, type ViewStyle } from "react-native";
 
 import type { MessageKey } from "@/i18n/i18n";
-import { useColors, withAlpha } from "@/ui/theme";
+import { useColors } from "@/ui/theme";
 
 /** What a Mono agent is doing, matching desktop GPUI's `MonoStatus`. */
 export type MonoStatus = "idle" | "working" | "needs-you";
@@ -131,7 +131,7 @@ export function MonoStatusBadge({
           height: size,
           borderRadius: size / 2,
           borderWidth: 1.5,
-          borderColor: withAlpha(colors.content, 0.45),
+          borderColor: colors.faint,
           backgroundColor: cutout,
         },
         style,
@@ -167,7 +167,7 @@ export function RadioIndicator({
           height: size,
           borderRadius: size / 2,
           borderWidth: 1.5,
-          borderColor: selected ? colors.accent : withAlpha(colors.content, 0.35),
+          borderColor: selected ? colors.accent : colors.faint,
           alignItems: "center",
           justifyContent: "center",
         },

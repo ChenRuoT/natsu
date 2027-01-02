@@ -256,7 +256,7 @@ const useStyles = themedStyles((colors) => ({
     gap: 4,
   },
   statLabel: {
-    color: withAlpha(colors.content, 0.6),
+    color: colors.muted,
     fontSize: 13,
   },
   statValue: {
@@ -275,12 +275,12 @@ const useStyles = themedStyles((colors) => ({
     paddingTop: 8,
   },
   mono: {
-    color: withAlpha(colors.content, 0.55),
+    color: colors.muted,
     fontSize: 12,
     fontFamily: "Menlo",
   },
   small: {
-    color: withAlpha(colors.content, 0.55),
+    color: colors.muted,
     fontSize: 12,
   },
   body: {
@@ -301,7 +301,7 @@ const useStyles = themedStyles((colors) => ({
   },
   tableHead: {
     fontWeight: "600",
-    color: withAlpha(colors.content, 0.65),
+    color: colors.muted,
   },
   control: {
     alignSelf: "flex-start",

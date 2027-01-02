@@ -48,8 +48,8 @@ export function useVisualColor() {
   const dark = useScheme() === "dark";
   return (token: ThemeColor | undefined = "accent") => {
     if (token === "ink") return colors.content;
-    if (token === "muted") return withAlpha(colors.content, 0.6);
-    if (token === "faint") return withAlpha(colors.content, 0.2);
+    if (token === "muted") return colors.muted;
+    if (token === "faint") return colors.faint;
     const hue = HUES[token];
     return hue ? hue[dark ? 0 : 1] : colors.accent;
   };
@@ -123,7 +123,7 @@ function Cells({ paths, x = 0, y = 0 }: { paths: Map<string, string>; x?: number
 
 function useAxis() {
   const colors = useColors();
-  return { fill: withAlpha(colors.content, 0.45), fontSize: 10, fontFamily: "Menlo" } as const;
+  return { fill: colors.faint, fontSize: 10, fontFamily: "Menlo" } as const;
 }
 
 const BAR_LEVEL = 0.75;
@@ -469,7 +469,7 @@ export function Gauge({
             >
               {format(value)}
             </SvgText>
-            <SvgText x={offset + c} y={c + side * 0.1 + 10} fontSize={12} fill={withAlpha(colors.content, 0.6)} textAnchor="middle">
+            <SvgText x={offset + c} y={c + side * 0.1 + 10} fontSize={12} fill={colors.muted} textAnchor="middle">
               {label}
             </SvgText>
             {([[-ends, min], [ends, max]] as const).map(([dx, v]) => (
@@ -571,7 +571,7 @@ export function Donut({ slices, label, value }: { slices: Slice[]; label?: strin
             <Text style={[styles.legendLabel, { color: withAlpha(colors.content, 0.8) }]} numberOfLines={1}>
               {s.label}
             </Text>
-            <Text style={[styles.legendValue, { color: withAlpha(colors.content, 0.5) }]}>
+            <Text style={[styles.legendValue, { color: colors.muted }]}>
               {compact(s.value, 0.1)} · {(total > 0 ? (s.value / total) * 100 : 0).toFixed(0)}%
             </Text>
           </View>
@@ -681,7 +681,7 @@ export function Progress({
         <Text style={[styles.progressLabel, { color: colors.content }]} numberOfLines={1}>
           {label}
         </Text>
-        <Text style={[styles.mono, { color: withAlpha(colors.content, 0.55) }]}>{(ratio * 100).toFixed(0)}%</Text>
+        <Text style={[styles.mono, { color: colors.muted }]}>{(ratio * 100).toFixed(0)}%</Text>
       </View>
       <Measured height={3 * CELL} decorative>
         {(width) => {
@@ -701,7 +701,7 @@ export function Progress({
           );
         }}
       </Measured>
-      {detail ? <Text style={[styles.detail, { color: withAlpha(colors.content, 0.55) }]}>{detail}</Text> : null}
+      {detail ? <Text style={[styles.detail, { color: colors.muted }]}>{detail}</Text> : null}
     </AccessibleGraphic>
   );
 }
