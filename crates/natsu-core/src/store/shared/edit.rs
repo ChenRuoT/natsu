@@ -10,7 +10,9 @@ impl Store {
         rows: &[Row],
     ) -> Result<(), String> {
         let current = self.shared_blocks(id)?;
-        if current != expected || blocks::project(&current)? != rows {
+        if current != expected
+            || !super::super::edit::rows_match_for_edit(&blocks::project(&current)?, rows)
+        {
             return Err("Conversation metadata changed; its history was preserved".into());
         }
         Ok(())
@@ -63,7 +65,7 @@ impl Store {
             return Err("Editing a turn across a provider handoff is unavailable".into());
         }
         let rows = blocks::project(&blocks)?;
-        if rows != expected {
+        if !super::super::edit::rows_match_for_edit(&rows, expected) {
             return Err("Conversation changed; reopen it before editing".into());
         }
         let older = self.shared_older(id)?.unwrap_or_default();
@@ -110,9 +112,18 @@ impl Store {
             .map(str::to_owned);
         let mut first = target;
         if session.provider == "codex" {
-            let exact = provider_turn_id
-                .as_deref()
-                .ok_or("Codex did not expose an exact user turn to edit")?;
+            let exact = match provider_turn_id.as_deref() {
+                Some(exact) => exact,
+                None => {
+                    if block["nativeStopped"] == true
+                        || super::super::edit::turn_info(&rows, &settings.turns, target_row_start)
+                            .is_some_and(|info| info.stopped)
+                    {
+                        return Err(super::super::edit::STOPPED_CODEX_TURN_ERROR.into());
+                    }
+                    return Err("Codex did not expose an exact user turn to edit".into());
+                }
+            };
             // The turn may have opened before the loaded window.
             let mut opens_earlier = older.last_turn.as_deref() == Some(exact);
             for index in (0..target).rev() {
@@ -399,6 +410,107 @@ mod tests {
         assert_eq!(
             store.shared_blocks(id).unwrap(),
             blocks.as_array().unwrap()[..2]
+        );
+    }
+    #[test]
+    fn live_tool_rows_without_display_metadata_edit_without_reloading() {
+        let mut store = Store::open_natsu(Path::new(":memory:")).unwrap();
+        let session = store.create("codex", "/project").unwrap();
+        store.provider_id(session.id, "thread").unwrap();
+
+        let mut call = crate::tool::ToolCall::new("call-1", "commandExecution");
+        call.input = r#"{"command":"git status"}"#.into();
+        call.output = "clean".into();
+        call.state = crate::tool::ToolState::Completed;
+
+        let mut transcript = Transcript::default();
+        transcript.begin("user");
+        transcript.append("Run git status");
+        transcript.begin("tool");
+        transcript.append(&serde_json::to_string(&call).unwrap());
+        transcript.begin("assistant");
+        transcript.append("Working tree is clean.");
+        transcript.begin("user");
+        transcript.append("Follow-up to edit");
+        transcript.begin("assistant");
+        transcript.append("Follow-up answer");
+        let live_rows = transcript.rows;
+
+        store.write_rows(session.id, 0, &live_rows).unwrap();
+        let mut settings = crate::agent::Settings::default();
+        settings.turns.insert(
+            1,
+            crate::agent::TurnInfo {
+                provider_turn_id: Some("turn-1".into()),
+                ..Default::default()
+            },
+        );
+        settings.turns.insert(
+            4,
+            crate::agent::TurnInfo {
+                provider_turn_id: Some("turn-2".into()),
+                ..Default::default()
+            },
+        );
+        store.save_agent_settings(session.id, &settings).unwrap();
+
+        // Projected rows have derived ToolCall.display, so strict equality fails.
+        let loaded_rows = store.load(session.id).unwrap().rows;
+        assert_ne!(live_rows, loaded_rows);
+        let loaded_tool: crate::tool::ToolCall =
+            serde_json::from_str(&loaded_rows[1].text).unwrap();
+        assert!(loaded_tool.display.is_some());
+
+        // Preparing, matching, validating, and finishing with live rows succeeds.
+        let edit = store
+            .prepare_edit_turn(session.id, &live_rows, Some(3), None)
+            .unwrap();
+        assert!(edit.matches(&live_rows));
+        assert_eq!(edit.start, 3);
+        assert_eq!(edit.prompt, "Follow-up to edit");
+        store.validate_edit_last_turn(session.id, &edit).unwrap();
+
+        // Substantive tool changes or non-tool changes are still rejected.
+        let mut changed_tool = call.clone();
+        changed_tool.output = "modified".into();
+        let mut changed_rows = live_rows.clone();
+        changed_rows[1].text = serde_json::to_string(&changed_tool).unwrap();
+        assert!(!edit.matches(&changed_rows));
+        assert!(store
+            .prepare_edit_turn(session.id, &changed_rows, Some(3), None)
+            .is_err());
+
+        let mut changed_text_rows = live_rows.clone();
+        changed_text_rows[2].text = "Different answer".into();
+        assert!(!edit.matches(&changed_text_rows));
+        assert!(store
+            .prepare_edit_turn(session.id, &changed_text_rows, Some(3), None)
+            .is_err());
+
+        // Finishing the edit keeps projected display metadata on the retained prefix.
+        store
+            .finish_edit_last_turn(session.id, &edit, "thread")
+            .unwrap();
+        assert_eq!(store.load(session.id).unwrap().rows, loaded_rows[..3]);
+        let retained_tool: crate::tool::ToolCall =
+            serde_json::from_str(&edit.rows[1].text).unwrap();
+        assert!(retained_tool.display.is_some());
+    }
+    #[test]
+    fn stopped_codex_turn_without_provider_turn_id_returns_clear_error_and_preserves_blocks() {
+        let blocks = json!([
+            {"id":"u1","role":"user","text":"Earlier","providerTurnId":"t1"},
+            {"id":"a1","role":"assistant","text":"Done"},
+            {"id":"u2","role":"user","text":"Stopped early","nativeStopped":true}
+        ]);
+        let (store, id) = fixture(blocks.clone());
+        let rows = store.load(id).unwrap().rows;
+
+        let error = store.prepare_edit_last_turn(id, &rows, None).unwrap_err();
+        assert_eq!(error, crate::store::edit::STOPPED_CODEX_TURN_ERROR);
+        assert_eq!(
+            store.shared_blocks(id).unwrap(),
+            blocks.as_array().unwrap().to_vec()
         );
     }
 }
