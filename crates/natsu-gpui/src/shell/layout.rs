@@ -389,7 +389,9 @@ impl Shell {
             && !self.workspace.project_rail_open
             && self.settings.is_none()
             && self.classic_surface_open(cx);
-        let tab_bar = if spans_window || (original && self.search_page()) {
+        let tab_bar = if self.settings.is_some() {
+            Some(self.titlebar(window, cx))
+        } else if spans_window || (original && self.search_page()) {
             None
         } else if original && self.app_view_open() {
             Some(self.titlebar_controls_space(self.classic_app_surface_header(cx), window))
@@ -1360,5 +1362,97 @@ mod tests {
         assert!(right_panel_rs.contains(".role(Role::Complementary)"));
         assert!(!right_panel_rs.contains(".role(Role::Group)"));
         assert!(onboarding_rs.contains(".role(Role::Main)"));
+    }
+
+    #[gpui::test]
+    fn classic_settings_prefers_settings_titlebar_over_app_view_mono_and_search(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let (window, manager, mono, _session) = mixed_window(cx);
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+
+        window
+            .update(visual, |shell, _, cx| {
+                shell.workspace.classic_layout = true;
+                shell.layout_changed(cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+
+        // Opening Settings from Inbox shows the settings header, and closing restores Inbox.
+        window
+            .update(visual, |shell, w, cx| {
+                shell.open_inbox(w, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("classic-app-surface-header").is_some());
+        assert!(visual.debug_bounds("settings-header").is_none());
+
+        window
+            .update(visual, |shell, w, cx| {
+                shell.open_settings(crate::settings::Section::General, w, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("settings-header").is_some());
+        assert!(visual.debug_bounds("classic-app-surface-header").is_none());
+
+        window
+            .update(visual, |shell, w, cx| {
+                shell.close_settings(w, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("classic-app-surface-header").is_some());
+        assert!(visual.debug_bounds("settings-header").is_none());
+
+        // Opening Settings from a Mono shows the settings header without Mono's title or Overview button.
+        window
+            .update(visual, |_, w, cx| {
+                manager.update(cx, |m, cx| m.open(&mono, w, cx));
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("classic-mono-title").is_some());
+        assert!(visual.debug_bounds("classic-mono-overview").is_some());
+
+        window
+            .update(visual, |shell, w, cx| {
+                shell.open_settings(crate::settings::Section::General, w, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("settings-header").is_some());
+        assert!(visual.debug_bounds("classic-mono-title").is_none());
+        assert!(visual.debug_bounds("classic-mono-overview").is_none());
+
+        window
+            .update(visual, |shell, w, cx| {
+                shell.close_settings(w, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("classic-mono-title").is_some());
+        assert!(visual.debug_bounds("classic-mono-overview").is_some());
+
+        // Opening Settings from the Search page shows the settings header.
+        window
+            .update(visual, |shell, w, cx| {
+                shell.workspace.preferences.search_panel = false;
+                shell.open_app_search(w, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("settings-header").is_none());
+
+        window
+            .update(visual, |shell, w, cx| {
+                shell.open_settings(crate::settings::Section::General, w, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("settings-header").is_some());
     }
 }
