@@ -6,6 +6,42 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+pub(super) const STOPPED_CODEX_TURN_ERROR: &str =
+    "This message cannot be edited because the turn was stopped before Codex assigned a turn ID";
+
+pub(super) fn rows_match_for_edit(left: &[Row], right: &[Row]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(a, b)| row_matches_for_edit(a, b))
+}
+
+fn row_matches_for_edit(left: &Row, right: &Row) -> bool {
+    if left.role != right.role
+        || left.first != right.first
+        || left.sent_at != right.sent_at
+        || left.delivered != right.delivered
+    {
+        return false;
+    }
+    if left.text == right.text {
+        return true;
+    }
+    if left.role != "tool" {
+        return false;
+    }
+    let (Ok(mut left_call), Ok(mut right_call)) = (
+        serde_json::from_str::<crate::tool::ToolCall>(&left.text),
+        serde_json::from_str::<crate::tool::ToolCall>(&right.text),
+    ) else {
+        return false;
+    };
+    left_call.display = None;
+    right_call.display = None;
+    left_call == right_call
+}
+
 #[derive(Clone, Debug)]
 pub struct EditSnapshot {
     pub start: usize,
@@ -30,7 +66,7 @@ impl EditSnapshot {
         &self.provider
     }
     pub fn matches(&self, rows: &[Row]) -> bool {
-        self.rows == rows
+        rows_match_for_edit(&self.rows, rows)
     }
 }
 
@@ -150,7 +186,7 @@ impl Store {
             return Err("This provider does not support editing messages".into());
         }
         let rows = self.load(id)?.rows;
-        if rows != expected {
+        if !rows_match_for_edit(&rows, expected) {
             return Err("Conversation changed; reopen it before editing".into());
         }
         self.edit_queue_empty(id)?;
@@ -178,6 +214,9 @@ impl Store {
             .filter(|id| !id.trim().is_empty())
             .map(str::to_owned);
         if session.provider == "codex" && provider_turn_id.is_none() {
+            if turn_info(&rows, &settings.turns, target).is_some_and(|info| info.stopped) {
+                return Err(STOPPED_CODEX_TURN_ERROR.into());
+            }
             return Err("Codex did not expose an exact user turn to edit".into());
         }
         let start = if session.provider == "codex" {
@@ -263,7 +302,7 @@ impl Store {
         }
         if let Some(expected) = &edit.blocks {
             self.shared_validate_edit_rows(id, expected, &edit.rows)?;
-        } else if self.load(id)?.rows != edit.rows {
+        } else if !rows_match_for_edit(&self.load(id)?.rows, &edit.rows) {
             return Err("Conversation changed; its history was preserved".into());
         }
         self.edit_queue_empty(id)?;
@@ -498,5 +537,101 @@ mod tests {
         let (store, id, rows) = fixture();
         assert!(store.prepare_edit_turn(id, &rows, Some(1), None).is_err());
         assert!(store.prepare_edit_turn(id, &rows, Some(99), None).is_err());
+    }
+    #[test]
+    fn rows_match_for_edit_ignores_derived_tool_display_only() {
+        let mut live = crate::tool::ToolCall::new("call-1", "commandExecution");
+        live.input = r#"{"command":"git status"}"#.into();
+        live.output = "clean".into();
+        live.state = crate::tool::ToolState::Completed;
+
+        let mut projected = live.clone();
+        projected.display = Some(serde_json::json!({
+            "callId": "call-1",
+            "kind": "execute",
+            "nativeName": "commandExecution",
+            "status": "completed",
+            "title": "git status"
+        }));
+
+        let row = |role: &str, text: String| Row {
+            role: role.into(),
+            text,
+            first: true,
+            sent_at: Some(123),
+            delivered: false,
+        };
+        let live_row = row("tool", serde_json::to_string(&live).unwrap());
+        let projected_row = row("tool", serde_json::to_string(&projected).unwrap());
+        assert_ne!(live_row.text, projected_row.text);
+        assert!(rows_match_for_edit(
+            std::slice::from_ref(&live_row),
+            std::slice::from_ref(&projected_row)
+        ));
+
+        for mutate in [
+            |c: &mut crate::tool::ToolCall| c.id = "call-2".into(),
+            |c: &mut crate::tool::ToolCall| c.name = "Bash".into(),
+            |c: &mut crate::tool::ToolCall| c.input = r#"{"command":"git diff"}"#.into(),
+            |c: &mut crate::tool::ToolCall| c.output = "dirty".into(),
+            |c: &mut crate::tool::ToolCall| c.state = crate::tool::ToolState::Failed,
+            |c: &mut crate::tool::ToolCall| {
+                c.panel = Some(crate::tool::tasks::Panel::Tasks(
+                    crate::tool::tasks::TaskList {
+                        items: vec![crate::tool::tasks::Task {
+                            id: Some("1".into()),
+                            text: "Check".into(),
+                            status: crate::tool::tasks::TaskStatus::Pending,
+                        }],
+                        explanation: String::new(),
+                    },
+                ))
+            },
+        ] {
+            let mut changed = live.clone();
+            mutate(&mut changed);
+            let changed_row = row("tool", serde_json::to_string(&changed).unwrap());
+            assert!(!rows_match_for_edit(
+                std::slice::from_ref(&changed_row),
+                std::slice::from_ref(&projected_row)
+            ));
+        }
+
+        // Malformed tool JSON falls back to strict string equality.
+        let malformed = row("tool", "{not json".into());
+        assert!(!rows_match_for_edit(
+            std::slice::from_ref(&malformed),
+            std::slice::from_ref(&projected_row)
+        ));
+        assert!(rows_match_for_edit(
+            std::slice::from_ref(&malformed),
+            std::slice::from_ref(&malformed)
+        ));
+
+        // Non-tool rows never ignore JSON differences.
+        let assistant_live = row("assistant", live_row.text.clone());
+        let assistant_projected = row("assistant", projected_row.text.clone());
+        assert!(!rows_match_for_edit(
+            std::slice::from_ref(&assistant_live),
+            std::slice::from_ref(&assistant_projected)
+        ));
+    }
+    #[test]
+    fn stopped_codex_turn_without_provider_turn_id_explains_why_it_cannot_be_edited() {
+        let (store, id, rows) = fixture();
+        let mut settings = store.agent_settings(id).unwrap().unwrap();
+        settings.turns.insert(
+            3,
+            crate::agent::TurnInfo {
+                provider_turn_id: None,
+                stopped: true,
+                ..Default::default()
+            },
+        );
+        store.save_agent_settings(id, &settings).unwrap();
+
+        let error = store.prepare_edit_last_turn(id, &rows, None).unwrap_err();
+        assert_eq!(error, STOPPED_CODEX_TURN_ERROR);
+        assert_eq!(store.load(id).unwrap().rows, rows);
     }
 }
