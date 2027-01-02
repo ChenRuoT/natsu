@@ -43,7 +43,7 @@ jobs:
           node-version: 24
       - name: Restore npm cache
         id: npm-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
           key: npm-mobile-${{ runner.os }}-${{ hashFiles('package-lock.json', 'mobile/package-lock.json') }}
@@ -53,7 +53,7 @@ jobs:
         working-directory: mobile
       - name: Save npm cache
         if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
           key: npm-mobile-${{ runner.os }}-${{ hashFiles('package-lock.json', 'mobile/package-lock.json') }}
@@ -78,7 +78,7 @@ jobs:
           node-version: 24
       - name: Restore npm cache
         id: npm-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -92,7 +92,7 @@ jobs:
         run: npx lefthook validate
       - name: Save npm cache
         if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -115,7 +115,7 @@ jobs:
           node-version: 24
       - name: Restore npm cache
         id: npm-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -125,7 +125,7 @@ jobs:
       - run: node --test host/runtime-download.test.mjs
       - name: Restore pinned host runtimes
         id: host-runtime-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: build/host-runtime-cache
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('host/package.mjs') }}
@@ -134,13 +134,13 @@ jobs:
       - run: node host/package.mjs
       - name: Save pinned host runtimes
         if: github.ref == 'refs/heads/main' && steps.host-runtime-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: build/host-runtime-cache
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('host/package.mjs') }}
       - name: Save npm cache
         if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
