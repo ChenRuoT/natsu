@@ -237,10 +237,10 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
   "sessions.composer.attachmentLimitMessage": "一条消息最多可附带 {max} 个文件。",
   "sessions.composer.couldNotAttach": "无法添加附件",
   "sessions.composer.messageNotSentTitle": "消息未发送",
-  "sessions.composer.messageNotSentDroppedOne":
-    "{why}\n\n一条消息最多可附带 {max} 个文件，且需在大小限制内。因此在发送期间添加的 {names} 已被移除。",
-  "sessions.composer.messageNotSentDroppedOther":
-    "{why}\n\n一条消息最多可附带 {max} 个文件，且需在大小限制内。因此在发送期间添加的 {names} 已被移除。",
+  "sessions.composer.messageNotSentKeepOrRestore":
+    "{why}\n\n当前草稿已保持不变。要改为恢复刚才发送失败的消息吗？",
+  "sessions.composer.keepCurrentDraft": "保留当前草稿",
+  "sessions.composer.restoreFailedMessage": "恢复失败消息",
   "sessions.composer.cancelReply": "取消回复",
   "sessions.composer.errorLabel": "无法继续：{text}",
   "sessions.composer.errorHint": "关闭此错误提示，以便重新输入",

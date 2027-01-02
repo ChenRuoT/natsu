@@ -270,9 +270,10 @@ export function merge(existing: Attachment[], added: Attachment[]): Attachment[]
 }
 
 /**
- * A failed send's attachments, back with any picked while it was sending: the
- * failed ones first, as the restored text refers to them, and each once. Those
- * picked since that no longer fit, by count or the link's limit, are dropped.
+ * Merges a failed send's attachments with additional attachments only when both
+ * sets explicitly belong to the same draft. Callers must not use this when the
+ * user has already started a separate draft; otherwise the failed message's
+ * attachments would leak into or displace the new draft's attachments.
  */
 export function restore(
   failed: Attachment[],
