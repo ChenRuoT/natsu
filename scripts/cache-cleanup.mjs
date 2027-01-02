@@ -28,12 +28,15 @@ export const PLATFORM_TOKEN_RE =
 // Active logical cache families saved on refs/heads/main by:
 // - .github/workflows/ci.yml
 // - .github/workflows/native.yml
+// - .github/workflows/bench.yml
 // - .github/workflows/host-packages.yml
 // When adding a new cache key prefix on main, add its family pattern here in
 // the same pull request so scheduled cleanup retains it.
 export const ACTIVE_MAIN_FAMILY_PATTERNS = [
   /^v0-rust-links-.+$/,
-  /^v0-rust-native-.+$/,
+  /^v0-rust-native-dev-v1-.+$/,
+  /^v0-rust-native-bench-linux-v1(?:$|-.+)$/,
+  /^v0-rust-native-release-x86_64-pc-windows-msvc(?:$|-.+)$/,
   /^v0-rust-host-link-.+$/,
   /^npm-(?:Linux|macOS|Windows)$/,
   /^npm-mobile-(?:Linux|macOS|Windows)$/,

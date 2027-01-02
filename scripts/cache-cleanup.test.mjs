@@ -40,20 +40,25 @@ test("cacheFamily groups active Rust, npm, and host-runtime keys and drops retir
     "v0-rust-links-a1b2c3d4",
   );
   assert.equal(
-    cacheFamily("v0-rust-native-core-v2-11223344-55667788"),
-    "v0-rust-native-core-v2-11223344",
+    cacheFamily("v0-rust-native-dev-v1-11223344-55667788"),
+    "v0-rust-native-dev-v1-11223344",
+  );
+  // Distinct platform envHash stays in a separate logical family.
+  assert.equal(
+    cacheFamily("v0-rust-native-dev-v1-99887766-55667788"),
+    "v0-rust-native-dev-v1-99887766",
   );
   assert.equal(
-    cacheFamily("v0-rust-native-desktop-macOS-v2-11223344-55667788"),
-    "v0-rust-native-desktop-macOS-v2",
+    cacheFamily("v0-rust-native-bench-linux-v1-bench-11223344-55667788"),
+    "v0-rust-native-bench-linux-v1-bench",
   );
   assert.equal(
-    cacheFamily("v0-rust-native-desktop-Windows-v2-11223344-55667788"),
-    "v0-rust-native-desktop-Windows-v2",
+    cacheFamily("v0-rust-native-bench-linux-v1-bench-99887766-55667788"),
+    "v0-rust-native-bench-linux-v1-bench",
   );
   assert.equal(
-    cacheFamily("v0-rust-native-desktop-linux-11223344-55667788"),
-    "v0-rust-native-desktop-linux",
+    cacheFamily("v0-rust-native-bench-linux-v1-11223344-55667788"),
+    "v0-rust-native-bench-linux-v1",
   );
   assert.equal(
     cacheFamily(
@@ -105,11 +110,11 @@ test("cacheFamily groups active Rust, npm, and host-runtime keys and drops retir
 test("isActiveMainFamily allowlists only current workflow cache families", () => {
   for (const active of [
     "v0-rust-links-a1b2c3d4",
-    "v0-rust-native-core-v2-11223344",
-    "v0-rust-native-desktop-macOS-v2",
-    "v0-rust-native-desktop-Windows-v2",
-    "v0-rust-native-desktop-linux",
+    "v0-rust-native-dev-v1-11223344",
+    "v0-rust-native-bench-linux-v1-bench",
+    "v0-rust-native-bench-linux-v1",
     "v0-rust-native-release-x86_64-pc-windows-msvc",
+    "v0-rust-native-release-x86_64-pc-windows-msvc-11223344",
     "v0-rust-host-link-x86_64-unknown-linux-musl",
     "npm-Linux",
     "npm-macOS",
@@ -126,6 +131,10 @@ test("isActiveMainFamily allowlists only current workflow cache families", () =>
   for (const retired of [
     "v0-rust-check-a1b2c3d4",
     "v0-rust-tauri-linux-11223344",
+    "v0-rust-native-core-v2-11223344",
+    "v0-rust-native-desktop-macOS-v2",
+    "v0-rust-native-desktop-Windows-v2",
+    "v0-rust-native-desktop-linux",
     "playwright-Linux-chromium-1.63.0",
     "npm-fedora:42-Linux",
     "npm-almalinux:10-Linux",
@@ -152,13 +161,25 @@ test("retains newest entry of active families and prunes older superseded genera
     }),
     makeCache({
       id: 20,
-      key: "v0-rust-native-desktop-macOS-v2-99887766-aaaaaaaa",
+      key: "v0-rust-native-dev-v1-11223344-aaaaaaaa",
       created_at: isoAgo(1 * 60 * 60 * 1000),
       last_accessed_at: isoAgo(1 * 60 * 60 * 1000),
     }),
     makeCache({
       id: 19,
-      key: "v0-rust-native-desktop-macOS-v2-11223344-bbbbbbbb",
+      key: "v0-rust-native-dev-v1-11223344-bbbbbbbb",
+      created_at: isoAgo(3 * 60 * 60 * 1000),
+      last_accessed_at: isoAgo(2 * 60 * 60 * 1000),
+    }),
+    makeCache({
+      id: 25,
+      key: "v0-rust-native-bench-linux-v1-bench-99887766-aaaaaaaa",
+      created_at: isoAgo(1 * 60 * 60 * 1000),
+      last_accessed_at: isoAgo(1 * 60 * 60 * 1000),
+    }),
+    makeCache({
+      id: 24,
+      key: "v0-rust-native-bench-linux-v1-bench-11223344-bbbbbbbb",
       created_at: isoAgo(3 * 60 * 60 * 1000),
       last_accessed_at: isoAgo(2 * 60 * 60 * 1000),
     }),
@@ -181,16 +202,17 @@ test("retains newest entry of active families and prunes older superseded genera
     plan.toDelete.map((item) => ({ id: item.entry.id, reason: item.reason })),
     [
       { id: 9, reason: "superseded" },
+      { id: 24, reason: "superseded" },
       { id: 19, reason: "superseded" },
       { id: 29, reason: "superseded" },
     ],
   );
-  assert.equal(plan.stats.superseded, 3);
+  assert.equal(plan.stats.superseded, 4);
   assert.equal(plan.stats.retired, 0);
   assert.equal(plan.stats.stale, 0);
 });
 
-test("prunes all entries of retired Tauri, Playwright, and container npm families past MIN_AGE_MS", () => {
+test("prunes all entries of retired Tauri, Playwright, container npm, and legacy native core/desktop families past MIN_AGE_MS", () => {
   const caches = [
     makeCache({
       id: 101,
@@ -212,6 +234,18 @@ test("prunes all entries of retired Tauri, Playwright, and container npm familie
     }),
     makeCache({
       id: 104,
+      key: "v0-rust-native-dev-v1-11223344-55667788",
+      created_at: isoAgo(1 * MS_PER_DAY),
+      last_accessed_at: isoAgo(1 * 60 * 60 * 1000),
+    }),
+    makeCache({
+      id: 105,
+      key: "v0-rust-native-core-v2-11223344-55667788",
+      created_at: isoAgo(1 * MS_PER_DAY),
+      last_accessed_at: isoAgo(1 * 60 * 60 * 1000),
+    }),
+    makeCache({
+      id: 106,
       key: "v0-rust-native-desktop-linux-11223344-55667788",
       created_at: isoAgo(1 * MS_PER_DAY),
       last_accessed_at: isoAgo(1 * 60 * 60 * 1000),
@@ -225,9 +259,11 @@ test("prunes all entries of retired Tauri, Playwright, and container npm familie
       { id: 103, reason: "retired" },
       { id: 102, reason: "retired" },
       { id: 101, reason: "retired" },
+      { id: 105, reason: "retired" },
+      { id: 106, reason: "retired" },
     ],
   );
-  assert.equal(plan.stats.retired, 3);
+  assert.equal(plan.stats.retired, 5);
   assert.equal(plan.stats.stale, 0);
   assert.equal(plan.stats.superseded, 0);
 });
