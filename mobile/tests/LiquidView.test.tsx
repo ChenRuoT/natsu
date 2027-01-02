@@ -1,8 +1,9 @@
 import { act, createRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CircleButton } from "@/ui/CircleButton";
 import { GlassBlurTarget, LiquidView } from "@/ui/LiquidView";
-import type { View } from "react-native";
+import type { AccessibilityState, View } from "react-native";
 
 const runtime = vi.hoisted(() => ({
   os: "android",
@@ -11,6 +12,12 @@ const runtime = vi.hoisted(() => ({
     blurMethod?: string;
     intensity?: number;
     style?: unknown[];
+  },
+  pressable: null as null | {
+    accessibilityLabel?: string;
+    accessibilityRole?: string;
+    accessibilityState?: AccessibilityState;
+    disabled?: boolean;
   },
 }));
 vi.mock("expo-blur", () => ({
@@ -35,8 +42,14 @@ vi.mock("react-native", () => ({
       return runtime.os;
     },
   },
-  StyleSheet: { hairlineWidth: 1 },
-  Pressable: () => null,
+  StyleSheet: { hairlineWidth: 1, create: <T,>(styles: T) => styles },
+  Pressable: (props: NonNullable<typeof runtime.pressable> & { children?: ReactNode }) => {
+    runtime.pressable = props;
+    return <button>{props.children}</button>;
+  },
+}));
+vi.mock("@/ui/Icon", () => ({
+  Icon: () => null,
 }));
 vi.mock("react-native-reanimated", () => ({
   default: {
@@ -47,6 +60,7 @@ vi.mock("react-native-reanimated", () => ({
   useAnimatedStyle: () => ({}),
 }));
 vi.mock("@/ui/theme", () => ({
+  useColors: () => ({ accent: "#459cf7" }),
   useScheme: () => "dark",
   withAlpha: (color: string, alpha: number) => `${color}:${alpha}`,
   themedStyles: (fn: (colors: { surface: string }) => object) => () =>
@@ -58,6 +72,7 @@ beforeEach(() => {
     globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
   ).IS_REACT_ACT_ENVIRONMENT = true;
   runtime.os = "android";
+  runtime.pressable = null;
   root = createRoot(document.createElement("div"));
 });
 afterEach(() => act(() => root.unmount()));
@@ -103,4 +118,53 @@ it("preserves the untargeted fallback and iOS blur settings", () => {
   );
   expect(runtime.blur.blurMethod).toBeUndefined();
   expect(runtime.blur.blurTarget).toBeUndefined();
+});
+
+it("merges accessibilityState with disabled and busy on interactive LiquidView", () => {
+  act(() =>
+    root.render(
+      <LiquidView
+        onPress={() => {}}
+        accessibilityLabel="Filter"
+        accessibilityState={{ selected: true }}
+        disabled
+        busy
+      >
+        <span>Filter</span>
+      </LiquidView>,
+    ),
+  );
+  expect(runtime.pressable?.accessibilityRole).toBe("button");
+  expect(runtime.pressable?.accessibilityLabel).toBe("Filter");
+  expect(runtime.pressable?.accessibilityState).toEqual({
+    selected: true,
+    disabled: true,
+    busy: true,
+  });
+});
+
+it("forwards selected state from CircleButton through LiquidView when on is provided", () => {
+  act(() =>
+    root.render(<CircleButton icon="filter" label="Filter" on={true} onPress={() => {}} />),
+  );
+  expect(runtime.pressable?.accessibilityLabel).toBe("Filter");
+  expect(runtime.pressable?.accessibilityState).toEqual({
+    selected: true,
+    disabled: false,
+  });
+
+  act(() =>
+    root.render(<CircleButton icon="filter" label="Filter" on={false} onPress={() => {}} />),
+  );
+  expect(runtime.pressable?.accessibilityState).toEqual({
+    selected: false,
+    disabled: false,
+  });
+
+  act(() =>
+    root.render(<CircleButton icon="settings" label="Settings" onPress={() => {}} />),
+  );
+  expect(runtime.pressable?.accessibilityState).toEqual({
+    disabled: false,
+  });
 });

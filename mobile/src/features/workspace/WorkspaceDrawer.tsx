@@ -309,6 +309,7 @@ export function WorkspaceDrawer() {
               ref={searchInput}
               value={query}
               onChangeText={setQuery}
+              accessibilityLabel={t("workspace.workspaceDrawer.searchPlaceholder")}
               placeholder={t("workspace.workspaceDrawer.searchPlaceholder")}
               placeholderTextColor={colors.muted}
               keyboardAppearance={useScheme()}

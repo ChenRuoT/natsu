@@ -15,6 +15,7 @@ import {
   Pressable,
   Platform,
   StyleSheet,
+  type AccessibilityState,
   type View,
   type ViewProps,
   type StyleProp,
@@ -137,6 +138,7 @@ export function LiquidView({
   triggerRef,
   accessibilityLabel,
   accessibilityLiveRegion,
+  accessibilityState,
   pressedScale = 1.05,
   haptics = true,
   borderRadius = 999,
@@ -155,6 +157,7 @@ export function LiquidView({
   triggerRef?: RefObject<View | null>;
   accessibilityLabel?: string;
   accessibilityLiveRegion?: ViewProps["accessibilityLiveRegion"];
+  accessibilityState?: AccessibilityState;
   /** Scale while pressed. */
   pressedScale?: number;
   haptics?: boolean;
@@ -246,7 +249,11 @@ export function LiquidView({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityLiveRegion={accessibilityLiveRegion}
-      accessibilityState={busy === undefined ? { disabled } : { disabled, busy }}
+      accessibilityState={{
+        ...accessibilityState,
+        disabled,
+        ...(busy !== undefined ? { busy } : {}),
+      }}
       disabled={disabled}
       hitSlop={4}
       onPressIn={() => {

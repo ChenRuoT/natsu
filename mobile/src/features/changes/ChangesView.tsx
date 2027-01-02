@@ -672,12 +672,7 @@ const FileChange = memo(function FileChange({
     <View style={[styles.cardRow, last && styles.cardBottom]}>
       <View style={first ? styles.cardDivider : styles.divider} />
       {/* Laid out like the SessionCard in the drawer. */}
-      <Pressable
-        accessibilityRole="button"
-        disabled={!openable}
-        onPress={() => onPress(file)}
-        style={({ pressed }) => [styles.fileRow, pressed && styles.fileRowPressed]}
-      >
+      <View style={styles.fileRow}>
         <Pressable
           accessibilityRole="checkbox"
           accessibilityLabel={staged ? t("changes.changesView.unstageFile", { name }) : t("changes.changesView.stageFile", { name })}
@@ -692,7 +687,13 @@ const FileChange = memo(function FileChange({
             <Icon name="minus" size={13} color={colors.content} />
           ) : null}
         </Pressable>
-        <View style={styles.fileText}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !openable }}
+          disabled={!openable}
+          onPress={() => onPress(file)}
+          style={({ pressed }) => [styles.fileText, pressed && styles.fileRowPressed]}
+        >
           <View style={styles.cardLine}>
             {/* The explorer's file-type icon, as on the Files page and desktop. */}
             <View style={styles.typeIcon}>
@@ -721,8 +722,8 @@ const FileChange = memo(function FileChange({
               {STATUS_LETTER[file.status]}
             </Text>
           </View>
-        </View>
-      </Pressable>
+        </Pressable>
+      </View>
     </View>
   );
 });

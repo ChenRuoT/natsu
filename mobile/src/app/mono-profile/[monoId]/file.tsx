@@ -142,6 +142,7 @@ export default function MonoFileScreen() {
         // own; a tap anywhere below the text still lands in the editor.
         <Pressable
           accessible={false}
+          accessibilityRole="none"
           onPress={() => input.current?.focus()}
           style={[styles.editor, { marginTop: headerHeight }]}
         >
@@ -153,6 +154,7 @@ export default function MonoFileScreen() {
             autoCorrect={false}
             autoCapitalize="sentences"
             textAlignVertical="top"
+            accessibilityLabel={t(TITLE_KEYS[file])}
             placeholder={t(PLACEHOLDER_KEYS[file])}
             placeholderTextColor={colors.muted}
             keyboardAppearance={scheme}

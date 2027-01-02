@@ -26,6 +26,7 @@ export function CircleButton({
     <LiquidView
       onPress={onPress ?? (() => {})}
       accessibilityLabel={label}
+      accessibilityState={on !== undefined ? { selected: on } : undefined}
       borderRadius={size / 2}
       innerStyle={size === SIZE ? styles.surface : { width: size, height: size }}
     >

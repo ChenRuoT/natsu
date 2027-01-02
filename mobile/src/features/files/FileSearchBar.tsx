@@ -64,6 +64,7 @@ export function FileSearchBar({
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           autoFocus={autoFocus}
+          accessibilityLabel={placeholder ?? t("files.fileSearchBar.placeholder")}
           placeholder={placeholder ?? t("files.fileSearchBar.placeholder")}
           placeholderTextColor={colors.muted}
           returnKeyType="search"

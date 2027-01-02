@@ -299,6 +299,7 @@ function Card({
               ? t("sessions.finishedSessions.stackedLabel", { count })
               : t("sessions.finishedSessions.cardLabel", { title: session.title })
           }
+          accessibilityState={{ disabled: !open && index > 0 }}
           accessibilityActions={[{ name: "longpress", label: t("sessions.finishedSessions.putAway") }]}
           onAccessibilityAction={({ nativeEvent }) => {
             if (nativeEvent.actionName === "longpress") onLongPress();

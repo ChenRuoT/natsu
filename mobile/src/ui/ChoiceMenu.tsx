@@ -62,6 +62,7 @@ export function ChoiceMenu({
         ref={triggerRef}
         accessibilityRole="button"
         accessibilityLabel={label}
+        accessibilityState={{ disabled: !!disabled }}
         disabled={disabled}
         style={style}
         onPress={() => setOpen(true)}

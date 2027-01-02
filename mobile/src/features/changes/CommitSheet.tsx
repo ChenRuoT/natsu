@@ -325,6 +325,7 @@ export function CommitSheet({
                   onChangeText={setMessage}
                   editable={hasFiles && !busy}
                   multiline
+                  accessibilityLabel={t("changes.commitSheet.messagePlaceholder")}
                   placeholder={hasFiles ? t("changes.commitSheet.messagePlaceholder") : t("changes.commitSheet.nothingToCommit")}
                   placeholderTextColor={colors.muted}
                   keyboardAppearance={scheme}

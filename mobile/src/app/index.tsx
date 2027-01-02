@@ -52,6 +52,7 @@ function WorkspaceIndex() {
           {t("app.index.emptySubtitle")}
         </Text>
         <Pressable
+          accessibilityRole="button"
           style={styles.primary}
           onPress={() => router.push("/settings")}
         >

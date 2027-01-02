@@ -312,6 +312,7 @@ export function SessionToolbar({
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              accessibilityState={{ disabled: !name.trim() }}
               disabled={!name.trim()}
               style={styles.dialogButton}
               onPress={() => {

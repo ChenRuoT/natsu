@@ -327,7 +327,12 @@ function UserMessage({
           </Text>
         ) : null}
         {overflows ? (
-          <Pressable onPress={() => setExpanded((value) => !value)} hitSlop={8}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            onPress={() => setExpanded((value) => !value)}
+            hitSlop={8}
+          >
             <Text style={styles.showMore}>
               {expanded
                 ? t("sessions.transcriptTurn.showLess")
