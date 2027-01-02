@@ -542,7 +542,7 @@ impl FileEditor {
             self.selection.dismiss();
         }
         if let Some(media) = &self.media {
-            media.update(cx, |m, _| m.set_visible(visible));
+            media.update(cx, |m, cx| m.set_visible(visible, cx));
         }
         if visible && !was {
             self.disk_stamp = None;
@@ -652,6 +652,7 @@ impl FileEditor {
                     Ok(Document::Image {
                         bytes,
                         format,
+                        display_format,
                         width,
                         height,
                         original_size,
@@ -661,40 +662,60 @@ impl FileEditor {
                             return;
                         }
                         let byte_size = original_size;
-                        let file_format = if format == "tiff" { "avif" } else { format };
-                        let format = match format {
-                            "jpeg" => ImageFormat::Jpeg,
-                            "webp" => ImageFormat::Webp,
-                            "gif" => ImageFormat::Gif,
-                            "bmp" => ImageFormat::Bmp,
-                            "ico" => ImageFormat::Ico,
-                            "tiff" => ImageFormat::Tiff,
-                            _ => ImageFormat::Png,
+                        let image_format = match format {
+                            "png" => Some(ImageFormat::Png),
+                            "jpeg" => Some(ImageFormat::Jpeg),
+                            "webp" => Some(ImageFormat::Webp),
+                            "gif" => Some(ImageFormat::Gif),
+                            "bmp" => Some(ImageFormat::Bmp),
+                            "ico" => Some(ImageFormat::Ico),
+                            "tiff" => Some(ImageFormat::Tiff),
+                            _ => None,
                         };
-                        let image = Arc::new(Image::from_bytes(format, bytes));
-                        if this
-                            .image
-                            .as_ref()
-                            .is_some_and(|old| old.id() == image.id())
-                        {
-                            return;
+                        if let Some(image_format) = image_format {
+                            let image = Arc::new(Image::from_bytes(image_format, bytes));
+                            if this
+                                .image
+                                .as_ref()
+                                .is_some_and(|old| old.id() == image.id())
+                            {
+                                return;
+                            }
+                            this.media = Some(cx.new(|cx| {
+                                media::MediaPreview::image(
+                                    this.path.clone(),
+                                    image.clone(),
+                                    width,
+                                    height,
+                                    byte_size,
+                                    display_format,
+                                    cx,
+                                )
+                            }));
+                            this.image = Some(image);
+                        } else {
+                            let detail = if format == "avif" {
+                                tr("AVIF images aren’t supported on this platform yet.")
+                            } else {
+                                tr("This image format isn’t supported on this platform.")
+                            };
+                            this.media = Some(cx.new(|cx| {
+                                media::MediaPreview::unsupported_image(
+                                    this.path.clone(),
+                                    width,
+                                    height,
+                                    byte_size,
+                                    display_format,
+                                    detail,
+                                    cx,
+                                )
+                            }));
+                            this.image = None;
                         }
-                        this.media = Some(cx.new(|cx| {
-                            media::MediaPreview::image(
-                                this.path.clone(),
-                                image.clone(),
-                                width,
-                                height,
-                                byte_size,
-                                file_format,
-                                cx,
-                            )
-                        }));
                         this.media_events = this
                             .media
                             .as_ref()
                             .map(|media| cx.subscribe(media, Self::media_event));
-                        this.image = Some(image);
                         this.dirty = false;
                         this.clear_disk_change();
                         cx.emit(FileEvent::Dirty);
@@ -745,7 +766,7 @@ impl FileEditor {
                             }));
                         }
                         if let Some(media) = &this.media {
-                            media.update(cx, |m, _| m.set_visible(this.visible));
+                            media.update(cx, |m, cx| m.set_visible(this.visible, cx));
                             this.media_events = Some(cx.subscribe(media, Self::media_event));
                         }
                         this.document = None;
@@ -1620,6 +1641,33 @@ impl gpui::Render for FileEditor {
                 }
                 if let Some(media) = &this.media {
                     media.update(cx, |m, cx| m.zoom_key(event, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &crate::shell::ZoomIn, _, cx| {
+                if let Some(media) = &this.media
+                    && media.read(cx).is_canvas()
+                {
+                    media.update(cx, |m, cx| m.zoom_in(cx));
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &crate::shell::ZoomOut, _, cx| {
+                if let Some(media) = &this.media
+                    && media.read(cx).is_canvas()
+                {
+                    media.update(cx, |m, cx| m.zoom_out(cx));
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &crate::shell::ResetZoom, _, cx| {
+                if let Some(media) = &this.media
+                    && media.read(cx).is_canvas()
+                {
+                    media.update(cx, |m, cx| m.reset_zoom(cx));
+                } else {
+                    cx.propagate();
                 }
             }))
             .on_action(cx.listener(|this, _: &Save, _, cx| this.save(cx)))

@@ -1,10 +1,10 @@
-use std::{borrow::Cow, sync::LazyLock};
+use std::{borrow::Cow, os::windows::ffi::OsStrExt, sync::LazyLock};
 
 use anyhow::Result;
 use collections::FxHashMap;
 use itertools::Itertools;
 use windows::Win32::{
-    Foundation::{HANDLE, HGLOBAL},
+    Foundation::{HANDLE, HGLOBAL, POINT},
     System::{
         DataExchange::{
             CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
@@ -14,9 +14,9 @@ use windows::Win32::{
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
         Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT},
     },
-    UI::Shell::{DragQueryFileW, HDROP},
+    UI::Shell::{DROPFILES, DragQueryFileW, HDROP},
 };
-use windows::core::{Owned, PCWSTR};
+use windows::core::{BOOL, Owned, PCWSTR};
 
 use gpui::{
     ClipboardEntry, ClipboardItem, ClipboardString, ExternalPaths, Image, ImageFormat, hash,
@@ -67,7 +67,27 @@ fn get_clipboard_data(format: u32) -> Option<LockedGlobal> {
     LockedGlobal::lock(global)
 }
 
+fn is_supported_entry(entry: &ClipboardEntry) -> bool {
+    match entry {
+        ClipboardEntry::String(_) | ClipboardEntry::Image(_) => true,
+        ClipboardEntry::ExternalPaths(paths) => {
+            !paths.paths().is_empty()
+                && paths.paths().iter().all(|path| {
+                    let mut wide = path.as_os_str().encode_wide();
+                    let Some(first) = wide.next() else {
+                        return false;
+                    };
+                    first != 0 && wide.all(|unit| unit != 0)
+                })
+        }
+    }
+}
+
 pub(crate) fn write_to_clipboard(item: ClipboardItem) {
+    if item.entries().is_empty() || !item.entries().iter().all(is_supported_entry) {
+        return;
+    }
+
     let Some(_clip) = ClipboardGuard::open() else {
         return;
     };
@@ -78,7 +98,7 @@ pub(crate) fn write_to_clipboard(item: ClipboardItem) {
             match entry {
                 ClipboardEntry::String(string) => write_string(string)?,
                 ClipboardEntry::Image(image) => write_image(image)?,
-                ClipboardEntry::ExternalPaths(_) => {}
+                ClipboardEntry::ExternalPaths(paths) => write_files(paths)?,
             }
         }
         Ok(())
@@ -217,6 +237,33 @@ fn write_image(item: &Image) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn write_files(paths: &ExternalPaths) -> Result<()> {
+    let header_size = std::mem::size_of::<DROPFILES>();
+    let header = DROPFILES {
+        pFiles: header_size as u32,
+        pt: POINT { x: 0, y: 0 },
+        fNC: BOOL(0),
+        fWide: BOOL(1),
+    };
+    let mut wide_paths = Vec::new();
+    for path in paths.paths() {
+        wide_paths.extend(path.as_os_str().encode_wide());
+        wide_paths.push(0);
+    }
+    wide_paths.push(0);
+
+    let mut buffer =
+        Vec::with_capacity(header_size + wide_paths.len() * std::mem::size_of::<u16>());
+    let header_bytes = unsafe {
+        std::slice::from_raw_parts(&header as *const DROPFILES as *const u8, header_size)
+    };
+    buffer.extend_from_slice(header_bytes);
+    for unit in wide_paths {
+        buffer.extend_from_slice(&unit.to_le_bytes());
+    }
+    set_clipboard_bytes(&buffer, CF_HDROP.0 as u32)
 }
 
 fn convert_to_png(bytes: &[u8], format: ImageFormat) -> Option<Vec<u8>> {

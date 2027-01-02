@@ -51,8 +51,8 @@ impl MediaPreview {
         this
     }
 
-    pub(super) fn is_canvas(&self) -> bool {
-        self.image.is_some() || self.decoded.is_some()
+    pub(in crate::file_editor) fn is_canvas(&self) -> bool {
+        !self.failed && (self.image.is_some() || self.decoded.is_some())
     }
 
     pub(super) fn page_title(&self) -> String {
