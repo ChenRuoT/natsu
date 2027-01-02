@@ -114,6 +114,7 @@ pub enum Document {
     Image {
         bytes: Vec<u8>,
         format: &'static str,
+        display_format: &'static str,
         width: u32,
         height: u32,
         original_size: usize,
@@ -311,6 +312,7 @@ fn document_from_bytes(
             original_size: bytes.len(),
             bytes,
             format,
+            display_format: format,
             width,
             height,
         });

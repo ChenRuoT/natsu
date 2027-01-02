@@ -298,3 +298,144 @@ fn header_controls_are_keyboard_focusable_and_status_footer_reflects_tab_moves_f
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[gpui::test]
+fn zoom_actions_scale_active_image_tabs_and_propagate_for_text_tabs(cx: &mut TestAppContext) {
+    struct WorkspaceHost {
+        editor: Entity<FileEditor>,
+        workspace_zooms: usize,
+    }
+    impl gpui::Render for WorkspaceHost {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .key_context("Workspace")
+                .on_action(cx.listener(|this, _: &crate::shell::ZoomIn, _, _| {
+                    this.workspace_zooms += 1;
+                }))
+                .on_action(cx.listener(|this, _: &crate::shell::ZoomOut, _, _| {
+                    this.workspace_zooms += 1;
+                }))
+                .on_action(cx.listener(|this, _: &crate::shell::ResetZoom, _, _| {
+                    this.workspace_zooms += 1;
+                }))
+                .child(self.editor.clone())
+        }
+    }
+
+    let tmp = std::env::temp_dir();
+    let img_path = tmp.join(format!("natsu-zoom-test-{}.png", std::process::id()));
+    let txt_path = tmp.join(format!("natsu-zoom-test-{}.txt", std::process::id()));
+    std::fs::write(&img_path, include_bytes!("../../assets/natsu.png")).unwrap();
+    std::fs::write(&txt_path, "hello world\n").unwrap();
+
+    cx.update(|cx| {
+        crate::input::bind(cx);
+        cx.set_global(crate::settings::Preferences::default());
+    });
+
+    // 1. Image tab intercepts ZoomIn / ZoomOut / ResetZoom without propagating.
+    let img_window = cx.update(|cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            let git = cx.new(|cx| ProjectGit::new(tmp.to_string_lossy().into_owned(), cx));
+            let editor =
+                cx.new(|cx| FileEditor::new(img_path.to_string_lossy().into_owned(), git, cx));
+            cx.new(|_| WorkspaceHost {
+                editor,
+                workspace_zooms: 0,
+            })
+        })
+        .unwrap()
+    });
+    cx.run_until_parked();
+    img_window
+        .update(cx, |host, w, cx| {
+            let focus = host.editor.read(cx).focus.clone();
+            w.focus(&focus, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let visual = &mut gpui::VisualTestContext::from_window(img_window.into(), cx);
+    visual.dispatch_action(crate::shell::ZoomIn);
+    visual.run_until_parked();
+    img_window
+        .read_with(visual, |host, cx| {
+            assert_eq!(host.workspace_zooms, 0);
+            let media = host.editor.read(cx).media.as_ref().unwrap().read(cx);
+            assert!(media.is_canvas());
+            assert!(media.zoom().is_some());
+        })
+        .unwrap();
+    visual.dispatch_action(crate::shell::ResetZoom);
+    visual.run_until_parked();
+    img_window
+        .read_with(visual, |host, cx| {
+            assert_eq!(host.workspace_zooms, 0);
+            let media = host.editor.read(cx).media.as_ref().unwrap().read(cx);
+            assert_eq!(media.zoom(), None);
+        })
+        .unwrap();
+
+    // 2. Text tab propagates ZoomIn to Workspace.
+    let txt_window = cx.update(|cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            let git = cx.new(|cx| ProjectGit::new(tmp.to_string_lossy().into_owned(), cx));
+            let editor =
+                cx.new(|cx| FileEditor::new(txt_path.to_string_lossy().into_owned(), git, cx));
+            cx.new(|_| WorkspaceHost {
+                editor,
+                workspace_zooms: 0,
+            })
+        })
+        .unwrap()
+    });
+    cx.run_until_parked();
+    txt_window
+        .update(cx, |host, w, cx| {
+            let focus = host.editor.read(cx).focus.clone();
+            w.focus(&focus, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let visual = &mut gpui::VisualTestContext::from_window(txt_window.into(), cx);
+    visual.dispatch_action(crate::shell::ZoomIn);
+    visual.run_until_parked();
+    txt_window
+        .read_with(visual, |host, _| {
+            assert_eq!(host.workspace_zooms, 1);
+        })
+        .unwrap();
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let avif_path = tmp.join(format!("natsu-avif-test-{}.avif", std::process::id()));
+        std::fs::write(
+            &avif_path,
+            b"\x00\x00\x00\x1cftypavif\x00\x00\x00\x00mif1avif",
+        )
+        .unwrap();
+        let avif_window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                let git = cx.new(|cx| ProjectGit::new(tmp.to_string_lossy().into_owned(), cx));
+                cx.new(|cx| FileEditor::new(avif_path.to_string_lossy().into_owned(), git, cx))
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        avif_window
+            .read_with(cx, |editor, cx| {
+                assert!(editor.image.is_none());
+                let media = editor
+                    .media
+                    .as_ref()
+                    .expect("avif should open MediaPreview")
+                    .read(cx);
+                assert!(!media.is_canvas());
+            })
+            .unwrap();
+        let _ = std::fs::remove_file(avif_path);
+    }
+
+    let _ = std::fs::remove_file(img_path);
+    let _ = std::fs::remove_file(txt_path);
+}

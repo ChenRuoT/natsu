@@ -7,8 +7,8 @@ use cocoa::{
         NSFilenamesPboardType, NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString,
         NSPasteboardTypeTIFF,
     },
-    base::{id, nil},
-    foundation::{NSArray, NSData, NSFastEnumeration, NSString},
+    base::{BOOL, id, nil},
+    foundation::{NSArray, NSData, NSFastEnumeration, NSString, NSURL},
 };
 use objc::{msg_send, rc::StrongPtr, runtime::Object, sel, sel_impl};
 use smallvec::SmallVec;
@@ -159,17 +159,16 @@ impl Pasteboard {
     pub fn write(&self, item: ClipboardItem) {
         unsafe {
             match item.entries.as_slice() {
-                [] => {
-                    // Writing an empty list of entries just clears the clipboard.
-                    self.inner.clearContents();
-                }
+                [] => {}
                 [ClipboardEntry::String(string)] => {
                     self.write_plaintext(string);
                 }
                 [ClipboardEntry::Image(image)] => {
                     self.write_image(image);
                 }
-                [ClipboardEntry::ExternalPaths(_)] => {}
+                [ClipboardEntry::ExternalPaths(paths)] => {
+                    self.write_files(paths);
+                }
                 _ => {
                     // Agus NB: We're currently only writing string entries to the clipboard when we have more than one.
                     //
@@ -182,10 +181,12 @@ impl Pasteboard {
                         text: String::new(),
                         metadata: None,
                     };
+                    let mut has_string = false;
 
                     for entry in item.entries {
                         match entry {
                             ClipboardEntry::String(text) => {
+                                has_string = true;
                                 combined.text.push_str(&text.text());
                                 if combined.metadata.is_none() {
                                     combined.metadata = text.metadata;
@@ -195,7 +196,9 @@ impl Pasteboard {
                         }
                     }
 
-                    self.write_plaintext(&combined);
+                    if has_string {
+                        self.write_plaintext(&combined);
+                    }
                 }
             }
         }
@@ -230,6 +233,29 @@ impl Pasteboard {
                 self.inner
                     .setData_forType(metadata_bytes, *self.metadata_type);
             }
+        }
+    }
+
+    unsafe fn write_files(&self, paths: &ExternalPaths) {
+        unsafe {
+            let urls: Vec<id> = paths
+                .paths()
+                .iter()
+                .filter_map(|path| {
+                    let path_str = path.to_str()?;
+                    if path_str.is_empty() {
+                        return None;
+                    }
+                    let url: id = NSURL::fileURLWithPath_(nil, ns_string(path_str));
+                    (url != nil).then_some(url)
+                })
+                .collect();
+            if urls.is_empty() {
+                return;
+            }
+            let array = NSArray::arrayWithObjects(nil, &urls);
+            self.inner.clearContents();
+            let _: BOOL = msg_send![*self.inner, writeObjects: array];
         }
     }
 
