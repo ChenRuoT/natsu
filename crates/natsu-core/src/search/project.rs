@@ -228,9 +228,14 @@ fn git_grep_capped(
     let mut result = SearchResult { matches, truncated };
     if !truncated && !cancel.load(Ordering::Acquire) {
         // Git's -I deliberately skips UTF-16, and the UTF-8 query cannot
-        // match GBK bytes. Ask Git only for candidate *paths* so that we
-        // keep its ignore rules and never walk an entire checkout in Rust.
-        let (paths, limited) = encoded_candidates(root, options, query, cancel)?;
+        // match GBK bytes. Probe UTF-16 BOM headers via `git ls-files` and
+        // run `-I` GBK grep only for non-ASCII queries so binary files are
+        // never full-scanned.
+        let (paths, limited) = match encoded_candidates(root, options, query, cancel) {
+            Some(found) => found,
+            None if cancel.load(Ordering::Acquire) => return Some(SearchResult::default()),
+            None => return None,
+        };
         encoded.extend(paths);
         result.truncated |= limited;
         if !encoded.is_empty() {
@@ -269,7 +274,75 @@ fn encoded_candidates(
     query: &str,
     cancel: &AtomicBool,
 ) -> Option<(Vec<String>, bool)> {
-    let mut patterns = b"\xff\xfe\n\xfe\xff\n".to_vec();
+    let specs = pathspecs(&options.include, &options.exclude);
+    let (mut paths, mut limited) = utf16_bom_candidates(root, &specs, cancel)?;
+    if cancel.load(Ordering::Acquire) {
+        return Some((Vec::new(), false));
+    }
+    let (gbk_paths, gbk_limited) = gbk_candidates(root, &specs, options.regex, query, cancel)?;
+    paths.extend(gbk_paths);
+    limited |= gbk_limited;
+    Some((paths, limited))
+}
+
+fn utf16_bom_candidates(
+    root: &Path,
+    specs: &[String],
+    cancel: &AtomicBool,
+) -> Option<(Vec<String>, bool)> {
+    let mut args = vec!["ls-files", "-co", "--exclude-standard", "-z", "--"];
+    args.extend(specs.iter().map(String::as_str));
+    let (raw, mut limited) =
+        crate::files::git_output_capped(root, &args, MAX_GIT_GREP_BYTES, Some(cancel))?;
+    let mut paths = Vec::new();
+    for entry in raw.split_inclusive(|b| *b == 0) {
+        if cancel.load(Ordering::Acquire) {
+            return Some((Vec::new(), false));
+        }
+        let Some(path_bytes) = entry.strip_suffix(&[0]) else {
+            continue;
+        };
+        let Ok(path_str) = std::str::from_utf8(path_bytes) else {
+            continue;
+        };
+        let relative = crate::scm::path_to_js(Path::new(path_str));
+        if !Path::new(&relative)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+        {
+            continue;
+        }
+        let full_path = root.join(&relative);
+        let meta = match std::fs::symlink_metadata(&full_path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                limited = true;
+                continue;
+            }
+        };
+        if !meta.is_file() || meta.len() < 2 {
+            continue;
+        }
+        let mut bom = [0u8; 2];
+        match std::fs::File::open(&full_path).and_then(|mut file| read_up_to(&mut file, &mut bom)) {
+            Ok(2) if bom == [0xff, 0xfe] || bom == [0xfe, 0xff] => paths.push(relative),
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => limited = true,
+        }
+    }
+    Some((paths, limited))
+}
+
+fn gbk_candidates(
+    root: &Path,
+    specs: &[String],
+    regex: bool,
+    query: &str,
+    cancel: &AtomicBool,
+) -> Option<(Vec<String>, bool)> {
+    let mut patterns = Vec::new();
     // One non-ASCII character suffices for a literal. For a regex include
     // alternatives as well. The actual match is always checked after decoding.
     for ch in query.chars().filter(|ch| !ch.is_ascii()) {
@@ -279,15 +352,17 @@ fn encoded_candidates(
             patterns.extend_from_slice(&bytes);
             patterns.push(b'\n');
         }
-        if !options.regex || patterns.len() >= 500 {
+        if !regex || patterns.len() >= 500 {
             break;
         }
     }
-    let specs = pathspecs(&options.include, &options.exclude);
+    if patterns.is_empty() {
+        return Some((Vec::new(), false));
+    }
     let mut args = vec![
         "grep",
         "--untracked",
-        "-a",
+        "-I",
         "-l",
         "-z",
         "-F",
@@ -309,6 +384,20 @@ fn encoded_candidates(
         .map(|s| crate::scm::path_to_js(Path::new(s)))
         .collect();
     Some((paths, limited))
+}
+
+fn read_up_to(file: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
+    use std::io::Read;
+    let mut total = 0;
+    while total < buf.len() {
+        match file.read(&mut buf[total..]) {
+            Ok(0) => break,
+            Ok(read) => total += read,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(total)
 }
 
 fn read_until(bytes: &[u8], delimiter: u8) -> Option<(&[u8], usize)> {
@@ -365,23 +454,51 @@ impl SearchResult {
         if !meta.is_file() {
             return true;
         }
+        const PROBE_BYTES: usize = 8192;
         let oversized = meta.len() > MAX_TEXT_BYTES as u64;
-        // A large binary can contain the UTF-16 signature anywhere. Inspect
-        // its prefix before deciding whether we skipped a possible text hit.
-        let limit = if oversized {
-            8192
-        } else {
-            MAX_TEXT_BYTES as u64 + 1
+        let Ok(mut handle) = std::fs::File::open(&file.path) else {
+            self.truncated = true;
+            return true;
         };
         let mut bytes = Vec::new();
-        if std::fs::File::open(&file.path)
-            .and_then(|f| f.take(limit).read_to_end(&mut bytes))
+        if oversized || encoded_only {
+            // Inspect an 8 KiB prefix first so oversized or mistakenly queued
+            // binary files are rejected without reading MAX_TEXT_BYTES.
+            if handle
+                .by_ref()
+                .take(PROBE_BYTES as u64)
+                .read_to_end(&mut bytes)
+                .is_err()
+            {
+                self.truncated = true;
+                return true;
+            }
+            let looks_text = bytes.starts_with(b"\xff\xfe")
+                || bytes.starts_with(b"\xfe\xff")
+                || !bytes.contains(&0);
+            if oversized {
+                self.truncated |= looks_text;
+                return true;
+            }
+            if encoded_only && !looks_text {
+                return true;
+            }
+            if bytes.len() == PROBE_BYTES {
+                let remaining = (MAX_TEXT_BYTES + 1 - bytes.len()) as u64;
+                if handle.take(remaining).read_to_end(&mut bytes).is_err() {
+                    self.truncated = true;
+                    return true;
+                }
+            }
+        } else if handle
+            .take(MAX_TEXT_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
             .is_err()
         {
             self.truncated = true;
             return true;
         }
-        if oversized || bytes.len() > MAX_TEXT_BYTES {
+        if bytes.len() > MAX_TEXT_BYTES {
             self.truncated |= bytes.starts_with(b"\xff\xfe")
                 || bytes.starts_with(b"\xfe\xff")
                 || !bytes.contains(&0);
@@ -711,5 +828,146 @@ mod tests {
             find_with_matcher("café é!", &line_matcher(&opts, "é").unwrap(), true),
             Some(6)
         );
+    }
+
+    #[test]
+    fn git_encoded_candidates_skips_binaries_deleted_tracked_files_and_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "--quiet"]);
+
+        let gbk_needle = encoding_rs::GBK.encode("中文").0.into_owned();
+        // Large pseudo-random binary files containing UTF-16 BOM markers, NULs,
+        // and GBK byte sequences inside the payload (not at offset 0).
+        for idx in 0..4u8 {
+            let mut bin = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, idx];
+            bin.extend_from_slice(b"\xff\xfe");
+            bin.extend_from_slice(b"\xfe\xff");
+            bin.extend_from_slice(&gbk_needle);
+            bin.extend_from_slice(b"needle\0");
+            bin.resize(64 * 1024, idx.wrapping_mul(37).wrapping_add(1));
+            std::fs::write(root.join(format!("asset_{idx}.bin")), &bin).unwrap();
+        }
+
+        // UTF-16LE (> 8 KiB to exercise the two-stage read in scan_text) and UTF-16BE.
+        let padding = "x".repeat(5000);
+        let le_text = format!("{padding}\n前缀中文 needle\n");
+        let be_text = "前缀中文 needle\n";
+        let encode_utf16 = |text: &str, little: bool| -> Vec<u8> {
+            "\u{feff}"
+                .encode_utf16()
+                .chain(text.encode_utf16())
+                .flat_map(|u| {
+                    if little {
+                        u.to_le_bytes()
+                    } else {
+                        u.to_be_bytes()
+                    }
+                })
+                .collect()
+        };
+        std::fs::write(root.join("le.txt"), encode_utf16(&le_text, true)).unwrap();
+        std::fs::write(root.join("be.txt"), encode_utf16(be_text, false)).unwrap();
+        std::fs::write(
+            root.join("gbk.txt"),
+            encoding_rs::GBK.encode("前缀中文 needle\n").0,
+        )
+        .unwrap();
+
+        // Ignored UTF-16 and GBK files must stay excluded.
+        std::fs::write(root.join(".gitignore"), "ignored_*.txt\n").unwrap();
+        std::fs::write(
+            root.join("ignored_le.txt"),
+            encode_utf16("前缀中文 needle\n", true),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("ignored_gbk.txt"),
+            encoding_rs::GBK.encode("前缀中文 needle\n").0,
+        )
+        .unwrap();
+
+        // Tracked file deleted from working tree (still present in Git index).
+        let deleted = root.join("deleted.txt");
+        std::fs::write(&deleted, encode_utf16("needle\n", true)).unwrap();
+        git(root, &["add", "asset_0.bin", "be.txt", "deleted.txt"]);
+        std::fs::remove_file(&deleted).unwrap();
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("le.txt"), root.join("link_le.txt")).unwrap();
+        }
+
+        let cancel = AtomicBool::new(false);
+
+        // Pure ASCII query: only UTF-16 BOM files are candidates; 0 binary false positives.
+        let (ascii_candidates, ascii_limited) =
+            encoded_candidates(root, &options("needle"), "needle", &cancel).unwrap();
+        assert!(!ascii_limited);
+        let ascii_set: BTreeSet<_> = ascii_candidates.into_iter().collect();
+        assert_eq!(
+            ascii_set,
+            BTreeSet::from(["be.txt".to_string(), "le.txt".to_string()])
+        );
+
+        // Non-ASCII query: UTF-16 BOM files + GBK file; still 0 binary false positives.
+        let (cjk_candidates, cjk_limited) =
+            encoded_candidates(root, &options("中文"), "中文", &cancel).unwrap();
+        assert!(!cjk_limited);
+        let cjk_set: BTreeSet<_> = cjk_candidates.into_iter().collect();
+        assert_eq!(
+            cjk_set,
+            BTreeSet::from([
+                "be.txt".to_string(),
+                "gbk.txt".to_string(),
+                "le.txt".to_string(),
+            ])
+        );
+
+        // Full search finds exact matches with truncated == false.
+        let found_cjk = search_project(root, &options("中文"), &cancel).unwrap();
+        assert!(!found_cjk.truncated);
+        let found_files: BTreeSet<_> = found_cjk
+            .matches
+            .iter()
+            .map(|m| (m.relative.as_str(), m.line, m.column))
+            .collect();
+        assert_eq!(
+            found_files,
+            BTreeSet::from([("be.txt", 1, 3), ("gbk.txt", 1, 3), ("le.txt", 2, 3)])
+        );
+
+        let found_ascii = search_project(root, &options("needle"), &cancel).unwrap();
+        assert!(!found_ascii.truncated);
+        assert_eq!(found_ascii.matches.len(), 3);
+
+        // Include/exclude pathspecs filter both UTF-16 BOM and GBK candidates.
+        let mut filtered = options("中文");
+        filtered.exclude = Some("be.txt".into());
+        let found_filtered = search_project(root, &filtered, &cancel).unwrap();
+        assert!(!found_filtered.truncated);
+        let filtered_files: BTreeSet<_> = found_filtered
+            .matches
+            .iter()
+            .map(|m| m.relative.as_str())
+            .collect();
+        assert_eq!(filtered_files, BTreeSet::from(["gbk.txt", "le.txt"]));
+
+        // Direct scan_text encoded_only pre-check rejects binary files cleanly.
+        let bin_file = ProjectFile {
+            path: crate::scm::path_to_js(&root.join("asset_0.bin")),
+            relative: "asset_0.bin".into(),
+            name: "asset_0.bin".into(),
+        };
+        let mut direct = SearchResult::default();
+        assert!(direct.scan_text(
+            &bin_file,
+            &line_matcher(&options("needle"), "needle").unwrap(),
+            false,
+            true,
+            &cancel,
+        ));
+        assert!(!direct.truncated);
+        assert!(direct.matches.is_empty());
     }
 }
