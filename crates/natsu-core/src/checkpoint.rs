@@ -1433,10 +1433,9 @@ fn run_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     checked_output(&mut git_command(root, args))
 }
 
-/// Run a Git command with `input` written to stdin concurrently with reading
+/// Run `command` with `input` written to stdin concurrently with reading
 /// stdout/stderr so large batches cannot deadlock OS pipe buffers.
-fn run_git_stdin(root: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>, String> {
-    let mut command = git_command(root, args);
+fn checked_output_stdin(command: &mut Command, input: &[u8]) -> Result<Vec<u8>, String> {
     command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -1463,6 +1462,10 @@ fn run_git_stdin(root: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>, St
         Ok(Err(error)) => Err(error.to_string()),
         Err(_) => Err("Failed to write Git command stdin".into()),
     }
+}
+
+fn run_git_stdin(root: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>, String> {
+    checked_output_stdin(&mut git_command(root, args), input)
 }
 
 /// Keep CLI path arguments well below the Windows 32 KB `CreateProcess` limit.
@@ -1687,46 +1690,123 @@ fn overlay_baseline(
 ) -> Result<String, String> {
     let index =
         PrivateIndex(std::env::temp_dir().join(format!("natsu-checkpoint-{}", unique_id())));
-    let run = |args: &[&str]| {
-        checked_output(
-            git_command(root, args)
-                .env("GIT_INDEX_FILE", &index.0)
-                .env("GIT_AUTHOR_NAME", "Natsu")
-                .env("GIT_AUTHOR_EMAIL", "checkpoint@natsu.local")
-                .env("GIT_COMMITTER_NAME", "Natsu")
-                .env("GIT_COMMITTER_EMAIL", "checkpoint@natsu.local"),
-        )
+    let cmd = |args: &[&str]| {
+        let mut command = git_command(root, args);
+        command
+            .env("GIT_INDEX_FILE", &index.0)
+            .env("GIT_AUTHOR_NAME", "Natsu")
+            .env("GIT_AUTHOR_EMAIL", "checkpoint@natsu.local")
+            .env("GIT_COMMITTER_NAME", "Natsu")
+            .env("GIT_COMMITTER_EMAIL", "checkpoint@natsu.local");
+        command
     };
+    let run = |args: &[&str]| checked_output(&mut cmd(args));
+    let run_stdin = |args: &[&str], input: &[u8]| checked_output_stdin(&mut cmd(args), input);
     run(&["read-tree", fresh])?;
-    for (relative, _) in files.iter().filter(|(_, blob)| blob.is_none()) {
-        run(&["update-index", "--force-remove", "--", relative])?;
-    }
-    // Unlike the other arguments, `--cacheinfo` takes a path from the top of
-    // the repository, and the workspace can be a folder inside it.
-    let prefix =
-        String::from_utf8(run(&["rev-parse", "--show-prefix"])?).map_err(|e| e.to_string())?;
-    let prefix = prefix.trim_end_matches(['\r', '\n']);
+
+    let mut remove_stdin = Vec::new();
     for (relative, blob) in files {
-        let Some(blob) = blob else { continue };
-        if let Err(error) = run(&[
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            &format!("{},{},{prefix}{relative}", blob.mode, blob.oid),
-        ]) {
-            // A file that is not part of the pending work, because the user kept
-            // or added it, can need the place as a folder or as a file. It
-            // stays, so this one cannot be put back and is no longer pending.
-            let listed = run(&["ls-files", "--cached", "-z", "--", top_folder(relative)])?;
-            if !listed
-                .split(|byte| *byte == 0)
-                .filter_map(|path| std::str::from_utf8(path).ok())
-                .any(|other| is_below(other, relative) || is_below(relative, other))
-            {
-                return Err(error);
+        if blob.is_none() {
+            if relative.as_bytes().contains(&0) {
+                return Err("Invalid checkpoint path".into());
             }
+            remove_stdin.extend_from_slice(relative.as_bytes());
+            remove_stdin.push(0);
         }
     }
+    if !remove_stdin.is_empty() {
+        run_stdin(
+            &["update-index", "--force-remove", "-z", "--stdin"],
+            &remove_stdin,
+        )?;
+    }
+
+    let restore: Vec<(&str, &Blob)> = files
+        .iter()
+        .filter_map(|(relative, blob)| blob.as_ref().map(|blob| (relative.as_str(), blob)))
+        .collect();
+    if !restore.is_empty() {
+        // Unlike `--force-remove`, `--index-info` takes paths from the top of
+        // the repository, and the workspace can be a folder inside it.
+        let prefix = if root.join(".git").exists() {
+            String::new()
+        } else {
+            String::from_utf8(run(&["rev-parse", "--show-prefix"])?)
+                .map_err(|e| e.to_string())?
+                .trim_end_matches(['\r', '\n'])
+                .to_string()
+        };
+        if prefix.as_bytes().contains(&0) {
+            return Err("Invalid checkpoint path".into());
+        }
+
+        // A file that is not part of the pending work, because the user kept
+        // or added it, can need the place as a folder or as a file. Because
+        // `update-index --index-info` overwrites D/F conflicts instead of
+        // rejecting them, pre-filter against the current index paths so
+        // non-carried entries stay and conflicting carried entries are skipped.
+        let listed = run(&["ls-files", "--cached", "-z"])?;
+        let mut existing_files: HashSet<&[u8]> = HashSet::new();
+        let mut existing_dirs: HashSet<&[u8]> = HashSet::new();
+        for path in listed
+            .split(|byte| *byte == 0)
+            .filter(|path| !path.is_empty())
+        {
+            existing_files.insert(path);
+            for (idx, &byte) in path.iter().enumerate() {
+                if byte == b'/' {
+                    existing_dirs.insert(&path[..idx]);
+                }
+            }
+        }
+
+        let mut index_info = Vec::new();
+        for (relative, blob) in restore {
+            let rel_bytes = relative.as_bytes();
+            if existing_dirs.contains(rel_bytes)
+                || rel_bytes
+                    .iter()
+                    .enumerate()
+                    .any(|(idx, &byte)| byte == b'/' && existing_files.contains(&rel_bytes[..idx]))
+            {
+                continue;
+            }
+            if rel_bytes.is_empty() || rel_bytes.contains(&0) {
+                return Err("Invalid checkpoint path".into());
+            }
+            if blob.mode.is_empty()
+                || !blob.mode.bytes().all(|byte| byte.is_ascii_digit())
+                || blob.mode.bytes().all(|byte| byte == b'0')
+            {
+                return Err("Invalid checkpoint blob mode".into());
+            }
+            if !(blob.oid.len() == 40 || blob.oid.len() == 64)
+                || !blob.oid.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err("Invalid checkpoint blob oid".into());
+            }
+
+            index_info.extend_from_slice(blob.mode.as_bytes());
+            index_info.push(b' ');
+            index_info.extend_from_slice(blob.oid.as_bytes());
+            index_info.push(b'\t');
+            index_info.extend_from_slice(prefix.as_bytes());
+            index_info.extend_from_slice(rel_bytes);
+            index_info.push(0);
+
+            existing_files.insert(rel_bytes);
+            for (idx, &byte) in rel_bytes.iter().enumerate() {
+                if byte == b'/' {
+                    existing_dirs.insert(&rel_bytes[..idx]);
+                }
+            }
+        }
+
+        if !index_info.is_empty() {
+            run_stdin(&["update-index", "-z", "--index-info"], &index_info)?;
+        }
+    }
+
     let durable = [
         "-c",
         "core.fsync=objects,reference",
@@ -1752,16 +1832,6 @@ fn overlay_baseline(
     ]
     .concat())?;
     Ok(commit.trim().to_string())
-}
-
-fn top_folder(relative: &str) -> &str {
-    relative.split('/').next().unwrap_or(relative)
-}
-
-/// Whether `path` needs `folder` to be a folder.
-fn is_below(path: &str, folder: &str) -> bool {
-    path.strip_prefix(folder)
-        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 fn changes(root: &Path, turn: &RecordedTurn) -> Result<Vec<Change>, String> {
