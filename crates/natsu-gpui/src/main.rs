@@ -23,6 +23,7 @@ mod context_meter;
 mod conversation;
 #[cfg(debug_assertions)]
 mod dev_reload;
+mod dictation;
 mod diff_view;
 mod editor_analysis;
 mod editor_scrollbar;
@@ -456,6 +457,9 @@ fn main() {
         std::process::exit(code);
     }
     let cli_args: Vec<_> = std::env::args().skip(1).collect();
+    if cli_args.first().is_some_and(|arg| arg == "--check-voice") {
+        std::process::exit(if conversation::voice::check() { 0 } else { 1 });
+    }
     if cli_args
         .first()
         .is_some_and(|arg| arg == "--version" || arg == "-V")

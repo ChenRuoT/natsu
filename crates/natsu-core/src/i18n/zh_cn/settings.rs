@@ -1,6 +1,60 @@
 //! Chinese text for the settings screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("Setup guide", "设置指南"),
+    ("Restore original dictation", "恢复听写原文"),
+    ("Speech model installed.", "语音模型已安装。"),
+    ("Installation failed. Check the network, archive checksum and destination folder.", "安装失败。请检查网络、压缩包校验值和目标文件夹。"),
+    ("Global vocabulary", "全局词表"),
+    ("Project vocabulary", "项目词表"),
+    ("Install the Windows speech runtime first. See the voice setup guide.", "请先按照语音设置指南安装 Windows 语音运行环境。"),
+    ("Downloading and verifying", "正在获取并校验"),
+    ("Installed locally. Chinese and English are detected automatically.", "已安装到本机，自动识别中文和英文。"),
+    ("Download from GitHub", "从 GitHub 下载"),
+    ("Import archive", "导入压缩包"),
+    ("X-ASR · 134 MB · k2-fsa/sherpa-onnx · SHA-256 verified", "X-ASR · 134 MB · k2-fsa/sherpa-onnx · SHA-256 校验"),
+    ("Speech model", "语音模型"),
+    ("Use local project terms", "使用本地项目术语"),
+    ("Restore identifier casing from project names, the current branch, top-level files and package.json.", "根据项目名称、当前分支、顶层文件和 package.json 恢复标识符大小写。"),
+    ("Vocabulary", "词表"),
+    ("Invalid vocabulary. Use one replacement per line, up to 32 KB.", "词表格式有误。每行一条替换规则，词表上限为 32 KB。"),
+    ("Local dictation", "本地听写"),
+    ("Audio stays on this computer. Enter one rule per line, e.g. SQLite = sql lite | s q light. Prefix with # to disable. Project rules override global rules.", "音频仅在本机处理。每行一条规则，例如 SQLite = sql lite | s q light。行首加 # 可禁用。项目词表优先于全局词表。"),
+    ("Chat: Toggle dictation", "聊天：开始或结束听写"),
+    (
+        "Check the local dictation runtime and model paths.",
+        "请检查本地听写运行环境和模型路径。",
+    ),
+    (
+        "Check the dictation runtime and reimport the verified model.",
+        "请检查听写运行环境，并重新导入已校验的模型。",
+    ),
+    (
+        "Check the default microphone, Windows microphone access and other audio apps.",
+        "请检查默认麦克风、Windows 麦克风权限及其他音频应用的占用情况。",
+    ),
+    (
+        "Dictation failed. Your draft is unchanged.",
+        "听写失败，草稿未更改。",
+    ),
+    ("No speech detected.", "未检测到语音。"),
+    (
+        "Draft or selection changed. Dictation cancelled.",
+        "草稿或选区已更改，已取消听写。",
+    ),
+    ("Undo dictation", "撤销听写"),
+    ("Start local dictation", "开始本地听写"),
+    ("Starting dictation", "正在启动听写"),
+    ("Loading speech libraries", "正在加载语音运行库"),
+    ("Checking speech model", "正在校验语音模型"),
+    ("Loading speech model", "正在加载语音模型"),
+    ("Opening microphone", "正在打开麦克风"),
+    (
+        "Timed out. Click the microphone to retry.",
+        "已超时。请点击麦克风重试。",
+    ),
+    ("Recording", "录音中"),
+    ("Transcribing", "正在转写"),
     // Worktree removal guard (worktree_management/lifecycle.rs).
     (
         "This working copy is starting a process or being deleted. Try again when it finishes.",

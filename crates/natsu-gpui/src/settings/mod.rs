@@ -3,6 +3,8 @@
 //! breadcrumb, search and actions the inset layout puts in its title bar.
 mod charts;
 mod data;
+#[cfg(windows)]
+mod dictation;
 mod keymap;
 #[cfg(test)]
 mod layout_tests;
@@ -229,6 +231,8 @@ impl SliderKind {
 
 pub(crate) struct SettingsView {
     pub(crate) section: Section,
+    #[cfg(windows)]
+    voice_settings: dictation::Panel,
     prefs: Preferences,
     notification_state: notification_preferences::State,
     ctx: SettingsContext,
@@ -439,6 +443,8 @@ impl SettingsView {
             discovery: data::Discovery::default(),
             discovery_loading: false,
             discovery_task: None,
+            #[cfg(windows)]
+            voice_settings: Default::default(),
             selected_project,
             provider_scope: "global".into(),
             mcp_filter: "all".into(),

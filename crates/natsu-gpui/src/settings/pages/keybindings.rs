@@ -13,6 +13,13 @@ pub(crate) struct Binding {
     pub fixed: bool,
 }
 pub(crate) const BINDINGS: &[Binding] = &[
+    #[cfg(windows)]
+    Binding {
+        command: "Chat: Toggle dictation",
+        keys: "⌃⇧M",
+        when: "Composer",
+        fixed: false,
+    },
     Binding {
         command: "App: Settings",
         keys: "⌘,",
@@ -409,6 +416,7 @@ impl SettingsView {
         let query = self.keybinding_query.trim().to_lowercase();
         let rows: Vec<_> = BINDINGS
             .iter()
+            .filter(|r| r.command != "Chat: Toggle dictation" || crate::dictation::available())
             // Linux has no global shortcut for Quick Composer yet.
             .filter(|r| {
                 cfg!(any(target_os = "macos", target_os = "windows"))

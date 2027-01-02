@@ -247,6 +247,8 @@ impl SettingsView {
         vec![
             self.group(None, true, tr("Transcript"), None, None, transcript),
             self.group(None, false, tr("Composer"), None, None, composer),
+            #[cfg(windows)]
+            self.dictation_group(cx),
             self.group(None, false, tr("Editor"), None, None, editor),
             self.group(None, false, tr("Code review"), None, None, review),
             self.group(None, false, tr("Extras"), None, None, extras),

@@ -30,6 +30,9 @@ impl Conversation {
     }
 
     pub(super) fn send_composer(&mut self, alternate: bool, cx: &mut Context<Self>) {
+        if self.voice.active() {
+            return;
+        }
         let text = self.input.read(cx).content.to_string();
         if !self.busy
             && !self.is_remote()

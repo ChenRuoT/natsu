@@ -24,6 +24,7 @@ mod response_menu;
 #[cfg(test)]
 mod submission_tests;
 mod title;
+pub(crate) mod voice;
 mod workspace_intent;
 mod worktree_naming;
 use crate::{
@@ -144,6 +145,7 @@ pub(crate) struct OpenWorktreeSettings;
 pub(crate) struct OpenSessionChanges(pub(crate) crate::review::ReviewTab);
 pub(crate) struct ContinueInTerminal(pub(crate) i64);
 pub(crate) struct Conversation {
+    voice: voice::State,
     find: Option<find::State>,
     editing_last_turn: edit_last_turn::State,
     btw: Option<Entity<btw::Btw>>,
@@ -610,6 +612,7 @@ impl Conversation {
         });
         let draft_observation = cx.observe(&input, |this, input, cx| {
             let content = input.read(cx).content.clone();
+            this.voice.draft_changed(&content, cx);
             let folder = natsu_core::composer::consume_command(&content, "add-to-folder");
             if folder.is_none() {
                 this.folder_selected = false;
@@ -715,6 +718,7 @@ impl Conversation {
             review,
             _review_events: review_events,
             _review_observation: review_observation,
+            voice: voice::State::default(),
             input,
             completion,
             _completion_event: completion_event,
@@ -3787,6 +3791,10 @@ impl Conversation {
                 div()
                     .id("composer-box")
                     .debug_selector(|| "composer-box".into())
+                    .when(self.voice.enabled, |d| {
+                        d.capture_key_down(cx.listener(Self::voice_key))
+                            .capture_key_up(cx.listener(Self::voice_release))
+                    })
                     .capture_action(cx.listener(|this, _: &input::Paste, _, cx| {
                         if this.paste_attachments(cx) {
                             cx.stop_propagation();
@@ -3819,10 +3827,12 @@ impl Conversation {
                             .pb(px(14.))
                             .child(self.completion.clone()),
                     )
+                    .children(self.voice_bar(cx))
                     .child(
                         div()
                             .debug_selector(|| "composer-toolbar".into())
                             .flex()
+                            .when(self.voice.active(), |d| d.hidden())
                             .items_center()
                             .gap_1()
                             .px_2()
@@ -3946,6 +3956,7 @@ impl Conversation {
                                             .child(icon("chevron-down", 12.)),
                                     ),
                             )
+                            .children(self.voice_buttons(cx))
                             .child(self.action(has_value, window, cx)),
                     )
                     .children(self.attachment_drop_overlay(12.)),
@@ -4909,6 +4920,7 @@ impl Render for Conversation {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // A moved chat must dispatch focus and transcript events in its new window.
         if self.bound_window != Some(window.window_handle()) {
+            self.voice.run_reset();
             self.bound_window = Some(window.window_handle());
             self._input_focus = None;
             self.response_events = None;
@@ -4917,7 +4929,10 @@ impl Render for Conversation {
             let focus = self.input.focus_handle(cx);
             self._input_focus = Some([
                 cx.on_focus(&focus, window, |_, _, cx| cx.notify()),
-                cx.on_blur(&focus, window, |_, _, cx| cx.notify()),
+                cx.on_blur(&focus, window, |this, _, cx| {
+                    this.voice.run_reset();
+                    cx.notify();
+                }),
             ]);
         }
         if self.response_events.is_none() {
@@ -5595,7 +5610,7 @@ mod menu_tests {
             .unwrap();
     }
 
-    fn conversation(cx: &mut TestAppContext) -> WindowHandle<Conversation> {
+    pub(super) fn conversation(cx: &mut TestAppContext) -> WindowHandle<Conversation> {
         let store = Store::open(Path::new(":memory:")).unwrap();
         let summary = store.create("claude", "/work/natsu").unwrap();
         let store = Arc::new(Mutex::new(store));
