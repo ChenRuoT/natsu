@@ -7,6 +7,11 @@ import type { Turn } from "@/features/workspace/types";
 
 const scrollToEnd = vi.hoisted(() => vi.fn());
 const jump = vi.hoisted(() => ({ visible: { set: vi.fn() }, setTarget: vi.fn() }));
+const renderCounts = vi.hoisted(() => ({
+  row: new Map<string, number>(),
+  turn: new Map<string, number>(),
+}));
+const sharedValues = vi.hoisted(() => [] as { get: () => number; set: ReturnType<typeof vi.fn> }[]);
 const native = vi.hoisted(() => ({
   replyY:300,
   cover: { lift: 0, measuring: false },
@@ -33,9 +38,10 @@ const rowHeight = (turn: Turn) => 100 + (turn.items.length - 1) * 40;
 vi.mock("react-native", async () => {
   const { forwardRef, useImperativeHandle, useLayoutEffect } = await import("react");
   type Layout = { nativeEvent: { layout: { height: number } } };
-  const View = ({ children, onLayout }: {
+  const View = ({ children, onLayout, style }: {
     children?: ReactNode;
     onLayout?: (event: Layout) => void;
+    style?: { minHeight?: number };
   }) => {
     useLayoutEffect(() => {
       // The row's turn, under whatever providers wrap it.
@@ -45,7 +51,7 @@ vi.mock("react-native", async () => {
       const turn = node?.props?.turn;
       onLayout?.({ nativeEvent: { layout: { height: turn ? rowHeight(turn) : 100 } } });
     }, [children, onLayout]);
-    return <div>{children}</div>;
+    return <div data-min-height={style?.minHeight}>{children}</div>;
   };
   const FlatList = forwardRef((props: ListProps, ref) => {
     listProps = props;
@@ -87,7 +93,9 @@ vi.mock("react-native-reanimated", async () => {
   useDerivedValue: (compute: () => number) => ({ get: compute }),
     useSharedValue: (initial: number) => useState(() => {
       let value = initial;
-      return { get: () => value, set: (next: number) => { value = next; } };
+      const sv = { get: () => value, set: vi.fn((next: number) => { value = next; }) };
+      sharedValues.push(sv);
+      return sv;
     })[0],
     withTiming: (value: number) => value,
   };
@@ -109,20 +117,26 @@ vi.mock("@/features/sessions/SessionErrorSheet", () => ({
   }) => isPresented ? <button data-sheet onClick={onDismiss}>{message}</button> : null,
 }));
 vi.mock("@/features/sessions/TranscriptTurn", () => ({
-  TranscriptOpened: ({ children, value }: { children?: ReactNode; value: boolean }) =>
-    <div data-animate={value}>{children}</div>,
+  TranscriptOpened: ({ children, value }: { children?: ReactNode; value: boolean }) => {
+    const turn = (children as ReactElement<{ turn?: Turn }> | undefined)?.props?.turn;
+    if (turn) renderCounts.row.set(turn.id, (renderCounts.row.get(turn.id) ?? 0) + 1);
+    return <div data-animate={value}>{children}</div>;
+  },
   TranscriptTurn: ({ turn, onError, readTarget }: {
     readTarget?: { ref: { current: unknown } };
     turn: Turn; onError: (item: Turn["items"][number]) => void;
-  }) => <span ref={node => {
-    if (readTarget) readTarget.ref.current = node && {
-      measureInWindow:(cb:(x:number,y:number,width:number,height:number)=>void) => cb(0,native.replyY,400,70),
-    };
-  }}>{turn.id}{turn.items.map((item) =>
-    item.type === "notice" && item.error
-      ? <button key={item.id} data-notice={item.id} onClick={() => onError(item)}>View details</button>
-      : null,
-  )}</span>,
+  }) => {
+    renderCounts.turn.set(turn.id, (renderCounts.turn.get(turn.id) ?? 0) + 1);
+    return <span ref={node => {
+      if (readTarget) readTarget.ref.current = node && {
+        measureInWindow:(cb:(x:number,y:number,width:number,height:number)=>void) => cb(0,native.replyY,400,70),
+      };
+    }}>{turn.id}{turn.items.map((item) =>
+      item.type === "notice" && item.error
+        ? <button key={item.id} data-notice={item.id} onClick={() => onError(item)}>View details</button>
+        : null,
+    )}</span>;
+  },
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
@@ -178,6 +192,9 @@ describe("transcript anchoring", () => {
     frameId = 0;
     frames = new Map();
     scrollToEnd.mockClear();
+    renderCounts.row.clear();
+    renderCounts.turn.clear();
+    sharedValues.length = 0;
     native.scrollTo.mockClear();
     native.dismissKeyboard.mockClear();
     native.OS = "ios";
@@ -683,5 +700,141 @@ describe("transcript anchoring", () => {
     native.focused = true;
     render([failed]);
     expect(sheet()?.textContent).toBe("Failure latest");
+  });
+
+  it("skips historical TranscriptRow and TranscriptTurn renders across 20 tail streaming patches in a 30-turn conversation", () => {
+    native.OS = "android";
+    const loadOlder = vi.fn().mockResolvedValue(undefined);
+    const history: Turn[] = Array.from({ length: 29 }, (_, index) => ({
+      id: `turn-${index}`,
+      items: [
+        { type: "user", id: `u-${index}`, text: `Prompt ${index}` },
+        { type: "text", id: `r-${index}`, text: `Answer ${index}`, streaming: false },
+      ],
+    }));
+    const tailUser = { type: "user" as const, id: "u-29", text: "Explain memoization" };
+    const makeTail = (chunk: number): Turn => ({
+      id: "turn-29",
+      items: [
+        tailUser,
+        { type: "text", id: "r-29", text: `Chunk ${chunk}`, streaming: true },
+      ],
+    });
+
+    render([...history, makeTail(0)], true, undefined, loadOlder);
+    flushFrames();
+
+    const initialRenderItem = listProps.renderItem;
+    const slackSet = sharedValues[0].set;
+    renderCounts.row.clear();
+    renderCounts.turn.clear();
+    slackSet.mockClear();
+
+    for (let patch = 1; patch <= 20; patch += 1) {
+      render([...history, makeTail(patch)], true, undefined, loadOlder);
+      expect(listProps.renderItem).toBe(initialRenderItem);
+    }
+
+    for (const turn of history) {
+      expect(renderCounts.row.get(turn.id) ?? 0).toBe(0);
+      expect(renderCounts.turn.get(turn.id) ?? 0).toBe(0);
+    }
+    expect(renderCounts.row.get("turn-29")).toBe(20);
+    expect(renderCounts.turn.get("turn-29")).toBe(20);
+    // Same-height streaming patches must not dispatch redundant slack.set writes.
+    expect(slackSet).not.toHaveBeenCalled();
+
+    // When the tail turn's height actually changes, onRowLayout updates slack/blankSpace.
+    const beforeBlank = listProps.renderScrollComponent(listProps).props.blankSpace.get();
+    const tallerTail: Turn = {
+      id: "turn-29",
+      items: [
+        tailUser,
+        { type: "text", id: "r-29", text: "Chunk 20", streaming: true },
+        { type: "text", id: "r-29-extra", text: "More content", streaming: true },
+      ],
+    };
+    render([...history, tallerTail], true, undefined, loadOlder);
+    expect(slackSet).toHaveBeenCalledTimes(1);
+    const afterBlank = listProps.renderScrollComponent(listProps).props.blankSpace.get();
+    expect(afterBlank).toBe(beforeBlank - 40);
+  });
+
+  it("avoids scanning historical turns for read targets during streaming and still confirms when settled in viewport", () => {
+    native.OS = "android";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const read = { id: "r-29", confirm: vi.fn() };
+    const history: Turn[] = Array.from({ length: 29 }, (_, index) => ({
+      id: `turn-${index}`,
+      items: [
+        { type: "user", id: `u-${index}`, text: `Prompt ${index}` },
+        { type: "text", id: `r-${index}`, text: `Answer ${index}`, streaming: false },
+      ],
+    }));
+    const tailUser = { type: "user" as const, id: "u-29", text: "Latest question" };
+    const makeTail = (text: string, streaming: boolean): Turn => ({
+      id: "turn-29",
+      items: [
+        tailUser,
+        { type: "text", id: "r-29", text, streaming },
+      ],
+    });
+
+    render([...history, makeTail("Streaming...", true)], false, undefined, undefined, false, read);
+    flushFrames();
+    const totalHeight = 156 + 106 + 30 * 140 + 29 * 4;
+    act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y: totalHeight - 800 },
+      contentSize: { height: totalHeight },
+      layoutMeasurement: { height: 800 },
+    } }));
+
+    const someSpies = history.map((turn) => vi.spyOn(turn.items, "some"));
+    renderCounts.row.clear();
+    renderCounts.turn.clear();
+
+    // Settled reply at the tail matches immediately via findLast without scanning history.
+    native.replyY = 300;
+    render([...history, makeTail("Final answer", false)], false, undefined, undefined, false, read);
+    flushFrames();
+
+    for (const spy of someSpies) expect(spy).not.toHaveBeenCalled();
+    for (const turn of history) {
+      expect(renderCounts.row.get(turn.id) ?? 0).toBe(0);
+      expect(renderCounts.turn.get(turn.id) ?? 0).toBe(0);
+    }
+
+    act(() => vi.advanceTimersByTime(350));
+    expect(read.confirm).toHaveBeenCalledOnce();
+  });
+
+  it("holds the previous measured minHeight for two frames when a turn shrinks", () => {
+    const tailUser = { type: "user" as const, id: "u-1", text: "Run task" };
+    const expanded: Turn = {
+      id: "turn-1",
+      items: [
+        tailUser,
+        { type: "text", id: "work", text: "Working...", streaming: true },
+        { type: "text", id: "reply", text: "Draft", streaming: true },
+      ],
+    };
+    render([expanded], true);
+    flushFrames();
+
+    const rowWrapper = () => container.querySelector<HTMLDivElement>("[data-min-height]");
+    expect(rowWrapper()?.dataset.minHeight).toBe("0");
+
+    // Collapse the turn to fewer items (height shrinks from 180 to 100).
+    const collapsed: Turn = {
+      id: "turn-1",
+      items: [tailUser],
+    };
+    render([collapsed], true);
+    // In the same commit as the shorter turn, the row holds its previous 180px height.
+    expect(rowWrapper()?.dataset.minHeight).toBe("180");
+
+    // After two animation frames, the hold releases back to 0.
+    flushQueuedFrames();
+    expect(rowWrapper()?.dataset.minHeight).toBe("0");
   });
 });

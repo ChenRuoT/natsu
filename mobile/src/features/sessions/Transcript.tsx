@@ -1,5 +1,6 @@
 import { useIsFocused } from "expo-router";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -7,6 +8,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   ActivityIndicator,
@@ -62,6 +64,7 @@ const REVEAL_RISE = 10;
 /** A conversation that loads within this long shows no spinner at all. */
 const LOADING_AFTER = 250;
 const NO_TURNS: Turn[] = [];
+const keyExtractor = (turn: Turn) => turn.id;
 
 /**
  * Chat transcript with ChatGPT-style anchoring: the latest user message sits
@@ -135,19 +138,24 @@ export function Transcript({
   // The room under the anchored message, unclamped so a fold opening below it
   // can take from it frame by frame; the inset is what of it is left.
   const slack = useSharedValue(0);
+  const lastSlack = useRef<number | null>(null);
   const blankSpace = useDerivedValue(() => Math.max(0, slack.get()));
   // While a fold moves the room is the fold's to give and take, as rows'
   // layout reaches here frames behind it; the rows settle it once it stops.
   const moving = useRef(0);
-  const [, settleMotion] = useState(0);
+  const [motionSettled, settleMotion] = useState(0);
   const motion = useMemo(
     () => ({
       begin: () => {
         moving.current += 1;
+        lastSlack.current = null;
       },
       end: () => {
         moving.current -= 1;
-        if (moving.current === 0) settleMotion((count) => count + 1);
+        if (moving.current === 0) {
+          lastSlack.current = null;
+          settleMotion((count) => count + 1);
+        }
       },
     }),
     [],
@@ -214,12 +222,13 @@ export function Transcript({
       );
   const anchorTurn = turns[anchorIndex];
   const anchorUser = anchorTurn?.items.findLast((item) => item.type === "user");
+  const anchorUserText = anchorUser?.text;
   const anchorId = agent ? anchorTurn?.id : anchorUser?.id;
   const atEnd = useRef(true);
   const beforeKeyboard = useRef<boolean | null>(null);
   const previousLift = useRef(lift);
   const followRequested = useRef(false);
-  const previousAnchor = useRef({ id: anchorId, user: anchorUser, top, bottom });
+  const previousAnchor = useRef({ id: anchorId, userText: anchorUserText, top, bottom });
   const onContentInsetChange = useCallback((insets: { bottom: number }) => {
     contentInsetBottom.current = insets.bottom;
     updateLayout.current();
@@ -259,15 +268,18 @@ export function Transcript({
       if (height === undefined) return;
       belowHeight += height;
     }
-    if (moving.current === 0)
-      slack.set(
-        !anchored
-          ? Number.NEGATIVE_INFINITY
-          : viewportHeight.current -
-              (paddingTop - ANCHOR_LIFT) -
-              belowHeight -
-              paddingBottom,
-      );
+    if (moving.current === 0) {
+      const nextSlack = !anchored
+        ? Number.NEGATIVE_INFINITY
+        : viewportHeight.current -
+            (paddingTop - ANCHOR_LIFT) -
+            belowHeight -
+            paddingBottom;
+      if (nextSlack !== lastSlack.current) {
+        lastSlack.current = nextSlack;
+        slack.set(nextSlack);
+      }
+    }
 
     // A new conversation initially inherits the empty screen's header insets.
     // Wait for both native content layout and the bottom inset to catch up:
@@ -307,11 +319,16 @@ export function Transcript({
     });
   };
 
+  // Keep the latest layout closure reachable from stable row/inset callbacks.
+  useLayoutEffect(() => {
+    updateLayout.current = update;
+  });
+
   // Anchor once per user message, before layout callbacks run. The desktop
   // replaces a local pending message with a new ID; that is the same send,
   // rather than another message to scroll to. Replies and history keep its place.
+  const turnCount = turns.length;
   useLayoutEffect(() => {
-    updateLayout.current = update;
     // A retained scene can have a correctly positioned composer but a list
     // still at the old scroll offset. Follow only a reader who was at the
     // end before this transition. A drag during it always wins.
@@ -329,7 +346,7 @@ export function Transcript({
       !agent &&
       previous.id?.startsWith("pending:") &&
       !anchorId?.startsWith("pending:") &&
-      previous.user?.text === anchorUser?.text;
+      previous.userText === anchorUserText;
     // The first load opens in place; only later messages animate in.
     if (anchorId && previous.id && anchorId !== previous.id && !confirmedPending) {
       // Another device can start a turn while this reader is far up the
@@ -353,11 +370,27 @@ export function Transcript({
     } else if (!agent && anchoring.current && anchorIndex === 0 && (
       confirmedPending || top !== previous.top || bottom !== previous.bottom
     )) pendingScroll.current = "instant";
-    previousAnchor.current = { id: anchorId, user: anchorUser, top, bottom };
-    update();
-  });
+    previousAnchor.current = { id: anchorId, userText: anchorUserText, top, bottom };
+    updateLayout.current();
+  }, [
+    anchorId,
+    anchorUserText,
+    anchorIndex,
+    top,
+    bottom,
+    lift,
+    measuring,
+    focused,
+    settled,
+    agent,
+    measureComposer,
+    turnCount,
+    busy,
+    motionSettled,
+    cancelFollow,
+  ]);
 
-  const pageOlder = () => {
+  const pageOlder = useCallback(() => {
     if (!settled || !focused || hasOlder !== true || !loadOlder || paging.current) return;
     paging.current = true;
     dragged.current = false;
@@ -369,36 +402,40 @@ export function Transcript({
         paging.current = false;
         setLoadingOlder(false);
       });
-  };
+  }, [settled, focused, hasOlder, loadOlder]);
 
   // A short first page can fit without scrolling. Android then reports
   // onStartReached only during layout, before the initial scroll settles.
   // Include the control in the measured first row so anchoring still works.
   const earlierLabel = t(olderFailed ? "sessions.transcript.retryEarlier" : "sessions.transcript.earlier");
   const pagingDisabled = !settled || loadingOlder || hasOlder !== true;
-  const earlier = Platform.OS === "android" && hasOlder && loadOlder ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={earlierLabel}
-      accessibilityState={{ busy: loadingOlder, disabled: pagingDisabled }}
-      disabled={pagingDisabled}
-      onPress={pageOlder}
-      style={({ pressed }) => [styles.earlier, pressed && styles.pressed]}
-    >
-      {loadingOlder ? (
-        <ActivityIndicator color={colors.muted} />
-      ) : (
-        <Text style={{ color: hasOlder === "cached" ? colors.muted : colors.accent }}>{earlierLabel}</Text>
-      )}
-    </Pressable>
-  ) : null;
+  const earlier = useMemo(
+    () =>
+      Platform.OS === "android" && hasOlder && loadOlder ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={earlierLabel}
+          accessibilityState={{ busy: loadingOlder, disabled: pagingDisabled }}
+          disabled={pagingDisabled}
+          onPress={pageOlder}
+          style={({ pressed }) => [styles.earlier, pressed && styles.pressed]}
+        >
+          {loadingOlder ? (
+            <ActivityIndicator color={colors.muted} />
+          ) : (
+            <Text style={{ color: hasOlder === "cached" ? colors.muted : colors.accent }}>{earlierLabel}</Text>
+          )}
+        </Pressable>
+      ) : null,
+    [hasOlder, loadOlder, earlierLabel, loadingOlder, pagingDisabled, pageOlder, colors.muted, colors.accent],
+  );
 
-  const onRowLayout = (id: string, event: LayoutChangeEvent) => {
+  const onRowLayout = useCallback((id: string, event: LayoutChangeEvent) => {
     const height = Math.round(event.nativeEvent.layout.height);
     if (heights.current.get(id) === height) return;
     heights.current.set(id, height);
-    update();
-  };
+    updateLayout.current();
+  }, []);
 
   // The composer's scroll-to-end button: this list scrolls, the frame shows it.
   const jump = useJumpToEnd();
@@ -428,7 +465,20 @@ export function Transcript({
   const [tailVisible, setTailVisible] = useState(false);
   const viewport = useRef<View>(null);
   const reply = useRef<View>(null);
-  const target = useMemo(() => read ? { id: read.id, ref: reply } : undefined, [read]);
+  const readId = read?.id;
+  const target = useMemo(
+    () => (readId !== undefined ? { id: readId, ref: reply } : undefined),
+    [readId],
+  );
+  const readTargetTurnId = useMemo(
+    () =>
+      readId !== undefined
+        ? turns.findLast((turn) =>
+            turn.items.some((entry) => isReply(entry, readId)),
+          )?.id
+        : undefined,
+    [turns, readId],
+  );
   const offset = useRef(0);
   const reportedHeight = useRef(0);
   const reportPosition = (end: number, height: number, scrollInset?: number) => {
@@ -487,6 +537,36 @@ export function Transcript({
     });
   };
 
+  const renderItem = useCallback(
+    ({ item, index }: { item: Turn; index: number }) => (
+      <TranscriptRow
+        turn={item}
+        agent={agent}
+        onError={showError}
+        motion={motion}
+        slack={!agent && index >= anchorIndex ? slack : null}
+        onRowLayout={onRowLayout}
+        heightsRef={heights}
+        earlier={index === 0 ? earlier : null}
+        animateOnOpen={opened && (Platform.OS !== "android" || index === turnCount - 1)}
+        readTarget={item.id === readTargetTurnId ? target : undefined}
+      />
+    ),
+    [
+      agent,
+      showError,
+      motion,
+      anchorIndex,
+      slack,
+      onRowLayout,
+      earlier,
+      opened,
+      turnCount,
+      readTargetTurnId,
+      target,
+    ],
+  );
+
   return (
     <>
       {selectedError ? (
@@ -500,7 +580,7 @@ export function Transcript({
         <FlatList
           ref={list}
           data={turns}
-          keyExtractor={(turn) => turn.id}
+          keyExtractor={keyExtractor}
           renderScrollComponent={renderScrollComponent}
           onLayout={(event) => {
             viewportHeight.current = Math.round(
@@ -562,22 +642,7 @@ export function Transcript({
             update();
             follow();
           }}
-          renderItem={({ item, index }) => (
-            <HeldRow
-              turn={item}
-              height={heights.current.get(item.id) ?? 0}
-              motion={motion}
-              slack={!agent && index >= anchorIndex ? slack : null}
-              onLayout={(event) => onRowLayout(item.id, event)}
-              earlier={index === 0 ? earlier : null}
-            >
-              {/* A prepended page is history, even when it mounts after open. */}
-              <TranscriptOpened value={opened && (Platform.OS !== "android" || index === turns.length - 1)}>
-                <TranscriptTurn turn={item} agent={agent} onError={showError}
-                  readTarget={target && item.items.some(entry => isReply(entry, target.id)) ? target : undefined} />
-              </TranscriptOpened>
-            </HeldRow>
-          )}
+          renderItem={renderItem}
         />
       </Animated.View>
     </>
@@ -585,62 +650,83 @@ export function Transcript({
 }
 
 /**
- * A row that keeps its height for a moment as new content shrinks it, as when
- * a live turn folds its earlier work behind the status line. The anchored
- * message's blank space grows into the difference first, so the scroll view's
- * end never comes up past the reader and the message holds its place under
- * the header. A fold the reader taps shrinks it freely: that gives its room
- * back frame by frame on its own.
+ * A memoized transcript row that keeps its height for a moment as new content
+ * shrinks it, as when a live turn folds its earlier work behind the status
+ * line. The anchored message's blank space grows into the difference first, so
+ * the scroll view's end never comes up past the reader and the message holds
+ * its place under the header. A fold the reader taps shrinks it freely: that
+ * gives its room back frame by frame on its own.
  */
-function HeldRow({
+const TranscriptRow = memo(function TranscriptRow({
   turn,
-  height,
+  agent,
+  onError,
   motion,
   slack,
-  onLayout,
+  onRowLayout,
+  heightsRef,
   earlier,
-  children,
+  animateOnOpen,
+  readTarget,
 }: {
   turn: Turn;
-  /** Its height as last measured, held when new content lands. */
-  height: number;
+  agent?: TranscriptAgent;
+  onError: (notice: SessionErrorNotice) => void;
   motion: Omit<CollapseMotion, "slack">;
   slack: SharedValue<number> | null;
-  onLayout: (event: LayoutChangeEvent) => void;
+  onRowLayout: (id: string, event: LayoutChangeEvent) => void;
+  /** Last measured heights by turn ID, read when new content lands to hold height. */
+  heightsRef: RefObject<Map<string, number>>;
   earlier: ReactNode;
-  children: ReactNode;
+  animateOnOpen: boolean;
+  readTarget?: { id: string; ref: RefObject<View | null> };
 }) {
   // Held from the render new content lands in, so the hold is in place in the
   // same commit as the shorter rows; at rest, nothing is held.
   const [hold, setHold] = useState({ turn, height: 0 });
-  if (hold.turn !== turn) setHold({ turn, height });
+  if (hold.turn !== turn) {
+    // eslint-disable-next-line react-hooks/refs -- read last measured height synchronously so the hold lands in the same commit as shrinking content.
+    setHold({ turn, height: heightsRef.current.get(turn.id) ?? 0 });
+  }
   const release = useRef<number | null>(null);
   useEffect(() => () => {
     if (release.current !== null) cancelAnimationFrame(release.current);
   }, []);
   const context = useMemo(() => ({ ...motion, slack }), [motion, slack]);
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      onRowLayout(turn.id, event);
+      if (hold.height === 0 || release.current !== null) return;
+      // The blank space reaches the native inset on the UI thread; give
+      // it a frame to land before letting the row go.
+      release.current = requestAnimationFrame(() => {
+        release.current = requestAnimationFrame(() => {
+          release.current = null;
+          setHold((current) => ({ ...current, height: 0 }));
+        });
+      });
+    },
+    [hold.height, onRowLayout, turn.id],
+  );
   return (
-    <View style={{ minHeight: hold.height }}>
-      <View
-        onLayout={(event) => {
-          onLayout(event);
-          if (hold.height === 0 || release.current !== null) return;
-          // The blank space reaches the native inset on the UI thread; give
-          // it a frame to land before letting the row go.
-          release.current = requestAnimationFrame(() => {
-            release.current = requestAnimationFrame(() => {
-              release.current = null;
-              setHold((current) => ({ ...current, height: 0 }));
-            });
-          });
-        }}
-      >
+    <View style={hold.height === 0 ? styles.zeroMinHeight : { minHeight: hold.height }}>
+      <View onLayout={handleLayout}>
         {earlier}
-        <CollapseMotionContext value={context}>{children}</CollapseMotionContext>
+        <CollapseMotionContext value={context}>
+          {/* A prepended page is history, even when it mounts after open. */}
+          <TranscriptOpened value={animateOnOpen}>
+            <TranscriptTurn
+              turn={turn}
+              agent={agent}
+              onError={onError}
+              readTarget={readTarget}
+            />
+          </TranscriptOpened>
+        </CollapseMotionContext>
       </View>
     </View>
   );
-}
+});
 
 /**
  * A spinner in the middle of the transcript's space while a session's turns
@@ -700,5 +786,8 @@ const styles = StyleSheet.create({
   bottomAligned: {
     flexGrow: 1,
     justifyContent: "flex-end",
+  },
+  zeroMinHeight: {
+    minHeight: 0,
   },
 });
