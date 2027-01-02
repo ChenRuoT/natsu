@@ -55,6 +55,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 import { HostEngine } from "./engine";
 import {
   createHostWorktree,
+  discoverHostWorktrees,
   type HostWorktrees,
   hostWorktreeProbe,
   hostWorktrees,
@@ -428,7 +429,7 @@ it("caches only picker items within TTL, detects deleted directories, and invali
   expect(await resolveHostWorktreeAsync(cwd, tree.path)).toBe(tree.path);
 });
 
-it("deduplicates 20 concurrent resolveHostWorktreeAsync calls into a single probe while re-verifying subsequent calls", async () => {
+it("resolves linked worktrees with zero Git subprocesses and deduplicates concurrent discoverHostWorktrees probes", async () => {
   const { cwd } = createTestRepo("natsu-wt-cache-burst-");
   const root = (await hostWorktrees(cwd)).defaultRoot;
   cleanups.push(() => {
@@ -439,16 +440,33 @@ it("deduplicates 20 concurrent resolveHostWorktreeAsync calls into a single prob
   invalidateHostWorktreeCache();
 
   const probeSpy = vi.spyOn(hostWorktreeProbe, "list");
+  worktreeListProbe.listCalls = 0;
+  worktreeListProbe.active = true;
 
-  // Concurrent burst: 20 concurrent resolutions share 1 in-flight git worktree probe.
+  // Linked worktree resolution uses pure-filesystem ownership verification with 0 Git subprocesses.
   const burst = await Promise.all(
     Array.from({ length: 20 }, () => resolveHostWorktreeAsync(cwd, tree.path)),
   );
   expect(burst).toEqual(Array.from({ length: 20 }, () => tree.path));
+  expect(await resolveHostWorktreeAsync(cwd, tree.path)).toBe(tree.path);
+  expect(probeSpy).not.toHaveBeenCalled();
+  expect(worktreeListProbe.listCalls).toBe(0);
+
+  // Concurrent discoverHostWorktrees burst shares 1 in-flight git worktree probe.
+  const discoveryBurst = await Promise.all(
+    Array.from({ length: 20 }, () => discoverHostWorktrees(cwd)),
+  );
+  expect(
+    discoveryBurst.every((item) =>
+      item.worktrees.some(
+        (entry) => entry.path === tree.path && !entry.missing,
+      ),
+    ),
+  ).toBe(true);
   expect(probeSpy).toHaveBeenCalledTimes(1);
 
-  // Subsequent sequential resolution re-verifies ownership rather than reusing a completed list.
-  expect(await resolveHostWorktreeAsync(cwd, tree.path)).toBe(tree.path);
+  // Subsequent sequential discovery re-probes rather than reusing a completed list.
+  await discoverHostWorktrees(cwd);
   expect(probeSpy).toHaveBeenCalledTimes(2);
 });
 
@@ -636,7 +654,7 @@ it("preserves zero-subprocess fast paths and invalid path rejection in resolveHo
 });
 
 it.each(["project", "global"])(
-  "rejects a shared picker and access probe on %s invalidation",
+  "rejects a shared picker and discovery probe on %s invalidation",
   async (scope) => {
     const { cwd } = createTestRepo("natsu-wt-retire-");
     const root = (await hostWorktrees(cwd)).defaultRoot;
@@ -644,17 +662,17 @@ it.each(["project", "global"])(
       rmSync(root, { recursive: true, force: true });
       rmSync(cwd, { recursive: true, force: true });
     });
-    const tree = await createHostWorktree(cwd, "test", "HEAD", false);
+    await createHostWorktree(cwd, "test", "HEAD", false);
     const snapshot = await hostWorktreeProbe.list(cwd);
     const gate = Promise.withResolvers<typeof snapshot>();
     const spy = vi
       .spyOn(hostWorktreeProbe, "list")
       .mockReturnValueOnce(gate.promise);
-    const access = resolveHostWorktreeAsync(cwd, tree.path);
+    const discovery = discoverHostWorktrees(cwd);
     await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
     const picker = worktreePickerItems(cwd);
     const rejected = Promise.all(
-      [access, picker].map((p) => expect(p).rejects.toThrow("invalidated")),
+      [discovery, picker].map((p) => expect(p).rejects.toThrow("invalidated")),
     );
     invalidateHostWorktreeCache(scope === "project" ? cwd : undefined);
     gate.resolve(snapshot);
@@ -669,3 +687,131 @@ it.each(["project", "global"])(
     expect(spy).toHaveBeenCalledTimes(2);
   },
 );
+
+it("verifies tampered worktrees in real time with zero subprocesses in resolveHostWorktreeAsync", async () => {
+  const { cwd } = createTestRepo("natsu-wt-tamper-");
+  const root = (await hostWorktrees(cwd)).defaultRoot;
+  cleanups.push(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  });
+  const first = await createHostWorktree(cwd, "feature/first", "HEAD", false);
+  const second = await createHostWorktree(cwd, "feature/second", "HEAD", false);
+
+  const probeSpy = vi.spyOn(hostWorktreeProbe, "list");
+  worktreeListProbe.listCalls = 0;
+  worktreeListProbe.active = true;
+
+  expect(await resolveHostWorktreeAsync(cwd, first.path)).toBe(first.path);
+
+  // 1. Deleted directory
+  rmSync(first.path, { recursive: true, force: true });
+  await expect(resolveHostWorktreeAsync(cwd, first.path)).rejects.toThrow(
+    "Choose an available worktree of this project",
+  );
+
+  // 2. Replaced with plain directory
+  mkdirSync(first.path);
+  await expect(resolveHostWorktreeAsync(cwd, first.path)).rejects.toThrow(
+    "Choose an available worktree of this project",
+  );
+
+  // 3. Re-initialized with git init
+  execFileSync("git", ["init", "-q"], { cwd: first.path });
+  await expect(resolveHostWorktreeAsync(cwd, first.path)).rejects.toThrow(
+    "Choose an available worktree of this project",
+  );
+
+  // 4. Copied .git pointer file from another worktree
+  rmSync(first.path, { recursive: true, force: true });
+  mkdirSync(first.path);
+  writeFileSync(
+    join(first.path, ".git"),
+    readFileSync(join(second.path, ".git")),
+  );
+  await expect(resolveHostWorktreeAsync(cwd, first.path)).rejects.toThrow(
+    "Choose an available worktree of this project",
+  );
+
+  // 5. Symlinked .git marker pointing to another worktree's .git file
+  rmSync(join(first.path, ".git"), { force: true });
+  symlinkSync(join(second.path, ".git"), join(first.path, ".git"));
+  await expect(resolveHostWorktreeAsync(cwd, first.path)).rejects.toThrow(
+    "Choose an available worktree of this project",
+  );
+
+  // 6. Replaced with symlink to outside directory
+  rmSync(first.path, { recursive: true, force: true });
+  const outside = join(root, "outside");
+  mkdirSync(outside, { recursive: true });
+  symlinkSync(
+    outside,
+    first.path,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  await expect(resolveHostWorktreeAsync(cwd, first.path)).rejects.toThrow(
+    "Choose an available worktree of this project",
+  );
+
+  expect(probeSpy).not.toHaveBeenCalled();
+  expect(worktreeListProbe.listCalls).toBe(0);
+});
+
+it("resolves non-standard project layouts (linked worktree, separate git-dir, and repo subdirectory)", async () => {
+  const base = mkdtempSync(
+    join(realpathSync.native(tmpdir()), "natsu-wt-layouts-"),
+  );
+  const separateGitDir = join(base, "separate.git");
+  const separateRepo = join(base, "separate-repo");
+  const separateTree = join(base, "separate-tree");
+  mkdirSync(separateRepo, { recursive: true });
+  const runGit = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd });
+  runGit(separateRepo, "init", "-q", "--separate-git-dir", separateGitDir);
+  runGit(separateRepo, "checkout", "-q", "-b", "main");
+  writeFileSync(join(separateRepo, "a.txt"), "hello\n");
+  runGit(separateRepo, "add", "a.txt");
+  runGit(
+    separateRepo,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "-q",
+    "-m",
+    "init",
+  );
+  runGit(separateRepo, "worktree", "add", "-q", "-b", "wt", separateTree);
+
+  const subDir = join(separateRepo, "packages", "app");
+  mkdirSync(subDir, { recursive: true });
+
+  const std = createTestRepo("natsu-wt-layout-std-");
+  const wt1 = join(base, "std-wt1");
+  const wt2 = join(base, "std-wt2");
+  std.git("worktree", "add", "-q", "-b", "wt1", wt1);
+  std.git("worktree", "add", "-q", "-b", "wt2", wt2);
+
+  cleanups.push(() => {
+    rmSync(base, { recursive: true, force: true });
+    rmSync(std.cwd, { recursive: true, force: true });
+  });
+
+  const probeSpy = vi.spyOn(hostWorktreeProbe, "list");
+
+  // Separate --git-dir project -> linked worktree (0 subprocesses)
+  expect(await resolveHostWorktreeAsync(separateRepo, separateTree)).toBe(
+    separateTree,
+  );
+  // Linked worktree registered as project -> sibling linked worktree and main checkout (0 subprocesses)
+  expect(await resolveHostWorktreeAsync(wt1, wt2)).toBe(wt2);
+  expect(await resolveHostWorktreeAsync(wt1, std.cwd)).toBe(std.cwd);
+  expect(probeSpy).not.toHaveBeenCalled();
+
+  // Repo subdirectory registered as project -> falls back safely to discoverHostWorktrees
+  expect(await resolveHostWorktreeAsync(subDir, separateTree)).toBe(
+    separateTree,
+  );
+  expect(probeSpy).toHaveBeenCalledTimes(1);
+});

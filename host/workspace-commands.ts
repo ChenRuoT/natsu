@@ -32,6 +32,7 @@ import {
   discoverHostWorktrees,
   hostWorktrees,
   invalidateHostWorktreeCache,
+  resolveLinkedWorktreeOwner,
   verifyHostCheckout,
 } from "./git-worktrees";
 import { hostPrStatus, invalidateHostPrCache } from "./pr-status";
@@ -364,12 +365,14 @@ export class WorkspaceCommands {
     )
       throw new Error("Invalid workspace path");
     let actual = resolve(input);
+    let existingAncestor: string | null = null;
     let missing = "";
     // Resolve symlinks on the nearest existing ancestor, then re-append the
     // part that does not exist yet (a file about to be created or written).
     for (;;) {
       const real = await realpath(actual).catch(() => undefined);
       if (real) {
+        existingAncestor = real;
         actual = missing ? resolve(real, missing) : real;
         break;
       }
@@ -384,8 +387,9 @@ export class WorkspaceCommands {
         ? rel
         : null;
     };
+    const projects = this.store.projects();
     // Explicit project directories need no Git discovery, including non-Git projects.
-    for (const project of this.store.projects()) {
+    for (const project of projects) {
       const rel = relativeTo(project.cwd);
       if (
         rel !== null &&
@@ -393,6 +397,23 @@ export class WorkspaceCommands {
       )
         return { root: project.cwd, relative: rel, project };
     }
+    if (!existingAncestor)
+      throw new Error("Path is outside this machine’s projects");
+    const ancestorInfo = await stat(existingAncestor).catch(() => null);
+    const startDir = ancestorInfo?.isDirectory()
+      ? existingAncestor
+      : ancestorInfo
+        ? dirname(existingAncestor)
+        : null;
+    if (!startDir) throw new Error("Path is outside this machine’s projects");
+    const owner = await resolveLinkedWorktreeOwner(startDir, projects);
+    if (owner.kind === "matched") {
+      const rel = relativeTo(owner.root);
+      if (rel !== null)
+        return { root: owner.root, relative: rel, project: owner.project };
+    }
+    if (owner.kind === "none")
+      throw new Error("Path is outside this machine’s projects");
     for (const { tree, project, listed } of await this.linkedRoots()) {
       const root = tree.path;
       const rel = relativeTo(root);

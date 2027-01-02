@@ -370,7 +370,7 @@ it.skipIf(process.platform === "win32")(
   },
 );
 
-it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4", async () => {
+it("authorizes linked worktrees with zero Git probes while discoverHostWorktrees deduplicates and bounds concurrency to 4", async () => {
   const { home, commands, repo } = fixture();
   const repos = ["p1", "p2", "p3", "p4", "p5", "p6"].map((name) => repo(name));
   const trees = repos.map((r, i) => {
@@ -400,34 +400,41 @@ it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4",
       }
     });
 
-  // Cold cache: 64 concurrent stat_files paths should probe each project once.
+  // 64 concurrent stat_files on linked worktrees use pure-FS verification (0 Git probes).
   const first = (await commands.run("stat_files", { paths })) as Array<{
     path: string;
     mtimeMs: number | null;
   }>;
   expect(first).toHaveLength(64);
   expect(first.every((entry) => typeof entry.mtimeMs === "number")).toBe(true);
+  expect(spy).not.toHaveBeenCalled();
+
+  // Direct discoverHostWorktrees burst across 6 repos deduplicates and caps concurrency at 4.
+  await Promise.all(
+    Array.from({ length: 64 }, (_, i) =>
+      gitWorktrees.discoverHostWorktrees(repos[i % repos.length].cwd),
+    ),
+  );
   expect(spy).toHaveBeenCalledTimes(repos.length);
   for (const r of repos) expect(counts.get(r.cwd)).toBe(1);
   expect(maxActive).toBeLessThanOrEqual(4);
   expect(maxActive).toBeGreaterThan(1);
 
-  // A new request must refresh membership.
-  const warm = (await commands.run("stat_files", { paths })) as Array<{
-    path: string;
-    mtimeMs: number | null;
-  }>;
-  expect(warm.every((entry) => typeof entry.mtimeMs === "number")).toBe(true);
+  // A new discovery wave refreshes membership.
+  await Promise.all(
+    Array.from({ length: 64 }, (_, i) =>
+      gitWorktrees.discoverHostWorktrees(repos[i % repos.length].cwd),
+    ),
+  );
   expect(spy).toHaveBeenCalledTimes(repos.length * 2);
 
-  // After invalidateRoots(): another 64-path burst still probes each project once.
+  // After invalidateRoots(): another 64-call burst still probes each project once.
   commands.invalidateRoots();
-  const afterInvalidate = (await commands.run("stat_files", {
-    paths,
-  })) as Array<{ path: string; mtimeMs: number | null }>;
-  expect(
-    afterInvalidate.every((entry) => typeof entry.mtimeMs === "number"),
-  ).toBe(true);
+  await Promise.all(
+    Array.from({ length: 64 }, (_, i) =>
+      gitWorktrees.discoverHostWorktrees(repos[i % repos.length].cwd),
+    ),
+  );
   expect(spy).toHaveBeenCalledTimes(repos.length * 3);
   for (const r of repos) expect(counts.get(r.cwd)).toBe(3);
   expect(maxActive).toBeLessThanOrEqual(4);
@@ -464,24 +471,18 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
     });
 
   // Generation 1 starts probing project a.
-  const staleCall = commands.run("stat_files", {
-    paths: [join(tree, "chosen.txt")],
-  }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
+  const staleCall = gitWorktrees.hostWorktrees(a.cwd);
   await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
 
   // Invalidate while generation 1 is still in flight.
   commands.invalidateRoots();
 
   // Generation 2 starts two concurrent calls that must share one new probe.
-  const freshCall1 = commands.run("stat_files", {
-    paths: [join(tree, "chosen.txt")],
-  }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
-  const freshCall2 = commands.run("stat_files", {
-    paths: [join(tree, "other.txt")],
-  }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
+  const freshCall1 = gitWorktrees.hostWorktrees(a.cwd);
+  const freshCall2 = gitWorktrees.hostWorktrees(a.cwd);
   await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
 
-  // Stale generation 1 resolves first without the new worktree.
+  // Stale generation 1 resolves first without the new worktree and is rejected.
   firstProbe.resolve({
     common: join(a.cwd, ".git"),
     worktrees: [
@@ -495,16 +496,10 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
     ],
     defaultRoot: join(home, "a-worktrees"),
   });
-  const staleResult = await staleCall;
-  expect(staleResult).toHaveLength(1);
-  expect(staleResult[0].mtimeMs).toBeNull();
+  await expect(staleCall).rejects.toThrow("invalidated");
 
-  // A third generation 2 call must still deduplicate onto secondProbe (not re-probe or read stale cache).
-  const projectLookups = vi.spyOn(HostStore.prototype, "projects");
-  const freshCall3 = commands.run("stat_files", {
-    paths: [join(tree, "deleted.txt")],
-  }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
-  await vi.waitFor(() => expect(projectLookups).toHaveBeenCalledTimes(2));
+  // A third generation 2 call still deduplicates onto secondProbe.
+  const freshCall3 = gitWorktrees.hostWorktrees(a.cwd);
   expect(spy).toHaveBeenCalledTimes(2);
 
   // Generation 2 resolves with the new worktree included.
@@ -534,19 +529,16 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
     freshCall2,
     freshCall3,
   ]);
-  expect(typeof res1[0].mtimeMs).toBe("number");
-  expect(typeof res2[0].mtimeMs).toBe("number");
-  expect(typeof res3[0].mtimeMs).toBe("number");
+  expect(res1.worktrees.some((entry) => entry.path === tree)).toBe(true);
+  expect(res2.worktrees.some((entry) => entry.path === tree)).toBe(true);
+  expect(res3.worktrees.some((entry) => entry.path === tree)).toBe(true);
 
   // A later operation must not reuse a completed discovery.
-  const cachedRes = (await commands.run("stat_files", {
-    paths: [join(tree, "chosen.txt")],
-  })) as Array<{ path: string; mtimeMs: number | null }>;
-  expect(typeof cachedRes[0].mtimeMs).toBe("number");
+  await gitWorktrees.hostWorktrees(a.cwd);
   expect(spy).toHaveBeenCalledTimes(3);
 });
 
-it("falls back to project.cwd for non-Git projects and cleans up in-flight state", async () => {
+it("falls back to project.cwd for non-Git projects with zero probes and cleans up in-flight state", async () => {
   const { home } = fixture();
   const nonGitDir = join(home, "plain-folder");
   mkdirSync(nonGitDir, { recursive: true });
@@ -569,7 +561,7 @@ it("falls back to project.cwd for non-Git projects and cleans up in-flight state
     path: string;
     mtimeMs: number | null;
   }>;
-  expect(spy).toHaveBeenCalledTimes(1);
+  expect(spy).not.toHaveBeenCalled();
   expect(
     result.slice(0, 63).every((entry) => typeof entry.mtimeMs === "number"),
   ).toBe(true);
@@ -581,7 +573,12 @@ it("falls back to project.cwd for non-Git projects and cleans up in-flight state
     paths: [join(nonGitDir, "note.txt")],
   })) as Array<{ path: string; mtimeMs: number | null }>;
   expect(typeof retry[0].mtimeMs).toBe("number");
-  expect(spy).toHaveBeenCalledTimes(1);
+  expect(spy).not.toHaveBeenCalled();
+
+  // Direct discovery on a non-Git folder rejects cleanly without leaving stale in-flight state.
+  await expect(gitWorktrees.discoverHostWorktrees(nonGitDir)).rejects.toThrow();
+  await expect(gitWorktrees.discoverHostWorktrees(nonGitDir)).rejects.toThrow();
+  expect(spy).toHaveBeenCalledTimes(2);
 });
 
 it("uses lightweight git queries without hostGitIndex or untracked reads for diff_stats, history, staged_context, and range_context", async () => {
@@ -1374,31 +1371,193 @@ it("never authorizes reads or writes from a previously listed checkout", async (
   expect(readFileSync(path, "utf8")).toBe("private");
 });
 
-it("rechecks checkout links after a delayed scan for reads, writes and Git commands", async () => {
+it("rechecks checkout links in real time across tampering scenarios and delayed fallback scans", async () => {
   const { home, commands, repo } = fixture();
-  const a = repo();
-  const tree = join(home, "delayed");
+  const a = repo("main");
+  const tree = join(home, "tamper-target");
+  const otherTree = join(home, "tamper-other");
   a.git("worktree", "add", "-b", "linked", tree);
+  a.git("worktree", "add", "-b", "other", otherTree);
   const path = join(tree, "chosen.txt");
   await gitWorktrees.worktreePickerItems(a.cwd);
-  const snapshot = await gitWorktrees.hostWorktreeProbe.list(a.cwd);
+
+  const probeSpy = vi.spyOn(gitWorktrees.hostWorktreeProbe, "list");
+
+  const assertRejected = async () => {
+    const before = readFileSync(path, "utf8");
+    await expect(commands.run("read_text_file", { path })).rejects.toThrow(
+      "outside",
+    );
+    await expect(
+      commands.run("write_text_file", { path, content: "changed" }),
+    ).rejects.toThrow("outside");
+    await expect(
+      commands.run("rename_path", { path, name: "hijacked.txt" }),
+    ).rejects.toThrow("outside");
+    await expect(
+      commands.run("git_create_branch", { cwd: tree, name: "forbidden" }),
+    ).rejects.toThrow("outside");
+    expect(readFileSync(path, "utf8")).toBe(before);
+  };
+
+  // 1. Removed and replaced with a plain directory
+  a.git("worktree", "remove", "--force", tree);
+  mkdirSync(tree);
+  writeFileSync(path, "private-plain");
+  await assertRejected();
+
+  // 2. Re-initialized with git init
+  execFileSync("git", ["init", "-q"], { cwd: tree });
+  await assertRejected();
+
+  // 3. Copied .git file from another valid worktree
+  rmSync(tree, { recursive: true, force: true });
+  mkdirSync(tree);
+  writeFileSync(path, "private-copied");
+  writeFileSync(join(tree, ".git"), readFileSync(join(otherTree, ".git")));
+  await assertRejected();
+
+  // 4. Symlinked .git file pointing to another worktree's .git
+  rmSync(join(tree, ".git"), { force: true });
+  symlinkSync(join(otherTree, ".git"), join(tree, ".git"));
+  await assertRejected();
+
+  // 5. Replaced with symlink to an outside directory
+  rmSync(tree, { recursive: true, force: true });
+  const outside = join(home, "outside-secret");
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(join(outside, "chosen.txt"), "private-outside");
+  symlinkSync(outside, tree, process.platform === "win32" ? "junction" : "dir");
+  await assertRejected();
+  expect(probeSpy).not.toHaveBeenCalled();
+
+  // 6. Delayed scan fallback (repo subdirectory registered as project) still rechecks ownership
+  const subDir = join(a.cwd, "packages", "sub");
+  mkdirSync(subDir, { recursive: true });
+  const subStore = new HostStore(join(home, "sub-host.db"));
+  cleanups.push(() => subStore.close());
+  subStore.addProject(subDir, "sub");
+  const subCommands = new WorkspaceCommands(subStore, async (_id, action) =>
+    action(),
+  );
+  const delayedTree = join(home, "delayed");
+  a.git("worktree", "add", "-b", "delayed", delayedTree);
+  const delayedPath = join(delayedTree, "chosen.txt");
+  const snapshot = await gitWorktrees.hostWorktreeProbe.list(subDir);
   const gate = Promise.withResolvers<typeof snapshot>();
-  const spy = vi
-    .spyOn(gitWorktrees.hostWorktreeProbe, "list")
-    .mockReturnValue(gate.promise);
+  probeSpy.mockClear();
+  probeSpy.mockReturnValue(gate.promise);
   const requests = [
-    commands.run("read_text_file", { path }),
-    commands.run("write_text_file", { path, content: "changed" }),
-    commands.run("git_create_branch", { cwd: tree, name: "forbidden" }),
+    subCommands.run("read_text_file", { path: delayedPath }),
+    subCommands.run("write_text_file", {
+      path: delayedPath,
+      content: "changed",
+    }),
+    subCommands.run("git_create_branch", {
+      cwd: delayedTree,
+      name: "forbidden",
+    }),
   ];
   const rejected = Promise.all(
     requests.map((p) => expect(p).rejects.toThrow("outside")),
   );
-  await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
-  a.git("worktree", "remove", "--force", tree);
-  mkdirSync(tree);
-  writeFileSync(path, "private");
+  await vi.waitFor(() => expect(probeSpy).toHaveBeenCalledTimes(1));
+  a.git("worktree", "remove", "--force", delayedTree);
+  mkdirSync(delayedTree);
+  writeFileSync(delayedPath, "private");
   gate.resolve(snapshot);
   await rejected;
-  expect(readFileSync(path, "utf8")).toBe("private");
+  expect(readFileSync(delayedPath, "utf8")).toBe("private");
+});
+
+it("handles linked worktree RPCs, nested submodules/repos, new files, and non-standard layouts with zero Git probes", async () => {
+  const { home, commands, repo } = fixture();
+  const repos = Array.from({ length: 6 }, (_, i) => repo(`proj-${i}`));
+  const targetRepo = repos[repos.length - 1];
+  const tree = join(home, "target-wt");
+  targetRepo.git("worktree", "add", "-b", "wt-zero", tree);
+
+  // Nested independent git repo inside the linked worktree
+  const nestedRepo = join(tree, "nested-repo");
+  mkdirSync(nestedRepo, { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: nestedRepo });
+  writeFileSync(join(nestedRepo, "inner.txt"), "nested-repo-content\n");
+
+  // Nested Git submodule-style .git file pointing into <common>/worktrees/<name>/modules/sub
+  const submoduleDir = join(tree, "vendor-sub");
+  mkdirSync(submoduleDir, { recursive: true });
+  const subAdmin = join(
+    targetRepo.cwd,
+    ".git",
+    "worktrees",
+    "target-wt",
+    "modules",
+    "vendor-sub",
+  );
+  mkdirSync(subAdmin, { recursive: true });
+  writeFileSync(join(submoduleDir, ".git"), `gitdir: ${subAdmin}\n`);
+  writeFileSync(join(submoduleDir, "mod.txt"), "submodule-content\n");
+
+  const probeSpy = vi.spyOn(gitWorktrees.hostWorktreeProbe, "list");
+  probes.gitCalls = [];
+  probes.active = true;
+
+  // Read existing file, nested repo file, and nested submodule file
+  expect(
+    await commands.run("read_text_file", { path: join(tree, "chosen.txt") }),
+  ).toBe("old\n");
+  expect(
+    await commands.run("read_text_file", {
+      path: join(nestedRepo, "inner.txt"),
+    }),
+  ).toBe("nested-repo-content\n");
+  expect(
+    await commands.run("read_text_file", {
+      path: join(submoduleDir, "mod.txt"),
+    }),
+  ).toBe("submodule-content\n");
+
+  // Write a non-existent new file inside the linked worktree
+  const newFile = join(tree, "brand-new.txt");
+  await commands.run("write_text_file", {
+    path: newFile,
+    content: "created\n",
+  });
+  expect(await commands.run("read_text_file", { path: newFile })).toBe(
+    "created\n",
+  );
+
+  // Rename, copy, move, and git_locate_files on linked worktree
+  const renamed = (await commands.run("rename_path", {
+    path: newFile,
+    name: "renamed.txt",
+  })) as string;
+  const copyDir = join(tree, "copies");
+  mkdirSync(copyDir, { recursive: true });
+  const copied = (await commands.run("copy_path", {
+    from: renamed,
+    destParent: copyDir,
+  })) as string;
+  const moveDir = join(tree, "moved");
+  mkdirSync(moveDir, { recursive: true });
+  await commands.run("move_path", { from: copied, destParent: moveDir });
+  const located = (await commands.run("git_locate_files", {
+    paths: [join(tree, "chosen.txt")],
+  })) as Array<{ root: string; relative: string }>;
+  expect(located).toEqual([{ root: tree, relative: "chosen.txt" }]);
+
+  // Illegal outside path rejects with 0 probes
+  await expect(
+    commands.run("read_text_file", { path: join(home, "outside.txt") }),
+  ).rejects.toThrow("Path is outside this machine’s projects");
+
+  probes.active = false;
+  expect(probeSpy).not.toHaveBeenCalled();
+  expect(
+    probes.gitCalls.filter(
+      (args) =>
+        (args[0] === "worktree" && args[1] === "list") ||
+        args.includes("--git-common-dir"),
+    ),
+  ).toHaveLength(0);
 });
