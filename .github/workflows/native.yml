@@ -159,7 +159,7 @@ jobs:
       # Fails the check if AppIcon.icon stops compiling. The artifact is the
       # Assets.car to commit as the release fallback when the icon changes.
       - run: bash scripts/compile-macos-icon.sh --strict
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-assets-car
           path: assets/desktop/Assets.car
@@ -213,7 +213,7 @@ jobs:
       - run: cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --cargo-profile native-dev --config-file .config/nextest.toml --profile ci
       - name: Upload nextest JUnit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nextest-junit-core-${{ matrix.os }}
           path: crates/natsu-gpui/target/nextest/ci/junit.xml
@@ -288,7 +288,7 @@ jobs:
       - run: cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci
       - name: Upload nextest JUnit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nextest-junit-desktop-${{ matrix.os }}
           path: crates/natsu-gpui/target/nextest/ci/junit.xml
@@ -337,7 +337,7 @@ jobs:
       - run: xvfb-run -a cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci
       - name: Upload nextest JUnit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nextest-junit-desktop-linux
           path: crates/natsu-gpui/target/nextest/ci/junit.xml
