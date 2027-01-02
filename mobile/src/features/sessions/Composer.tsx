@@ -477,6 +477,7 @@ export function Composer({
               ),
             )
           }
+          accessibilityLabel={t(COMPOSER_PLACEHOLDER_KEY)}
           placeholder={t(
             offline
               ? OFFLINE_PLACEHOLDER_KEY

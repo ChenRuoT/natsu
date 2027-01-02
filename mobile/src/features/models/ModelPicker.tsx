@@ -529,6 +529,7 @@ export function ModelOptions({
                   <Text style={styles.rowHint}>{option.choices[1]?.hint}</Text>
                 </View>
                 <Switch
+                  accessibilityLabel={option.label}
                   value={option.value === option.choices[1]?.value}
                   onValueChange={(on) =>
                     option.onPick(option.choices[on ? 1 : 0].value)

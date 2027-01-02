@@ -53,6 +53,7 @@ export function ComposerWorkspace({
           ? t("workspace.composerWorkspace.newWorktreeHint")
           : t("workspace.composerWorkspace.currentCheckoutHint")
       }
+      accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       hitSlop={6}
       onPress={() => onChange({ mode: current ? "worktree" : "current" })}

@@ -62,6 +62,7 @@ export function UsageLimitCard({
       <View style={styles.controls}>
         <Pressable
           accessibilityRole="button"
+          accessibilityState={{ disabled: disabled || !state.canResume }}
           disabled={disabled || !state.canResume}
           onPress={() => void run()}
           style={disabled || !state.canResume ? styles.dimmed : undefined}

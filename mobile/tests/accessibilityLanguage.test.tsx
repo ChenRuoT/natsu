@@ -444,7 +444,7 @@ describe("accessibilityLanguage bindings", () => {
     (os) => {
       runtime.os = os;
       act(() =>
-        root.render(<SettingsRow label="简体中文" accessibilityLanguage="zh-CN" />),
+        root.render(<SettingsRow label="简体中文" accessibilityLanguage="zh-CN" onPress={() => {}} />),
       );
       const row = container.querySelector("button");
       const label = container.querySelector("span");

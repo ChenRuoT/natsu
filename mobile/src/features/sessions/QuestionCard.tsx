@@ -245,6 +245,7 @@ function CustomInput({ value, onChange }: { value: string; onChange: (value: str
     <TextInput
       value={value}
       onChangeText={onChange}
+      accessibilityLabel={t("sessions.questionCard.customPlaceholder")}
       placeholder={t("sessions.questionCard.customPlaceholder")}
       placeholderTextColor={colors.muted}
       keyboardAppearance={scheme}
@@ -269,6 +270,7 @@ function TextButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
       hitSlop={8}

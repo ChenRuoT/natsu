@@ -97,17 +97,8 @@ export function SettingsRow({
   const colors = useColors();
   const styles = useStyles();
   const tint = destructive ? colors.deletions : colors.content;
-  return (
-    <Pressable
-      accessibilityRole={accessibilityRole}
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityLanguage={accessibilityLanguage}
-      accessibilityValue={value ? { text: value } : undefined}
-      accessibilityState={accessibilityState}
-      disabled={accessibilityState?.disabled}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-    >
+  const content = (
+    <>
       {icon ? (
         <View style={styles.icon}>
           {typeof icon === "string" ? (
@@ -143,11 +134,39 @@ export function SettingsRow({
         (showChevron ? (
           <Icon name="chevronRight" size={18} color={colors.faint} />
         ) : null)}
+    </>
+  );
+  if (!onPress) {
+    return (
+      <View
+        accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityLanguage={accessibilityLanguage}
+        accessibilityValue={value ? { text: value } : undefined}
+        accessibilityState={accessibilityState}
+        style={styles.row}
+      >
+        {content}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLanguage={accessibilityLanguage}
+      accessibilityValue={value ? { text: value } : undefined}
+      accessibilityState={accessibilityState}
+      disabled={accessibilityState?.disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      {content}
     </Pressable>
   );
 }
 
-/** Give TalkBack one switch. The native thumb can still be dragged without
+/** Expose one switch control per row on iOS and Android without nesting a
+ * Switch inside a Pressable. The native thumb can still be dragged without
  * also pressing the label, since the two touch areas are siblings. */
 export function SettingsToggle({ icon, label, checked, change, hint }: {
   icon: IconName; label: string; checked: boolean; change: (next: boolean) => void; hint?: string;
@@ -157,19 +176,24 @@ export function SettingsToggle({ icon, label, checked, change, hint }: {
   const control = (
     <Switch
       accessibilityLabel={hint ?? label}
-      accessible={Platform.OS !== "android"}
-      importantForAccessibility={Platform.OS === "android" ? "no" : "auto"}
+      accessible={false}
+      importantForAccessibility="no"
       value={checked} onValueChange={change}
       trackColor={{ true: colors.accent }}
     />
   );
-  if (Platform.OS !== "android")
-    return <SettingsRow icon={icon} label={label} onPress={() => change(!checked)} accessory={control} />;
   return (
     <View style={styles.toggle}>
       <View style={styles.label}>
-        <SettingsRow icon={icon} label={label} showChevron={false} accessibilityRole="switch"
-          accessibilityState={{ checked }} onPress={() => change(!checked)} />
+        <SettingsRow
+          icon={icon}
+          label={label}
+          accessibilityLabel={hint ?? label}
+          showChevron={false}
+          accessibilityRole="switch"
+          accessibilityState={{ checked }}
+          onPress={() => change(!checked)}
+        />
       </View>
       {control}
     </View>

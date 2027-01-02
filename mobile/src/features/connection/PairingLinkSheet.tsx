@@ -75,6 +75,7 @@ export function PairingLinkSheet({
           />
           <Pressable
             accessibilityRole="button"
+            accessibilityState={{ disabled: !link.trim() }}
             disabled={!link.trim()}
             onPress={connect}
             style={({ pressed }) => [

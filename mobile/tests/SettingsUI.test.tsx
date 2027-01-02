@@ -7,6 +7,7 @@ import ProvidersScreen from "@/app/settings/providers";
 
 type Children = { children?: ReactNode };
 const device = vi.hoisted(() => ({
+  os: "android" as "ios" | "android",
   projectId: undefined as string | undefined,
   connected: true,
   pairing: { desktop: { name: "Office", fingerprint: "office", deviceId: "same" } },
@@ -48,11 +49,17 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ b
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
 vi.mock("@/ui/theme", () => ({ useColors: () => ({}), radii: {}, themedStyles: () => () => ({}) }));
 vi.mock("react-native", () => ({
-  Platform: { OS: "android" },
+  Platform: {
+    get OS() {
+      return device.os;
+    },
+  },
   StyleSheet: { hairlineWidth: 1 },
   ActivityIndicator: () => <span role="progressbar" />,
   ScrollView: ({ children }: Children) => <section>{children}</section>,
-  View: ({ children }: Children) => <div>{children}</div>,
+  View: ({ children, accessibilityLabel, accessibilityValue }: Children & {
+    accessibilityLabel?: string; accessibilityValue?: { text: string };
+  }) => <div aria-label={accessibilityLabel} aria-valuetext={accessibilityValue?.text}>{children}</div>,
   Text: ({ children, numberOfLines }: Children & { numberOfLines?: number }) =>
     <span data-lines={numberOfLines}>{children}</span>,
   Pressable: ({ children, onPress, accessibilityRole, accessibilityLabel, accessibilityValue, accessibilityState }: Children & {
@@ -71,6 +78,7 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  device.os = "android";
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -144,7 +152,7 @@ it("updates the current value without replacing the row name or truncating long 
   const label = "Default model for new sessions";
   const long = "code/reasoning-long-context-experimental-2027";
   for (const value of ["Initial", long]) {
-    act(() => root.render(<SettingsRow label={label} value={value} />));
+    act(() => root.render(<SettingsRow label={label} value={value} onPress={() => {}} />));
     const row = container.querySelector("button")!;
     expect(row.getAttribute("aria-label")).toBe(label);
     expect(row.getAttribute("aria-valuetext")).toBe(value);
@@ -153,21 +161,33 @@ it("updates the current value without replacing the row name or truncating long 
   }
 });
 
-it("provides one accessible switch and invokes exactly one callback on either touch target", () => {
-  const change = vi.fn();
-  const render = (checked: boolean) => act(() => root.render(
-    <SettingsToggle icon="chat" label="Replies" checked={checked} change={change} />,
-  ));
-  render(false);
-  const row = container.querySelector<HTMLButtonElement>("[role=switch]")!;
-  expect(row.getAttribute("aria-checked")).toBe("false");
-  const thumb = container.querySelector("input")!;
-  expect(thumb.getAttribute("aria-hidden")).toBe("true");
-  expect(row.contains(thumb)).toBe(false);
-  act(() => row.click());
-  expect(change).toHaveBeenCalledExactlyOnceWith(true);
-  render(true);
-  expect(row.getAttribute("aria-checked")).toBe("true");
-  act(() => thumb.click());
-  expect(change.mock.calls).toEqual([[true], [false]]);
+it("renders a non-pressable View when SettingsRow has no onPress", () => {
+  act(() => root.render(<SettingsRow label="Assigned project" showChevron={false} />));
+  expect(container.querySelector("button")).toBeNull();
+  const row = container.querySelector("[aria-label='Assigned project']");
+  expect(row).not.toBeNull();
+  expect(row?.textContent).toBe("Assigned project");
 });
+
+it.each(["android", "ios"] as const)(
+  "provides one accessible switch without nesting Switch inside Pressable on %s",
+  (os) => {
+    device.os = os;
+    const change = vi.fn();
+    const render = (checked: boolean) => act(() => root.render(
+      <SettingsToggle icon="chat" label="Replies" checked={checked} change={change} />,
+    ));
+    render(false);
+    const row = container.querySelector<HTMLButtonElement>("[role=switch]")!;
+    expect(row.getAttribute("aria-checked")).toBe("false");
+    const thumb = container.querySelector("input")!;
+    expect(thumb.getAttribute("aria-hidden")).toBe("true");
+    expect(row.contains(thumb)).toBe(false);
+    act(() => row.click());
+    expect(change).toHaveBeenCalledExactlyOnceWith(true);
+    render(true);
+    expect(row.getAttribute("aria-checked")).toBe("true");
+    act(() => thumb.click());
+    expect(change.mock.calls).toEqual([[true], [false]]);
+  },
+);

@@ -67,6 +67,7 @@ export function ConnectionNotice({
           style={[styles.inline, notice && styles.androidRetry]}
           disabled={!actionable}
           accessibilityRole={actionable ? "button" : "text"}
+          accessibilityState={{ disabled: !actionable }}
           accessibilityLiveRegion={error ? "assertive" : "polite"}
           onPress={retry}
         >

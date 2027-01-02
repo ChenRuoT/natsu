@@ -33,6 +33,8 @@ export function UnsettledNotice({ item }: { item: string }) {
   return entries.map((entry) => (
     <Pressable
       key={entry.id}
+      accessibilityRole={entry.state === "checking" ? "text" : "button"}
+      accessibilityState={{ disabled: entry.state === "checking" }}
       accessibilityLiveRegion="polite"
       accessibilityHint={entry.state === "checking" ? undefined : t("workspace.receipts.dismissHint")}
       disabled={entry.state === "checking"}

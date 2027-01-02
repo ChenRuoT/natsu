@@ -225,12 +225,12 @@ export function WorkspacePicker({
           )}
         </LiquidView>
         {!connection.connected || !count ? (
-          <Pressable hitSlop={8} onPress={() => void connection.refresh()}>
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => void connection.refresh()}>
             <Text style={styles.link}>{t("workspace.workspacePicker.refreshDesktop")}</Text>
           </Pressable>
         ) : null}
         {editing ? null : (
-          <Pressable disabled={saving} accessibilityState={{ disabled: saving }} hitSlop={8} onPress={() => void connection.disconnect()}>
+          <Pressable accessibilityRole="button" disabled={saving} accessibilityState={{ disabled: saving }} hitSlop={8} onPress={() => void connection.disconnect()}>
             <Text style={styles.link}>{t("workspace.workspacePicker.connectAnother")}</Text>
           </Pressable>
         )}

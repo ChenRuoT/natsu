@@ -169,7 +169,7 @@ vi.mock("react-native", () => ({
     disabled?: boolean;
     accessibilityRole?: string;
     accessibilityLabel?: string;
-    accessibilityState?: { expanded?: boolean };
+    accessibilityState?: { expanded?: boolean; disabled?: boolean };
   }) => accessibilityRole === "checkbox" ? (
     <span data-role={accessibilityRole} aria-label={accessibilityLabel}
       onClick={(event) => {
@@ -183,6 +183,7 @@ vi.mock("react-native", () => ({
     <button
       data-role={accessibilityRole}
       aria-label={accessibilityLabel}
+      aria-disabled={accessibilityState?.disabled}
       disabled={disabled}
       onClick={(event) => {
         event.stopPropagation();
@@ -747,6 +748,58 @@ describe("DiffScreen", () => {
       root.render(<DiffScreen projectId="proj-1" path="dist/bundle.js" />);
     });
     expect(host.textContent).toContain("too large");
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("renders FileChange stage checkbox and file-open button as siblings with disabled accessibilityState", async () => {
+    const files: ChangedFile[] = [
+      {
+        relative: "src/openable.ts",
+        status: "modified",
+        additions: 2,
+        deletions: 1,
+        staged: false,
+        unstaged: true,
+        hasDiff: true,
+      },
+      {
+        relative: "src/deleted.ts",
+        status: "deleted",
+        additions: 0,
+        deletions: 5,
+        staged: false,
+        unstaged: true,
+        hasDiff: false,
+      },
+    ];
+
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <ChangesView projectId="proj-a11y" active files={files} onChanged={vi.fn()} />,
+      );
+    });
+
+    const openableCheckbox = host.querySelector('[data-role="checkbox"][aria-label*="openable.ts"]')!;
+    const openableButton = Array.from(host.querySelectorAll('button[data-role="button"]')).find(
+      (btn) => btn.textContent?.includes("openable.ts"),
+    )!;
+    expect(openableButton).toBeDefined();
+    expect(openableButton.contains(openableCheckbox)).toBe(false);
+    expect(openableCheckbox.parentElement).toBe(openableButton.parentElement);
+    expect(openableButton.getAttribute("aria-disabled")).toBe("false");
+
+    const deletedCheckbox = host.querySelector('[data-role="checkbox"][aria-label*="deleted.ts"]')!;
+    const deletedButton = Array.from(host.querySelectorAll('button[data-role="button"]')).find(
+      (btn) => btn.textContent?.includes("deleted.ts"),
+    )!;
+    expect(deletedButton).toBeDefined();
+    expect(deletedButton.contains(deletedCheckbox)).toBe(false);
+    expect(deletedButton.getAttribute("aria-disabled")).toBe("true");
 
     await act(async () => {
       root.unmount();

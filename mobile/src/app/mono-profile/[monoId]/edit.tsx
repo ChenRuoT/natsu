@@ -91,6 +91,7 @@ export default function EditMonoScreen() {
           value={name}
           onChangeText={setName}
           maxLength={40}
+          accessibilityLabel={t("app.monoProfileEdit.nameHeading")}
           placeholder={t("app.monoProfileEdit.namePlaceholder")}
           placeholderTextColor={colors.muted}
           keyboardAppearance={scheme}

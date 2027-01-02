@@ -334,6 +334,7 @@ export function MonoHome() {
               ref={search}
               value={query}
               onChangeText={setQuery}
+              accessibilityLabel={t("workspace.monoHome.searchPlaceholder")}
               placeholder={t("workspace.monoHome.searchPlaceholder")}
               placeholderTextColor={colors.muted}
               keyboardAppearance={scheme}

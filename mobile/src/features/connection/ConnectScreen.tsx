@@ -156,6 +156,7 @@ export function ConnectScreen() {
               onPress={() => actions.setAdding(false)}
               disabled={connection.working}
               accessibilityRole="button"
+              accessibilityState={{ disabled: connection.working }}
             >
               <Text style={connectionStyles.secondary}>{t("workspace.connectScreen.cancel")}</Text>
             </Pressable>
