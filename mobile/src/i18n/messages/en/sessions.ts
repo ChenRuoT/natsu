@@ -248,10 +248,10 @@ export const sessions = {
   "sessions.composer.attachmentLimitMessage": "A message can carry up to {max} files.",
   "sessions.composer.couldNotAttach": "Could not attach",
   "sessions.composer.messageNotSentTitle": "Message not sent",
-  "sessions.composer.messageNotSentDroppedOne":
-    "{why}\n\nA message can carry up to {max} files within its size limit, so {names}, added while it was sending, was removed.",
-  "sessions.composer.messageNotSentDroppedOther":
-    "{why}\n\nA message can carry up to {max} files within its size limit, so {names}, added while it was sending, were removed.",
+  "sessions.composer.messageNotSentKeepOrRestore":
+    "{why}\n\nYour current draft was kept unchanged. Restore the failed message instead?",
+  "sessions.composer.keepCurrentDraft": "Keep current draft",
+  "sessions.composer.restoreFailedMessage": "Restore failed message",
   "sessions.composer.cancelReply": "Cancel reply",
   "sessions.composer.errorLabel": "Couldn't continue: {text}",
   "sessions.composer.errorHint": "Dismisses the error so you can write again",

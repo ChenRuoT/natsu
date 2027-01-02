@@ -450,10 +450,11 @@ it("guards Android Send turning into Stop on a double tap, without waiting for a
     act(() => button("Stop").click());
     expect(stop).toHaveBeenCalledOnce();
     type("Another draft");
-    expect(button("Stop")).toBeNull();
+    expect(button("Stop").disabled).toBe(false);
     expect(button("Send").disabled).toBe(true);
     await act(async () => finish());
     expect(button("Send").disabled).toBe(false);
+    expect(button("Stop").disabled).toBe(false);
     expect(send).toHaveBeenCalledOnce();
   } finally {
     vi.useRealTimers();
@@ -657,8 +658,8 @@ it("removes a pasted image from the strip", async () => {
   expect(held()).toEqual([]);
 });
 
-it("keeps a failed send's images alongside one pasted while it was sending", async () => {
-  runtime.paste.mockResolvedValueOnce([chip("A.png")]).mockResolvedValueOnce([chip("B.png")]);
+it("restores a failed send in place when the composer is still empty", async () => {
+  runtime.paste.mockResolvedValueOnce([chip("A.png")]);
   render(true, { busy: false });
   act(() => runtime.clipboard!(true));
   await choose("Paste Image");
@@ -667,20 +668,67 @@ it("keeps a failed send's images alongside one pasted while it was sending", asy
   await act(async () => button("Send").click());
   expect(send).toHaveBeenCalledWith("Look at this", [chip("A.png")]);
   expect(held()).toEqual([]);
-  await choose("Paste Image");
-  expect(held()).toEqual(["B.png"]);
   await act(async () => fail(new Error("Desktop went away")));
-  // The text's image first, then the new one, each once.
-  expect(held()).toEqual(["A.png", "B.png"]);
-  expect(container.querySelector("textarea")!.value).toBe("Look at this");
+  expect(held()).toEqual(["A.png"]);
+  expect(message()).toBe("Look at this");
   expect(Alert.alert).toHaveBeenCalledWith("Message not sent", "Desktop went away");
-  // Both go with the retry.
   send.mockResolvedValueOnce(undefined);
   await act(async () => button("Send").click());
-  expect(send).toHaveBeenLastCalledWith("Look at this", [chip("A.png"), chip("B.png")]);
+  expect(send).toHaveBeenLastCalledWith("Look at this", [chip("A.png")]);
 });
 
-it("keeps a failed send's full set and says which image pasted meanwhile didn't fit", async () => {
+it("does not attach A's image to the next text-only message when A fails", async () => {
+  runtime.paste.mockResolvedValueOnce([chip("A.png")]);
+  render(true, { busy: false });
+  act(() => runtime.clipboard!(true));
+  await choose("Paste Image");
+  type("Review A");
+  const rejectA = pendingSend();
+  await act(async () => button("Send").click());
+  type("Summarize B");
+  await act(async () => rejectA(new Error("rejected")));
+  expect(message()).toBe("Summarize B");
+  expect(held()).toEqual([]);
+  send.mockResolvedValueOnce(undefined);
+  await act(async () => button("Send").click());
+  expect(send).toHaveBeenLastCalledWith("Summarize B", []);
+});
+
+it("keeps a new draft's own attachments isolated and lets the user explicitly restore the failed message", async () => {
+  const drafts = new ComposerDrafts();
+  runtime.paste.mockResolvedValueOnce([chip("A.png")]).mockResolvedValueOnce([chip("B.png")]);
+  openChat(drafts, "a");
+  act(() => runtime.clipboard!(true));
+  await choose("Paste Image");
+  type("Message A");
+  const fail = pendingSend();
+  await act(async () => button("Send").click());
+  expect(held()).toEqual([]);
+
+  // User starts a separate draft B with its own image while A is pending.
+  await choose("Paste Image");
+  type("Message B");
+  expect(held()).toEqual(["B.png"]);
+  await act(async () => fail(new Error("Desktop went away")));
+
+  // B remains untouched — A's image is not merged in.
+  expect(message()).toBe("Message B");
+  expect(held()).toEqual(["B.png"]);
+  const buttons = (Alert.alert as ReturnType<typeof vi.fn>).mock.calls[0]?.[2] as
+    | { text: string; onPress?: () => void }[]
+    | undefined;
+  expect(buttons?.map((item) => item.text)).toEqual([
+    "Keep current draft",
+    "Restore failed message",
+  ]);
+
+  // Choosing "Restore failed message" replaces the draft with A's snapshot.
+  act(() => buttons![1].onPress!());
+  expect(message()).toBe("Message A");
+  expect(held()).toEqual(["A.png"]);
+});
+
+it("does not displace a new attachment when a failed send carried the maximum count", async () => {
   const ten = Array.from({ length: 10 }, (_, i) => chip(`${i}.png`));
   runtime.photos.mockResolvedValueOnce(ten as never);
   runtime.paste.mockResolvedValueOnce([chip("Late.png")]);
@@ -691,28 +739,28 @@ it("keeps a failed send's full set and says which image pasted meanwhile didn't 
   await act(async () => button("Send").click());
   act(() => runtime.clipboard!(true));
   await choose("Paste Image");
+  expect(held()).toEqual(["Late.png"]);
   await act(async () => fail(new Error("Desktop went away")));
-  expect(held()).toEqual(ten.map((item) => item.name));
-  expect(Alert.alert).toHaveBeenCalledWith(
-    "Message not sent",
-    expect.stringMatching(/^Desktop went away\n\nA message can carry up to 10 files.*Late\.png.*was removed\.$/s),
-  );
+  expect(held()).toEqual(["Late.png"]);
 });
 
-it("drops an image pasted meanwhile that would take the restored message past the size limit", async () => {
-  const big = (name: string) => chip(name, "A".repeat(10 * 1024 * 1024));
-  runtime.photos.mockResolvedValueOnce([big("One.png"), big("Two.png")] as never);
-  runtime.paste.mockResolvedValueOnce([big("Three.png")]);
-  render(true, { busy: false });
-  await choose("Photo Library");
-  const fail = pendingSend();
-  await act(async () => button("Send").click());
-  act(() => runtime.clipboard!(true));
-  await choose("Paste Image");
-  expect(held()).toEqual(["Three.png"]);
-  await act(async () => fail(new Error("Desktop went away")));
-  expect(held()).toEqual(["One.png", "Two.png"]);
-  expect(Alert.alert).toHaveBeenCalledWith("Message not sent", expect.stringContaining("Three.png"));
+it("keeps Stop reachable while composing a correction and preserves the draft", async () => {
+  render(true, { busy: true });
+  expect(button("Stop")).toBeTruthy();
+  const singleRight = button("Model: GPT").parentElement!.style.right;
+
+  type("Wait, stop and check tests");
+  expect(button("Stop")).toBeTruthy();
+  expect(button("Send")).toBeTruthy();
+  expect(button("Send").disabled).toBe(false);
+  // Model chip adjusts its right inset to make room for both buttons.
+  const dualRight = button("Model: GPT").parentElement!.style.right;
+  expect(parseInt(dualRight, 10)).toBeGreaterThan(parseInt(singleRight, 10));
+
+  await act(async () => button("Stop").click());
+  expect(stop).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  expect(message()).toBe("Wait, stop and check tests");
 });
 
 it("announces held photo thumbnails with image role and attachment name", async () => {

@@ -30,7 +30,6 @@ import {
   pasteImage,
   pickFiles,
   pickPhotos,
-  restore,
   watchClipboardImage,
   type Attachment,
 } from "./attachments";
@@ -49,6 +48,8 @@ const OFFLINE_PLACEHOLDER_KEY = "sessions.composer.offlinePlaceholder" satisfies
 const BUTTON = 36;
 /** Gap between the round buttons and the composer's edge. */
 const EDGE = 7;
+/** Gap between Stop and Send when both share the trailing slot. */
+const TRAILING_GAP = 8;
 const COLLAPSED = BUTTON + EDGE * 2;
 const RADIUS = COLLAPSED / 2;
 /** Expanded layout: context row on top, buttons and model along the bottom. */
@@ -154,9 +155,12 @@ export function Composer({
   const selection = useRef({ start: 0, end: 0 });
   const hasMessage = text.trim().length > 0 || attachments.length > 0;
   const canSend = hasMessage && !sending;
+  const showStop = busy && !!onStop;
   // Android has no native transcriber. Leave Send in place while idle and
-  // while a second draft is waiting for the first send's receipt.
-  const showSend = canSend || (Platform.OS === "android" && (hasMessage || !busy || !onStop));
+  // while a draft is composed; keep Stop beside Send whenever the turn is busy.
+  const showSend = canSend || (Platform.OS === "android" && (hasMessage || !showStop));
+  const dualTrailing = showSend && showStop;
+  const trailingInset = EDGE + (dualTrailing ? BUTTON * 2 + TRAILING_GAP : BUTTON) + 8;
   const [guardStop, setGuardStop] = useState(false);
   const stopTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(stopTimer.current), []);
@@ -240,7 +244,7 @@ export function Composer({
     const p = progress.get();
     return {
       left: interpolate(p, [0, 1], [EDGE + BUTTON + 8, 18]),
-      right: interpolate(p, [0, 1], [EDGE + BUTTON + 8, 18]),
+      right: interpolate(p, [0, 1], [trailingInset, 18]),
       top: interpolate(p, [0, 1], [EDGE - 1, topRow + replyRow + strip]),
       bottom: interpolate(p, [0, 1], [EDGE, bottomRow]),
     };
@@ -350,24 +354,43 @@ export function Composer({
       await onSend(message, files);
     } catch (reason) {
       if (!operation.current()) return;
-      // A new draft may already exist, even in a reopened conversation.
+      // A new draft may already exist, even in a reopened conversation. Never
+      // merge the failed message's attachments or text into a separate draft.
       const current = channel.read();
-      const { dropped, kept } = restore(files, current.attachments);
-      channel.update({
-        text: current.text || message,
-        attachments: kept,
-        reply: current.reply ?? (current.text ? null : original.reply),
-      });
+      const hasNewReply = current.reply !== null && current.reply !== original.reply;
+      const hasNewDraft =
+        current.text.length > 0 || current.attachments.length > 0 || hasNewReply;
       const why = reason instanceof Error ? reason.message : String(reason);
-      const names = dropped.map((attachment) => attachment.name).join(", ");
-      Alert.alert(
-        tNow("sessions.composer.messageNotSentTitle"),
-        dropped.length
-          ? dropped.length === 1
-            ? tNow("sessions.composer.messageNotSentDroppedOne", { why, max: MAX_ATTACHMENTS, names })
-            : tNow("sessions.composer.messageNotSentDroppedOther", { why, max: MAX_ATTACHMENTS, names })
-          : why,
-      );
+      if (!hasNewDraft) {
+        channel.update({
+          text: message,
+          attachments: files,
+          reply: original.reply,
+        });
+        Alert.alert(tNow("sessions.composer.messageNotSentTitle"), why);
+      } else {
+        Alert.alert(
+          tNow("sessions.composer.messageNotSentTitle"),
+          tNow("sessions.composer.messageNotSentKeepOrRestore", { why }),
+          [
+            {
+              text: tNow("sessions.composer.keepCurrentDraft"),
+              style: "cancel",
+            },
+            {
+              text: tNow("sessions.composer.restoreFailedMessage"),
+              onPress: () => {
+                if (!operation.current()) return;
+                channel.update({
+                  text: message,
+                  attachments: files,
+                  reply: original.reply,
+                });
+              },
+            },
+          ],
+        );
+      }
     } finally {
       if (operation.current()) channel.update({ sending: false });
       operation.finish();
@@ -531,7 +554,7 @@ export function Composer({
       <Text
         aria-hidden
         pointerEvents="none"
-        style={[styles.input, styles.measure]}
+        style={[styles.input, styles.measure, { right: trailingInset }]}
         onTextLayout={({ nativeEvent: { lines } }) => {
           setLineHeight(Math.ceil(lines[0]?.height ?? INPUT_LINE));
           if (compact) setWraps(lines.length > 1);
@@ -542,7 +565,7 @@ export function Composer({
 
       {compact ? null : (
       <Animated.View
-        style={[styles.modelChip, expandedOnly]}
+        style={[styles.modelChip, { right: trailingInset }, expandedOnly]}
         onLayout={({ nativeEvent }) => setModelHeight(Math.ceil(nativeEvent.layout.height))}
       >
         <Pressable
@@ -570,27 +593,39 @@ export function Composer({
         pointerEvents={blocked ? "none" : "auto"}
         style={[styles.button, styles.trailing, undictated, blocked && styles.disabled]}
       >
-        {/* A draft mid-turn sends; without one the button stops the turn. */}
-        {showSend ? (
+        {/* Keep Stop reachable alongside Send while a turn is running. */}
+        {showStop ? (
           <RoundButton
-            icon="send"
-            label={t("sessions.composer.send")}
-            hint={offline && canSend ? t("sessions.composer.sendOfflineHint") : undefined}
-            onPress={() => void send()}
+            label={t("sessions.composer.stop")}
+            onPress={() => {
+              void onStop!().catch((reason) =>
+                Alert.alert(tNow("sessions.composer.couldNotStop"), String(reason)),
+              );
+            }}
             primary
-            disabled={!canSend || offline}
-          />
-        ) : busy && onStop ? (
-          <RoundButton label={t("sessions.composer.stop")} onPress={() => { void onStop().catch(reason => Alert.alert(tNow("sessions.composer.couldNotStop"), String(reason))); }} primary disabled={offline || guardStop}>
+            disabled={offline || guardStop}
+          >
             <View style={styles.stop} />
           </RoundButton>
-        ) : (
-          <RoundButton icon="mic" label={t("sessions.composer.dictate")} onPress={dictate} />
-        )}
-        {offline && canSend ? (
-          <View pointerEvents="none" style={styles.sendStatus}>
-            <PulsingDot />
+        ) : null}
+        {showSend ? (
+          <View>
+            <RoundButton
+              icon="send"
+              label={t("sessions.composer.send")}
+              hint={offline && canSend ? t("sessions.composer.sendOfflineHint") : undefined}
+              onPress={() => void send()}
+              primary
+              disabled={!canSend || offline}
+            />
+            {offline && canSend ? (
+              <View pointerEvents="none" style={styles.sendStatus}>
+                <PulsingDot />
+              </View>
+            ) : null}
           </View>
+        ) : !showStop ? (
+          <RoundButton icon="mic" label={t("sessions.composer.dictate")} onPress={dictate} />
         ) : null}
       </Animated.View>
 
@@ -890,6 +925,9 @@ const useStyles = themedStyles((colors) => ({
   },
   trailing: {
     right: EDGE,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: TRAILING_GAP,
   },
   // Over the bottom row, edge to edge between the pill's ends.
   dictation: {
