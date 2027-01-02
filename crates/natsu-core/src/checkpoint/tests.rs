@@ -1662,6 +1662,288 @@ fn batched_turn_workflows_use_constant_git_subprocesses() {
 }
 
 #[test]
+fn overlay_baseline_uses_constant_git_subprocesses() {
+    let measure = |count: usize| {
+        let f = Fixture::new();
+        let modified_count = count / 2;
+        let deleted_count = count / 4;
+        let added_count = count - modified_count - deleted_count;
+        for i in 0..modified_count {
+            f.write(&format!("mix/mod_{i:03}.txt"), &format!("orig-mod-{i}\n"));
+        }
+        for i in 0..deleted_count {
+            f.write(&format!("mix/del_{i:03}.txt"), &format!("orig-del-{i}\n"));
+        }
+        run_git(&f.repo, &["add", "."]).unwrap();
+        run_git(&f.repo, &["commit", "-m", "seed mixed"]).unwrap();
+
+        f.store.begin_turn("s", f.cwd(), "t1").unwrap();
+        for i in 0..modified_count {
+            f.write(&format!("mix/mod_{i:03}.txt"), &format!("edit1-mod-{i}\n"));
+        }
+        for i in 0..deleted_count {
+            std::fs::remove_file(f.repo.join(format!("mix/del_{i:03}.txt"))).unwrap();
+        }
+        for i in 0..added_count {
+            f.write(&format!("mix/add_{i:03}.txt"), &format!("new-add-{i}\n"));
+        }
+        f.store.finish_turn("s", f.cwd(), "t1").unwrap();
+
+        let ((), begin_spawns) = count_git_spawns(|| {
+            f.store.begin_turn("s", f.cwd(), "t2").unwrap();
+        });
+        f.write("mix/mod_000.txt", "edit2-mod-0\n");
+        f.store.finish_turn("s", f.cwd(), "t2").unwrap();
+
+        let status = f.store.status("s", f.cwd()).unwrap();
+        assert_eq!(status.files.len(), count);
+        f.store.undo("s", f.cwd(), None).unwrap();
+        for i in 0..modified_count {
+            assert_eq!(
+                std::fs::read_to_string(f.repo.join(format!("mix/mod_{i:03}.txt"))).unwrap(),
+                format!("orig-mod-{i}\n")
+            );
+        }
+        for i in 0..deleted_count {
+            assert_eq!(
+                std::fs::read_to_string(f.repo.join(format!("mix/del_{i:03}.txt"))).unwrap(),
+                format!("orig-del-{i}\n")
+            );
+        }
+        for i in 0..added_count {
+            assert!(!f.repo.join(format!("mix/add_{i:03}.txt")).exists());
+        }
+        begin_spawns
+    };
+
+    let begin_10 = measure(10);
+    let begin_120 = measure(120);
+    assert_eq!(begin_10, begin_120);
+    assert!(begin_120 <= 25, "begin_turn spawns={begin_120}");
+}
+
+#[test]
+fn overlay_baseline_handles_special_filenames_subdirs_and_partial_carried_sets() {
+    // 1. Special filenames: spaces, non-ASCII (and tabs/quotes/newlines on Unix).
+    let f = Fixture::new();
+    let mut mod_names = vec!["dir with spaces/file one.txt", "中文目录/测试文件.txt"];
+    let mut add_names = vec!["dir with spaces/new file.txt", "中文目录/新建文件.txt"];
+    #[cfg(unix)]
+    {
+        mod_names.extend([
+            "special/tab\tname.txt",
+            "special/quote\"name.txt",
+            "special/line\nbreak.txt",
+        ]);
+        add_names.extend([
+            "special/new\ttab.txt",
+            "special/new\"quote.txt",
+            "special/new\nline.txt",
+        ]);
+    }
+    for name in &mod_names {
+        f.write(name, "before\n");
+    }
+    run_git(&f.repo, &["add", "."]).unwrap();
+    run_git(&f.repo, &["commit", "-m", "seed special names"]).unwrap();
+
+    f.store.begin_turn("s", f.cwd(), "t1").unwrap();
+    for name in &mod_names {
+        f.write(name, "after-t1\n");
+    }
+    for name in &add_names {
+        f.write(name, "added-t1\n");
+    }
+    f.store.finish_turn("s", f.cwd(), "t1").unwrap();
+
+    f.store.begin_turn("s", f.cwd(), "t2").unwrap();
+    f.write("a.txt", "after-t2\n");
+    f.store.finish_turn("s", f.cwd(), "t2").unwrap();
+
+    let status = f.store.status("s", f.cwd()).unwrap();
+    assert_eq!(status.files.len(), mod_names.len() + add_names.len() + 1);
+    f.store.undo("s", f.cwd(), None).unwrap();
+    for name in &mod_names {
+        assert_eq!(
+            std::fs::read_to_string(f.repo.join(name)).unwrap(),
+            "before\n"
+        );
+    }
+    for name in &add_names {
+        assert!(!f.repo.join(name).exists());
+    }
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
+        "original\n"
+    );
+
+    // 2. Subdirectory workspace (non-repo-root cwd), including D/F conflict.
+    let f = Fixture::new();
+    let sub = f.repo.join("nested/work");
+    f.write("nested/work/keep.txt", "sub-before\n");
+    f.write("nested/work/del.txt", "sub-del\n");
+    f.write("nested/work/thing", "sub-thing\n");
+    run_git(&f.repo, &["add", "."]).unwrap();
+    run_git(&f.repo, &["commit", "-m", "seed sub"]).unwrap();
+    let sub_cwd = sub.to_str().unwrap();
+
+    f.store.begin_turn("sub", sub_cwd, "t1").unwrap();
+    f.write("nested/work/keep.txt", "sub-after\n");
+    std::fs::remove_file(sub.join("del.txt")).unwrap();
+    f.write("nested/work/added.txt", "sub-added\n");
+    std::fs::remove_file(sub.join("thing")).unwrap();
+    f.write("nested/work/thing/in.txt", "in folder\n");
+    f.store.finish_turn("sub", sub_cwd, "t1").unwrap();
+
+    // User adds an unrelated file inside `thing/`, creating a D/F conflict for carried `thing`.
+    f.write("nested/work/thing/mine.txt", "mine\n");
+    f.store.begin_turn("sub", sub_cwd, "t2").unwrap();
+    f.write("nested/work/keep.txt", "sub-after-t2\n");
+    f.store.finish_turn("sub", sub_cwd, "t2").unwrap();
+
+    let status = f.store.status("sub", sub_cwd).unwrap();
+    assert_eq!(
+        relatives(&status),
+        &["added.txt", "del.txt", "keep.txt", "thing/in.txt"]
+    );
+    f.store.undo("sub", sub_cwd, None).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(sub.join("keep.txt")).unwrap(),
+        "sub-before\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sub.join("del.txt")).unwrap(),
+        "sub-del\n"
+    );
+    assert!(!sub.join("added.txt").exists());
+    assert!(sub.join("thing/mine.txt").exists());
+
+    // 3. Carried set with only added files (`blob.is_none()`).
+    let f = Fixture::new();
+    f.store.begin_turn("add-only", f.cwd(), "t1").unwrap();
+    f.write("only_new_1.txt", "new1\n");
+    f.write("only_new_2.txt", "new2\n");
+    f.store.finish_turn("add-only", f.cwd(), "t1").unwrap();
+    f.store.begin_turn("add-only", f.cwd(), "t2").unwrap();
+    f.write("only_new_2.txt", "new2-edited\n");
+    f.store.finish_turn("add-only", f.cwd(), "t2").unwrap();
+    assert_eq!(
+        relatives(&f.store.status("add-only", f.cwd()).unwrap()),
+        &["only_new_1.txt", "only_new_2.txt"]
+    );
+    f.store.undo("add-only", f.cwd(), None).unwrap();
+    assert!(!f.repo.join("only_new_1.txt").exists());
+    assert!(!f.repo.join("only_new_2.txt").exists());
+
+    // 4. Carried set with only modified files (`Some(blob)`).
+    let f = Fixture::new();
+    f.store.begin_turn("mod-only", f.cwd(), "t1").unwrap();
+    f.write("a.txt", "mod1\n");
+    f.store.finish_turn("mod-only", f.cwd(), "t1").unwrap();
+    f.store.begin_turn("mod-only", f.cwd(), "t2").unwrap();
+    f.write("a.txt", "mod2\n");
+    f.store.finish_turn("mod-only", f.cwd(), "t2").unwrap();
+    assert_eq!(
+        relatives(&f.store.status("mod-only", f.cwd()).unwrap()),
+        &["a.txt"]
+    );
+    f.store.undo("mod-only", f.cwd(), None).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
+        "original\n"
+    );
+}
+
+#[test]
+fn overlay_baseline_rejects_invalid_blob_metadata() {
+    let f = Fixture::new();
+    let head = String::from_utf8(run_git(&f.repo, &["rev-parse", "HEAD"]).unwrap())
+        .unwrap()
+        .trim()
+        .to_string();
+    let valid_oid = String::from_utf8(run_git(&f.repo, &["rev-parse", "HEAD:a.txt"]).unwrap())
+        .unwrap()
+        .trim()
+        .to_string();
+    let ref_name = "refs/natsu/test-invalid-overlay";
+
+    // Non-digit mode / injection attempt.
+    assert!(overlay_baseline(
+        &f.repo,
+        &head,
+        &[(
+            "a.txt".into(),
+            Some(Blob {
+                mode: "100644\tbad".into(),
+                oid: valid_oid.clone(),
+            }),
+        )],
+        ref_name,
+    )
+    .is_err());
+
+    // All-zero mode must be rejected rather than silently removing the entry.
+    assert!(overlay_baseline(
+        &f.repo,
+        &head,
+        &[(
+            "a.txt".into(),
+            Some(Blob {
+                mode: "000000".into(),
+                oid: valid_oid.clone(),
+            }),
+        )],
+        ref_name,
+    )
+    .is_err());
+
+    // Malformed OID (wrong length).
+    assert!(overlay_baseline(
+        &f.repo,
+        &head,
+        &[(
+            "a.txt".into(),
+            Some(Blob {
+                mode: "100644".into(),
+                oid: "deadbeef".into(),
+            }),
+        )],
+        ref_name,
+    )
+    .is_err());
+
+    // Non-hex OID.
+    assert!(overlay_baseline(
+        &f.repo,
+        &head,
+        &[(
+            "a.txt".into(),
+            Some(Blob {
+                mode: "100644".into(),
+                oid: "g".repeat(40),
+            }),
+        )],
+        ref_name,
+    )
+    .is_err());
+
+    // Well-formed but nonexistent blob OID in the object database.
+    assert!(overlay_baseline(
+        &f.repo,
+        &head,
+        &[(
+            "a.txt".into(),
+            Some(Blob {
+                mode: "100644".into(),
+                oid: "1".repeat(40),
+            }),
+        )],
+        ref_name,
+    )
+    .is_err());
+}
+
+#[test]
 #[ignore = "manual timing of 500-file turn workflows"]
 fn benchmark_batched_500_file_turn_workflows() {
     let f = Fixture::new();
@@ -1684,7 +1966,13 @@ fn benchmark_batched_500_file_turn_workflows() {
     let status_ms = start.elapsed().as_secs_f64() * 1000.0;
     assert_eq!(status.files.len(), count);
 
-    f.store.begin_turn("s", f.cwd(), "t2").unwrap();
+    let start = std::time::Instant::now();
+    let ((), begin_t2_spawns) = count_git_spawns(|| {
+        f.store
+            .exclusive(|s| s.begin_turn("s", f.cwd(), "t2"))
+            .unwrap()
+    });
+    let begin_t2_ms = start.elapsed().as_secs_f64() * 1000.0;
     for i in 0..count {
         f.write(&format!("bench/file_{i:03}.txt"), &format!("turn2-{i}\n"));
     }
@@ -1710,7 +1998,7 @@ fn benchmark_batched_500_file_turn_workflows() {
     let undo_ms = start.elapsed().as_secs_f64() * 1000.0;
 
     eprintln!(
-        "500-file turn benchmark: status={status_ms:.1}ms ({status_spawns} git), undo={undo_ms:.1}ms ({undo_spawns} git), restore_turns(2)={restore_ms:.1}ms ({restore_spawns} git)"
+        "500-file turn benchmark: status={status_ms:.1}ms ({status_spawns} git), begin_turn(t2)={begin_t2_ms:.1}ms ({begin_t2_spawns} git), undo={undo_ms:.1}ms ({undo_spawns} git), restore_turns(2)={restore_ms:.1}ms ({restore_spawns} git)"
     );
 }
 
