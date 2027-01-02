@@ -30,6 +30,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Hide Natsu", "隐藏 Natsu"),
     ("Hide Others", "隐藏其他"),
     ("Show All", "全部显示"),
+    (
+        "Hold {shortcut} to quit, or press again to quit now",
+        "按住 {shortcut} 退出，或再次按下立即退出",
+    ),
+    ("Press {shortcut} again to quit", "再次按下 {shortcut} 退出"),
     ("File", "文件"),
     ("Open Project…", "打开项目…"),
     ("Search…", "搜索…"),

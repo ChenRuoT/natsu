@@ -1327,6 +1327,7 @@ impl Shell {
             .items_end()
             .gap(px(8.))
             .child(state.region.probe())
+            .children(self.quit_shortcut_notice(cx))
             .children(self.finish_exit_notice(cx))
             .children(self.archive_notice(cx))
             .children(self.reminder_notifications_notice(cx))

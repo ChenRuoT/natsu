@@ -446,6 +446,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Project with a mono", "设有 Mono 的项目"),
     ("Draft session composer", "草稿会话输入框"),
     ("App: Settings", "应用：设置"),
+    ("App: Quit", "应用：退出"),
     ("App: Search", "应用：搜索"),
     ("App: Focus Prompt", "应用：聚焦提示词"),
     ("App: Go to File", "应用：转到文件"),
@@ -890,6 +891,14 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Phones paired with this machine", "与此机器配对的手机"),
     ("It disconnects right away and can’t reach this machine again until you pair it with a new code.", "它会立即断开连接，在你使用新配对码重新配对之前无法再连接到此机器。"),
     ("Keep awake", "保持唤醒"),
+    ("Quit shortcut", "退出快捷键"),
+    (
+        "Require holding or double-pressing the quit shortcut to prevent accidental exits. Menu and tray quit always work immediately.",
+        "退出快捷键需长按或双击确认，以防误触退出。菜单栏与托盘退出始终立即生效。",
+    ),
+    ("Hold", "长按"),
+    ("Double press", "双击"),
+    ("Direct", "直接退出"),
     ("Prevent the computer from sleeping while agents work. Agent keeps awake during active turns; On stays awake while Natsu is open.", "防止电脑在 Agent 工作时休眠。Agent 模式在活跃回合期间保持唤醒；开启模式在 Natsu 运行期间保持唤醒。"),
     ("Agent", "Agent"),
     // Diagnostics page (pages/diagnostics.rs)

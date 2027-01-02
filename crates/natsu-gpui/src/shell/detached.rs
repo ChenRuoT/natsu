@@ -291,11 +291,24 @@ impl Render for Detached {
                     }
                 }),
             )
-            .on_action(move |_: &crate::Quit, _, cx| {
+            .on_action(move |_: &crate::MenuQuit, _, cx| {
                 route(main, cx, |s, w, cx| {
                     w.activate_window();
                     s.request_quit(w, cx)
                 })
+            })
+            .on_action(move |_: &crate::Quit, _, cx| {
+                route(main, cx, |s, w, cx| s.handle_quit_shortcut(false, w, cx))
+            })
+            .capture_key_up(move |event: &gpui::KeyUpEvent, _, cx| {
+                let event = event.clone();
+                route(main, cx, move |s, _, cx| s.handle_quit_key_up(&event, cx));
+            })
+            .on_modifiers_changed(move |event: &gpui::ModifiersChangedEvent, _, cx| {
+                let event = event.clone();
+                route(main, cx, move |s, _, cx| {
+                    s.handle_quit_modifiers_changed(&event, cx)
+                });
             })
             .on_action(move |_: &CloseTab, _, cx| {
                 route(main, cx, move |s, w, cx| s.dock_chat(active, w, cx))
@@ -501,6 +514,14 @@ impl Shell {
                     cx.notify();
                 })
                 .detach();
+                cx.observe_window_activation(window, move |_, window, cx| {
+                    if !window.is_window_active() {
+                        route(main, cx, |s, _, cx| s.cancel_quit_shortcut_guard(cx));
+                    }
+                    #[cfg(target_os = "macos")]
+                    crate::traffic_lights::pin(window, TITLE_BAR_HEIGHT);
+                })
+                .detach();
                 #[cfg(target_os = "macos")]
                 {
                     window.set_traffic_light_position(crate::traffic_lights::position(
@@ -508,10 +529,6 @@ impl Shell {
                         TITLE_BAR_HEIGHT,
                     ));
                     crate::traffic_lights::pin(window, TITLE_BAR_HEIGHT);
-                    cx.observe_window_activation(window, |_, window, _| {
-                        crate::traffic_lights::pin(window, TITLE_BAR_HEIGHT);
-                    })
-                    .detach();
                 }
                 let bounds = cx.observe_window_bounds(window, move |_, w, cx| {
                     let rect = w.inner_window_bounds();

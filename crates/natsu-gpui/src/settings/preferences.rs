@@ -26,6 +26,8 @@ pub(crate) struct Preferences {
     pub working_agents: bool,
     /// `agent`, `on`, or `off`; defaults to `agent`.
     pub keep_awake: String,
+    /// `hold`, `double_press`, or `direct`; defaults to `hold`.
+    pub quit_shortcut_mode: String,
     pub close_to_tray: bool,
     /// Running an action shows the terminal it runs in.
     pub action_opens_terminal: bool,
@@ -151,6 +153,36 @@ pub(crate) const UI_SCALE_PERCENTS: [u32; 16] = [
     50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200,
 ];
 
+/// Guard mode for the keyboard quit shortcut (`Cmd+Q` / `Ctrl+Q`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum QuitShortcutMode {
+    /// Hold for 1.2s, or press twice within 500ms.
+    #[default]
+    Hold,
+    /// Press twice within 500ms.
+    DoublePress,
+    /// Quit immediately on the first press.
+    Direct,
+}
+
+impl QuitShortcutMode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Hold => "hold",
+            Self::DoublePress => "double_press",
+            Self::Direct => "direct",
+        }
+    }
+
+    pub(crate) fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "double_press" | "double-press" | "doublepress" => Self::DoublePress,
+            "direct" => Self::Direct,
+            _ => Self::Hold,
+        }
+    }
+}
+
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -171,6 +203,7 @@ impl Default for Preferences {
             search_panel: false,
             working_agents: true,
             keep_awake: natsu_core::keep_awake::KeepAwakeMode::Agent.as_str().into(),
+            quit_shortcut_mode: QuitShortcutMode::Hold.as_str().into(),
             close_to_tray: true,
             action_opens_terminal: true,
             terminal_in_panel: false,
@@ -275,6 +308,14 @@ impl Preferences {
 
     pub(crate) fn set_keep_awake_mode(&mut self, mode: natsu_core::keep_awake::KeepAwakeMode) {
         self.keep_awake = mode.as_str().to_owned();
+    }
+
+    pub(crate) fn quit_shortcut_mode(&self) -> QuitShortcutMode {
+        QuitShortcutMode::parse(&self.quit_shortcut_mode)
+    }
+
+    pub(crate) fn set_quit_shortcut_mode(&mut self, mode: QuitShortcutMode) {
+        self.quit_shortcut_mode = mode.as_str().to_owned();
     }
 
     pub(crate) fn apply_workspace_theme(&mut self, id: String) {

@@ -57,11 +57,13 @@ impl NativeKeys {
                 return original;
             }
             forwarding.handled.set(false);
+            forwarding.is_repeat.set(event.isARepeat());
             forwarding.native.set(true);
             // Keep the native first responder: forwarding does not select or
             // blur the HTML form, text selection, or video controls.
             let _: bool = unsafe { msg_send![&view, performKeyEquivalent: event] };
             forwarding.native.set(false);
+            forwarding.is_repeat.set(false);
             if forwarding.handled.get() {
                 ptr::null_mut()
             } else {

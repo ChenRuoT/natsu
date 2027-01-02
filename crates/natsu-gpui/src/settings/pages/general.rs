@@ -263,6 +263,31 @@ impl SettingsView {
                 },
             )],
         ));
+        workspace.push(self.row(
+            Some("quit-shortcut-mode"),
+            false,
+            tr("Quit shortcut"),
+            Some(
+                tr("Require holding or double-pressing the quit shortcut to prevent accidental exits. Menu and tray quit always work immediately.")
+                    .into(),
+            ),
+            vec![self.segmented(
+                "quit-shortcut-mode",
+                tr("Quit shortcut"),
+                p.quit_shortcut_mode().as_str(),
+                &[
+                    ("hold", tr("Hold")),
+                    ("double_press", tr("Double press")),
+                    ("direct", tr("Direct")),
+                ],
+                cx,
+                |this, v, cx| {
+                    this.update(cx, |p| {
+                        p.set_quit_shortcut_mode(crate::settings::QuitShortcutMode::parse(v))
+                    })
+                },
+            )],
+        ));
         if cfg!(target_os = "windows") {
             workspace.push(self.row(
                 Some("close-to-tray"),

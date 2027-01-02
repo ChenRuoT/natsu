@@ -298,6 +298,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "sleep idle caffeinate power prevent awake agent",
     ),
     (
+        "quit-shortcut-mode",
+        Section::General,
+        "Quit shortcut",
+        "quit exit shortcut cmd+q ctrl+q hold double press direct accidental confirm",
+    ),
+    (
         "notes",
         Section::General,
         "Notes",

@@ -52,6 +52,7 @@ pub(crate) fn apply(prefs: &Preferences, cx: &mut App) {
 fn command(binding: &KeyBinding) -> Option<&'static str> {
     let keys = binding.keystrokes().first()?.unparse();
     Some(match binding.action().name() {
+        "application::Quit" => "App: Quit",
         "workspace::GoToFile" => "App: Go to File",
         "workspace::OpenCommandPalette" => "App: Command Palette",
         "workspace::OpenSettings" => "App: Settings",

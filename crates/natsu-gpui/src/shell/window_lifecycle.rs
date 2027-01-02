@@ -1,6 +1,50 @@
 //! The workspace window's lifecycle: closing (or hiding to the tray),
 //! quitting, reloading and coming back for another launch.
 use super::*;
+use std::time::Duration;
+
+const QUIT_HOLD_DURATION: Duration = Duration::from_millis(1200);
+const QUIT_DOUBLE_PRESS_WINDOW: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuitGuardPhase {
+    Holding,
+    AwaitingSecondPress,
+}
+
+pub(super) struct QuitShortcutGuard {
+    phase: QuitGuardPhase,
+    key_held: bool,
+    generation: u64,
+    shortcut_label: String,
+    trigger: Option<gpui::Keystroke>,
+    double_press_open: bool,
+    _hold_timer: Option<gpui::Task<()>>,
+    _double_press_timer: gpui::Task<()>,
+}
+
+fn active_quit_keystroke(cx: &App) -> Option<gpui::Keystroke> {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    keymap
+        .bindings()
+        .rev()
+        .find(|binding| binding.action().name() == "application::Quit")
+        .and_then(|binding| {
+            binding
+                .keystrokes()
+                .last()
+                .and_then(|ks| gpui::Keystroke::parse(&ks.unparse()).ok())
+        })
+        .or_else(|| {
+            let default = if cfg!(target_os = "macos") {
+                "cmd-q"
+            } else {
+                "ctrl-q"
+            };
+            gpui::Keystroke::parse(default).ok()
+        })
+}
 
 /// Hides and shows the workspace window for Close to tray. GPUI on Windows
 /// can minimize a window but not hide it, so this calls Win32 directly.
@@ -144,6 +188,7 @@ impl Shell {
                 window,
                 |this, window, cx| {
                     crate::window_title::sync_window_title(window, &this.current_window_title(cx));
+                    this.cancel_quit_shortcut_guard(cx);
                 },
             ));
         // Close to tray's icon follows the preference and the language.
@@ -319,7 +364,216 @@ impl Shell {
         .detach();
     }
     pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_quit_shortcut_guard(cx);
+        #[cfg(test)]
+        {
+            self.quit_requests += 1;
+        }
         self.confirm_exit(ExitRequest::Quit, window, cx);
+    }
+
+    pub(crate) fn handle_quit_shortcut(
+        &mut self,
+        from_native: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.quit_prompted {
+            return;
+        }
+        let Some(shortcut_label) =
+            crate::settings::command_shortcut(&self.workspace.preferences, "App: Quit")
+        else {
+            return;
+        };
+        let mode = self.workspace.preferences.quit_shortcut_mode();
+        if mode == crate::settings::QuitShortcutMode::Direct {
+            self.request_quit(window, cx);
+            return;
+        }
+        if let Some(guard) = &mut self.quit_guard {
+            if from_native {
+                if guard.phase == QuitGuardPhase::Holding {
+                    guard._hold_timer = None;
+                    guard.key_held = false;
+                    if guard.double_press_open {
+                        guard.phase = QuitGuardPhase::AwaitingSecondPress;
+                        cx.notify();
+                    } else {
+                        self.quit_guard = None;
+                        cx.notify();
+                    }
+                    return;
+                }
+                if guard.double_press_open {
+                    self.quit_guard = None;
+                    cx.notify();
+                    self.request_quit(window, cx);
+                    return;
+                }
+            } else {
+                if guard.key_held {
+                    return;
+                }
+                if guard.double_press_open {
+                    self.quit_guard = None;
+                    cx.notify();
+                    self.request_quit(window, cx);
+                    return;
+                }
+            }
+        }
+        self.quit_guard_generation = self.quit_guard_generation.wrapping_add(1);
+        let generation = self.quit_guard_generation;
+        let trigger = active_quit_keystroke(cx);
+        let double_press_timer = cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(QUIT_DOUBLE_PRESS_WINDOW)
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let clear = match &mut this.quit_guard {
+                    Some(guard) if guard.generation == generation => {
+                        guard.double_press_open = false;
+                        guard.phase == QuitGuardPhase::AwaitingSecondPress
+                    }
+                    _ => false,
+                };
+                if clear {
+                    this.quit_guard = None;
+                    cx.notify();
+                }
+            });
+        });
+        let (phase, key_held, hold_timer) =
+            if mode == crate::settings::QuitShortcutMode::Hold && !from_native {
+                let hold_timer = cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(QUIT_HOLD_DURATION).await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        let ready = this.quit_guard.as_ref().is_some_and(|guard| {
+                            guard.generation == generation
+                                && guard.phase == QuitGuardPhase::Holding
+                                && guard.key_held
+                        });
+                        if ready {
+                            this.quit_guard = None;
+                            cx.notify();
+                            this.request_quit(window, cx);
+                        }
+                    });
+                });
+                (QuitGuardPhase::Holding, true, Some(hold_timer))
+            } else {
+                (QuitGuardPhase::AwaitingSecondPress, !from_native, None)
+            };
+        self.quit_guard = Some(QuitShortcutGuard {
+            phase,
+            key_held,
+            generation,
+            shortcut_label,
+            trigger,
+            double_press_open: true,
+            _hold_timer: hold_timer,
+            _double_press_timer: double_press_timer,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn handle_quit_key_up(&mut self, event: &gpui::KeyUpEvent, cx: &mut Context<Self>) {
+        let Some(guard) = &self.quit_guard else {
+            return;
+        };
+        if !guard.key_held {
+            return;
+        }
+        let matches_trigger = guard
+            .trigger
+            .as_ref()
+            .is_none_or(|ks| event.keystroke.key.eq_ignore_ascii_case(&ks.key));
+        if matches_trigger {
+            self.release_quit_shortcut_hold(cx);
+        }
+    }
+
+    pub(crate) fn handle_quit_modifiers_changed(
+        &mut self,
+        event: &gpui::ModifiersChangedEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(guard) = &self.quit_guard else {
+            return;
+        };
+        if !guard.key_held {
+            return;
+        }
+        let released = guard.trigger.as_ref().is_some_and(|ks| {
+            (ks.modifiers.platform && !event.modifiers.platform)
+                || (ks.modifiers.control && !event.modifiers.control)
+                || (ks.modifiers.alt && !event.modifiers.alt)
+                || (ks.modifiers.shift && !event.modifiers.shift)
+        });
+        if released {
+            self.release_quit_shortcut_hold(cx);
+        }
+    }
+
+    fn release_quit_shortcut_hold(&mut self, cx: &mut Context<Self>) {
+        let clear = match &mut self.quit_guard {
+            Some(guard) if guard.key_held => {
+                guard.key_held = false;
+                guard._hold_timer = None;
+                if guard.double_press_open {
+                    guard.phase = QuitGuardPhase::AwaitingSecondPress;
+                    false
+                } else {
+                    true
+                }
+            }
+            _ => return,
+        };
+        if clear {
+            self.quit_guard = None;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_quit_shortcut_guard(&mut self, cx: &mut Context<Self>) {
+        if self.quit_guard.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn quit_shortcut_notice(&self, _cx: &App) -> Option<AnyElement> {
+        let guard = self.quit_guard.as_ref()?;
+        let message: SharedString = match guard.phase {
+            QuitGuardPhase::Holding => tr_fmt(
+                "Hold {shortcut} to quit, or press again to quit now",
+                &[("shortcut", &guard.shortcut_label)],
+            )
+            .into(),
+            QuitGuardPhase::AwaitingSecondPress => tr_fmt(
+                "Press {shortcut} again to quit",
+                &[("shortcut", &guard.shortcut_label)],
+            )
+            .into(),
+        };
+        Some(
+            crate::notifications::surface::toast_frame()
+                .id("quit-shortcut-hud")
+                .debug_selector(|| "quit-shortcut-hud".into())
+                .role(gpui::Role::Status)
+                .aria_label(message.clone())
+                .child(
+                    div()
+                        .relative()
+                        .px(px(12.))
+                        .py(px(10.))
+                        .text_size(px(12.5))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(content(0.92))
+                        .child(message),
+                )
+                .into_any_element(),
+        )
     }
 
     fn confirm_exit(&mut self, request: ExitRequest, window: &mut Window, cx: &mut Context<Self>) {
@@ -638,5 +892,326 @@ mod tests {
         view.read_with(cx, |view, _| {
             assert_eq!(view.queued_for_test(), ["not sent yet"]);
         });
+    }
+
+    fn bind_quit_shortcut_for_test(cx: &mut TestAppContext) -> &'static str {
+        let shortcut = if cfg!(target_os = "macos") {
+            "cmd-q"
+        } else {
+            "ctrl-q"
+        };
+        cx.update(|cx| {
+            cx.bind_keys([gpui::KeyBinding::new(shortcut, crate::Quit, None)]);
+            cx.set_reduce_motion(true);
+        });
+        shortcut
+    }
+
+    fn key_down(shortcut: &str, is_held: bool) -> gpui::KeyDownEvent {
+        gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse(shortcut).unwrap(),
+            is_held,
+            prefer_character_input: false,
+        }
+    }
+
+    fn key_up(shortcut: &str) -> gpui::KeyUpEvent {
+        gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(shortcut).unwrap(),
+        }
+    }
+
+    #[gpui::test]
+    fn quit_shortcut_hold_mode_short_press_repeat_and_full_hold(cx: &mut TestAppContext) {
+        let shortcut = bind_quit_shortcut_for_test(cx);
+        let (window, a, _) = crate::shell::tests::window(cx);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                assert_eq!(
+                    shell.workspace.preferences.quit_shortcut_mode(),
+                    crate::settings::QuitShortcutMode::Hold
+                );
+                shell.sessions[&a].update(cx, |chat, _| {
+                    chat.summary.title = "Active task".into();
+                    chat.yielded = true;
+                    chat.busy = true;
+                });
+            })
+            .unwrap();
+
+        let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        // Short press shows HUD and does not quit.
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_some());
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 0))
+            .unwrap();
+
+        // OS key-repeat while still held must not be treated as a double-press.
+        visual.executor().advance_clock(Duration::from_millis(200));
+        visual.simulate_event(key_down(shortcut, true));
+        visual.run_until_parked();
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 0))
+            .unwrap();
+        assert!(!visual.has_pending_prompt());
+
+        // Releasing before 1.2s cancels the hold timer; HUD disappears once 500ms window expires.
+        visual.simulate_event(key_up(shortcut));
+        visual.run_until_parked();
+        visual.executor().advance_clock(Duration::from_millis(400));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        visual.executor().advance_clock(Duration::from_millis(1200));
+        visual.run_until_parked();
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 0))
+            .unwrap();
+
+        // Holding for the full 1.2s clears HUD and triggers request_quit -> confirm_exit prompt.
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_some());
+        visual.executor().advance_clock(Duration::from_millis(1200));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 1))
+            .unwrap();
+        let (_, detail) = visual.pending_prompt().expect("confirm_exit prompt");
+        assert!(detail.contains("Active task"));
+
+        // While quit_prompted is true, further Quit shortcut presses do not show HUD.
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn quit_shortcut_hold_mode_double_press_modifier_release_and_native_view(
+        cx: &mut TestAppContext,
+    ) {
+        let shortcut = bind_quit_shortcut_for_test(cx);
+        let (window, a, _) = crate::shell::tests::window(cx);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                shell.sessions[&a].update(cx, |chat, _| {
+                    chat.summary.title = "Keep running".into();
+                    chat.yielded = true;
+                    chat.busy = true;
+                });
+            })
+            .unwrap();
+
+        let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        // Release modifier before key cancels hold timer, preventing delayed exit at 1.2s.
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        visual.executor().advance_clock(Duration::from_millis(600));
+        visual.run_until_parked();
+        visual.simulate_event(gpui::ModifiersChangedEvent {
+            modifiers: gpui::Modifiers::default(),
+            capslock: gpui::Capslock::default(),
+        });
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        visual.executor().advance_clock(Duration::from_millis(1200));
+        visual.run_until_parked();
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 0))
+            .unwrap();
+
+        // Native view focus never arms a 1.2s hold timer.
+        window
+            .update(&mut visual, |shell, w, cx| {
+                shell.handle_quit_shortcut(true, w, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_some());
+        visual.executor().advance_clock(Duration::from_millis(600));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        visual.executor().advance_clock(Duration::from_millis(1200));
+        visual.run_until_parked();
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 0))
+            .unwrap();
+
+        // Pressing twice within 500ms in Hold mode immediately quits.
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        visual.simulate_event(key_up(shortcut));
+        visual.run_until_parked();
+        visual.executor().advance_clock(Duration::from_millis(200));
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 1))
+            .unwrap();
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn quit_shortcut_double_press_direct_menu_bypass_and_remap(cx: &mut TestAppContext) {
+        let shortcut = bind_quit_shortcut_for_test(cx);
+        let (window, a, _) = crate::shell::tests::window(cx);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                shell.sessions[&a].update(cx, |chat, _| {
+                    chat.summary.title = "Busy chat".into();
+                    chat.yielded = true;
+                    chat.busy = true;
+                });
+                shell
+                    .workspace
+                    .preferences
+                    .set_quit_shortcut_mode(crate::settings::QuitShortcutMode::DoublePress);
+            })
+            .unwrap();
+
+        let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        // DoublePress mode: single press + expiry does not quit.
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_some());
+        visual.simulate_event(key_up(shortcut));
+        visual.executor().advance_clock(Duration::from_millis(600));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 0))
+            .unwrap();
+
+        // DoublePress mode: two presses within 500ms quits.
+        visual.simulate_event(key_down(shortcut, false));
+        visual.simulate_event(key_up(shortcut));
+        visual.executor().advance_clock(Duration::from_millis(250));
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 1))
+            .unwrap();
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+
+        // MenuQuit always bypasses the keyboard guard.
+        visual.dispatch_action(crate::MenuQuit);
+        visual.run_until_parked();
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 2))
+            .unwrap();
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+
+        // Direct mode quits on the first press without showing HUD.
+        window
+            .update(&mut visual, |shell, _, _| {
+                shell
+                    .workspace
+                    .preferences
+                    .set_quit_shortcut_mode(crate::settings::QuitShortcutMode::Direct);
+            })
+            .unwrap();
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 3))
+            .unwrap();
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+
+        // Remapping App: Quit updates keybindings and HUD label; disabling it suppresses Quit.
+        window
+            .update(&mut visual, |shell, _, cx| {
+                shell
+                    .workspace
+                    .preferences
+                    .set_quit_shortcut_mode(crate::settings::QuitShortcutMode::Hold);
+                shell
+                    .workspace
+                    .preferences
+                    .keybindings
+                    .insert("App: Quit".into(), Some("ctrl-shift-q".into()));
+                crate::settings::apply_keybindings(&shell.workspace.preferences, cx);
+                assert_eq!(
+                    crate::settings::command_shortcut(&shell.workspace.preferences, "App: Quit")
+                        .as_deref(),
+                    Some(if cfg!(target_os = "macos") {
+                        "⌃⇧Q"
+                    } else {
+                        "Ctrl+Shift+Q"
+                    })
+                );
+            })
+            .unwrap();
+        visual.run_until_parked();
+        // Old binding no longer triggers quit guard.
+        visual.simulate_event(key_down(shortcut, false));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        // New binding triggers quit guard with updated label.
+        visual.simulate_event(key_down("ctrl-shift-q", false));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_some());
+        visual.simulate_event(key_up("ctrl-shift-q"));
+        window
+            .update(&mut visual, |shell, _, cx| {
+                shell.cancel_quit_shortcut_guard(cx);
+                shell
+                    .workspace
+                    .preferences
+                    .keybindings
+                    .insert("App: Quit".into(), None);
+                crate::settings::apply_keybindings(&shell.workspace.preferences, cx);
+                assert_eq!(
+                    crate::settings::command_shortcut(&shell.workspace.preferences, "App: Quit"),
+                    None
+                );
+            })
+            .unwrap();
+        visual.run_until_parked();
+        visual.simulate_event(key_down("ctrl-shift-q", false));
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("quit-shortcut-hud").is_none());
+        window
+            .read_with(&visual, |shell, _| assert_eq!(shell.quit_requests, 3))
+            .unwrap();
+    }
+
+    #[test]
+    fn quit_shortcut_mode_serde_defaults_to_hold() {
+        let prefs: crate::settings::Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            prefs.quit_shortcut_mode(),
+            crate::settings::QuitShortcutMode::Hold
+        );
+        assert_eq!(
+            crate::settings::QuitShortcutMode::parse("double_press"),
+            crate::settings::QuitShortcutMode::DoublePress
+        );
+        assert_eq!(
+            crate::settings::QuitShortcutMode::parse("direct"),
+            crate::settings::QuitShortcutMode::Direct
+        );
+        assert_eq!(
+            crate::settings::QuitShortcutMode::parse("unknown"),
+            crate::settings::QuitShortcutMode::Hold
+        );
     }
 }

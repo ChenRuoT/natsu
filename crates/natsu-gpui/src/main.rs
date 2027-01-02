@@ -132,7 +132,7 @@ use std::{
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-actions!(application, [Quit]);
+actions!(application, [Quit, MenuQuit]);
 fn quit(cx: &mut App) {
     if notifications::updater::defer_quit(cx) {
         return;
