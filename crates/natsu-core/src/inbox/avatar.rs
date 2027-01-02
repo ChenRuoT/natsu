@@ -13,8 +13,8 @@ const MAX_REDIRECTS: usize = 5;
 const MAX_URL_BYTES: usize = 8192;
 const USER_AGENT: &str = "Natsu";
 
-struct PinnedResolver {
-    addrs: Vec<SocketAddr>,
+pub(super) struct PinnedResolver {
+    pub(super) addrs: Vec<SocketAddr>,
 }
 
 impl ureq::Resolver for PinnedResolver {
@@ -203,17 +203,35 @@ where
             public_ip_result(IpAddr::V6(ip))?;
             Ok(vec![SocketAddr::new(IpAddr::V6(ip), port)])
         }
-        Host::Domain(domain) => {
-            let host = domain.trim_end_matches('.').to_ascii_lowercase();
-            let addrs = lookup(host.as_str(), port)?;
-            validate_resolved_addrs(addrs)
-        }
+        Host::Domain(domain) => resolve_public_domain_addrs_with(
+            domain,
+            port,
+            lookup,
+            "Avatar target is not a public address",
+        ),
     }
 }
 
-fn validate_resolved_addrs(addrs: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, String> {
+pub(super) fn resolve_public_domain_addrs_with<F>(
+    host: &str,
+    port: u16,
+    lookup: F,
+    non_public_err: &str,
+) -> Result<Vec<SocketAddr>, String>
+where
+    F: FnOnce(&str, u16) -> Result<Vec<SocketAddr>, String>,
+{
+    let normalized = host.trim_end_matches('.').to_ascii_lowercase();
+    let addrs = lookup(normalized.as_str(), port)?;
+    validate_resolved_addrs(addrs, non_public_err)
+}
+
+fn validate_resolved_addrs(
+    addrs: Vec<SocketAddr>,
+    non_public_err: &str,
+) -> Result<Vec<SocketAddr>, String> {
     if addrs.is_empty() || addrs.iter().any(|addr| !is_public_ip(addr.ip())) {
-        return Err("Avatar target is not a public address".into());
+        return Err(non_public_err.into());
     }
     Ok(addrs)
 }
