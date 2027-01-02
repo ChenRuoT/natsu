@@ -15,9 +15,12 @@ FAKE = """
 import sys, threading, time, types, wave
 
 synthetic = sys.argv.pop()
+opens = 0
 
 class FakeStream:
     def __init__(self, callback, blocksize, **kwargs):
+        global opens
+        opens += 1
         self.callback = callback
         self.size = blocksize
         self.closed = threading.Event()
@@ -31,7 +34,7 @@ class FakeStream:
         with wave.open(synthetic) as f:
             while not self.closed.wait(.04):
                 data = f.readframes(self.size)
-                if not data:
+                if opens > 1 or not data:
                     data = bytes(self.size * 2)
                 samples = np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768
                 self.callback(samples[:, None], len(samples), None, None)
@@ -66,9 +69,10 @@ def run(model, wav, cancel):
             events.append(kind)
             if kind == "recording" and len(events) == 5:
                 assert events == ["runtime", "verifying", "loading", "device", "recording"]
-                watchdog.cancel()
+                assert not stopped
             if kind == "recording":
                 if cancel:
+                    watchdog.cancel()
                     child.stdin.close()
                     child.wait(timeout=5)
                     assert not child.returncode
@@ -84,6 +88,25 @@ def run(model, wav, cancel):
                 assert preview and stopped and peak > 0 and message["text"]
                 assert events[-2:] == ["transcribing", "done"]
                 print(len(events), "events, final:", message["text"])
+                # The second mock stream contains only silence. A fresh decoder
+                # must not emit the previous utterance, even in a partial.
+                child.stdin.write(b"start\n")
+                child.stdin.flush()
+                assert json.loads(child.stdout.readline())["event"] == "device"
+                for _ in range(6):
+                    warm = json.loads(child.stdout.readline())
+                    assert warm["event"] == "recording" and not warm["text"]
+                child.stdin.write(b"stop\n")
+                child.stdin.flush()
+                for line in child.stdout:
+                    warm = json.loads(line)
+                    assert not warm.get("text")
+                    if warm["event"] == "done":
+                        break
+                assert warm["event"] == "done"
+                print("Warm silent utterance passed")
+                watchdog.cancel()
+                child.stdin.close()
                 child.wait(timeout=5)
                 assert not child.returncode
                 return

@@ -1,4 +1,4 @@
-//! One explicit utterance per worker. Partial text never touches the draft.
+//! One explicit recording per request, one idle recognizer across chats. Partial text never touches the draft.
 use super::*;
 use crate::swarm::Tip;
 use std::{
@@ -30,6 +30,77 @@ enum Event {
 }
 
 struct Worker(Option<Child>);
+
+const KEEP_WARM: Duration = Duration::from_secs(600);
+
+struct Idle {
+    worker: Worker,
+    rx: async_channel::Receiver<Event>,
+    since: Instant,
+    mock: bool,
+}
+
+// Only successfully finalized runs enter this slot. Taking it transfers
+// exclusive ownership, so an eviction can never interrupt a recording.
+static IDLE: std::sync::Mutex<Option<Idle>> = std::sync::Mutex::new(None);
+
+fn expired(age: Duration, pressure: Option<u32>) -> bool {
+    age >= KEEP_WARM || pressure.is_some_and(|level| level >= 2)
+}
+
+fn pressure() -> Option<u32> {
+    natsu_core::resources::memory_usage().pressure()
+}
+
+impl Idle {
+    fn reusable(&self) -> bool {
+        !self.rx.is_closed() && self.rx.is_empty() && !expired(self.since.elapsed(), pressure())
+    }
+
+    fn park(worker: Worker, rx: async_channel::Receiver<Event>, mock: bool) {
+        if worker.0.is_none() {
+            return;
+        }
+        let idle = Self {
+            worker,
+            rx,
+            since: Instant::now(),
+            mock,
+        };
+        if !idle.reusable() {
+            return;
+        }
+        let since = idle.since;
+        *IDLE.lock().unwrap() = Some(idle);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(5));
+                let mut slot = IDLE.lock().unwrap();
+                let Some(current) = slot.as_ref() else { break };
+                if current.since != since {
+                    break;
+                }
+                if !current.reusable() {
+                    slot.take();
+                    break;
+                }
+            }
+        });
+    }
+
+    fn take(mock: bool) -> Option<(Worker, async_channel::Receiver<Event>)> {
+        let mut idle = IDLE.lock().unwrap().take()?;
+        if idle.mock != mock || !idle.reusable() {
+            return None;
+        }
+        let child = idle.worker.0.as_mut()?;
+        if child.try_wait().ok()?.is_some() {
+            return None;
+        }
+        child.stdin.as_mut()?.write_all(b"start\n").ok()?;
+        Some((idle.worker, idle.rx))
+    }
+}
 impl Drop for Worker {
     fn drop(&mut self) {
         if let Some(child) = self.0.take() {
@@ -50,7 +121,7 @@ impl Worker {
         if cfg!(test) {
             return Some((Self(None), async_channel::bounded(1).1));
         }
-        Self::launch(false)
+        Idle::take(false).or_else(|| Self::launch(false))
     }
 
     fn launch(mock: bool) -> Option<(Self, async_channel::Receiver<Event>)> {
@@ -93,8 +164,22 @@ impl Worker {
 // Use the same interpreter, embedded worker, Windows job, pipes and parser as
 // the composer. This entry point cannot select a real input device.
 pub(crate) fn check() -> bool {
+    if !check_once(false) {
+        return false;
+    }
+    let retained = IDLE.lock().unwrap().is_some();
+    !retained || check_once(true)
+}
+
+fn check_once(warm: bool) -> bool {
+    println!("{}", if warm { "warm" } else { "cold" });
     let start = Instant::now();
-    let Some((mut worker, rx)) = Worker::launch(true) else {
+    let attempt = if warm {
+        Idle::take(true)
+    } else {
+        Worker::launch(true)
+    };
+    let Some((mut worker, rx)) = attempt else {
         return false;
     };
     let mut recording = false;
@@ -132,6 +217,13 @@ pub(crate) fn check() -> bool {
             }
             Event::Done { .. } => {
                 println!("{} ms done", start.elapsed().as_millis());
+                if !warm && stop && finalizing {
+                    Idle::park(worker, rx, true);
+                    if IDLE.lock().unwrap().is_none() {
+                        println!("Idle model released under memory pressure");
+                        return true;
+                    }
+                }
                 return stop && finalizing;
             }
             Event::Error { .. } => return false,
@@ -436,8 +528,9 @@ impl Conversation {
                 }
                 Event::Transcribing => run.phase = Phase::Transcribing,
                 Event::Done { text } => {
-                    let draft = self.voice.finish().unwrap().draft;
-                    self.insert_voice(draft, &text, w, cx);
+                    let finished = self.voice.finish().unwrap();
+                    Idle::park(finished.worker, rx.clone(), false);
+                    self.insert_voice(finished.draft, &text, w, cx);
                     return false;
                 }
                 Event::Error { reason } => {
@@ -621,6 +714,14 @@ impl Conversation {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+
+    #[test]
+    fn idle_expiry_uses_time_or_system_memory_pressure() {
+        assert!(!expired(KEEP_WARM - Duration::from_secs(1), Some(1)));
+        assert!(expired(KEEP_WARM, None));
+        assert!(expired(Duration::ZERO, Some(2)));
+        assert!(expired(Duration::ZERO, Some(4)));
+    }
 
     #[test]
     fn spaces_only_between_ascii_words() {

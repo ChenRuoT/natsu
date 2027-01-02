@@ -1,4 +1,4 @@
-"""Private, one-utterance worker. No audio files, logs, network or provider APIs."""
+"""Private, local dictation worker. No audio files, logs, network or provider APIs."""
 import hashlib
 import json
 import os
@@ -37,7 +37,7 @@ class XAsr:
             joiner=str(directory / "joiner.int8.onnx"),
             num_threads=2,
         )
-        self.stream = self.engine.create_stream()
+        self.stream = None
 
     def decode(self):
         while self.engine.is_ready(self.stream):
@@ -132,6 +132,7 @@ def commands():
 
 def main():
     stopped = threading.Event()
+    resume = threading.Event()
 
     def control():
         # The parent keeps stdin open through finalization. EOF also covers
@@ -140,6 +141,9 @@ def main():
             for command in commands():
                 if command.strip() == "stop":
                     stopped.set()
+                elif command.strip() == "start":
+                    stopped.clear()
+                    resume.set()
                 else:
                     break
         finally:
@@ -153,12 +157,20 @@ def main():
         import sherpa_onnx
         error = "model"
         engine = XAsr(Path(sys.argv[1]))
-        if stopped.is_set():
-            return
-        error = "device"
-        rate = capture(engine, stopped)
-        error = "decode"
-        emit("done", text=engine.finish(rate))
+        while True:
+            # Keep only the recognizer. Each request owns a new decoder,
+            # input stream and audio queue. Done is the handoff boundary.
+            error = "decode"
+            engine.stream = engine.engine.create_stream()
+            error = "device"
+            rate = capture(engine, stopped)
+            error = "decode"
+            text = engine.finish(rate)
+            engine.stream = None
+            emit("done", text=text)
+            del text
+            resume.wait()
+            resume.clear()
     except Exception:
         emit("error", reason=error)
 
