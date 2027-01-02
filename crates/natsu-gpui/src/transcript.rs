@@ -2137,7 +2137,12 @@ impl TranscriptView {
     }
     /// A queued message's bubble, as UserMessageBlock draws one, with its
     /// delivery line when it could not be sent.
-    fn pending_row(&mut self, ix: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn pending_row(
+        &mut self,
+        ix: usize,
+        row_key: (usize, usize),
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let Some(message) = self.pending.get(ix).cloned() else {
             return div().into_any_element();
         };
@@ -2165,6 +2170,24 @@ impl TranscriptView {
             opacity = t;
             rise = 16. * (1. - t);
         }
+        let response = self.pending_selection_response(ix);
+        let text_selection = self.text_selection(row_key, response, false, cx);
+        let error_anchor = self
+            .action_anchors
+            .entry((response, "pending-error"))
+            .or_default()
+            .clone();
+        let error_hovered = self.hovered_action == Some((response, "pending-error"));
+        let copy_key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            "mono-pending-copy".hash(&mut hasher);
+            message.id.hash(&mut hasher);
+            hasher.finish()
+        };
+        let copied = self.copied == Some(copy_key);
+        let copy_id = message.id.clone();
+        let copy_text = message.text.clone();
         let retry = message.id.clone();
         let discard = message.id.clone();
         let attachments = attachments::Attachment::from_paths(&message.attachments);
@@ -2229,11 +2252,25 @@ impl TranscriptView {
                                     .when(!message.text.is_empty(), |d| d.mb_2())
                                     .child(body)
                             }))
-                            .when(!message.text.is_empty(), |d| d.child(message.text.clone())),
+                            .when(!message.text.is_empty(), |d| {
+                                d.child({
+                                    let text = message.text.clone();
+                                    let styled = gpui::StyledText::new(text.clone());
+                                    let layout = styled.layout().clone();
+                                    let child = styled.into_any_element();
+                                    if let Some(selection) = text_selection {
+                                        selection.wrap(text, layout, child)
+                                    } else {
+                                        child
+                                    }
+                                })
+                            }),
                     )
                     .when_some(message.error.clone(), |d, error| {
                         let summary =
                             crate::conversation::composer_features::compact_error_summary(&error);
+                        let full_label = tr_fmt("Not sent · {error}", &[("error", &error)]);
+                        let error_tooltip_id = message.id.clone();
                         d.child(
                             div()
                                 .w_full()
@@ -2264,11 +2301,86 @@ impl TranscriptView {
                                         .overflow_hidden()
                                         .truncate()
                                         .role(Role::Alert)
+                                        .aria_label(full_label)
+                                        .child(error_anchor.probe())
                                         .child(tr_fmt(
                                             "Not sent · {error}",
                                             &[("error", &summary)],
-                                        )),
+                                        ))
+                                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                                            this.action_hover(
+                                                response,
+                                                "pending-error",
+                                                *hovered,
+                                                cx,
+                                            )
+                                        })),
                                 )
+                                .when(error_hovered, |d| {
+                                    d.child(
+                                        popover(
+                                            SharedString::from(format!(
+                                                "mono-pending-error-tooltip-{error_tooltip_id}"
+                                            )),
+                                            Anchor::Slot(error_anchor.clone()),
+                                        )
+                                        .side(Side::Top)
+                                        .max_width(360.)
+                                        .padding(8.)
+                                        .child(
+                                            div()
+                                                .debug_selector(move || {
+                                                    format!(
+                                                        "mono-pending-error-tooltip-{error_tooltip_id}"
+                                                    )
+                                                })
+                                                .text_size(px(12.))
+                                                .line_height(px(16.))
+                                                .child(error.clone()),
+                                        ),
+                                    )
+                                })
+                                .when(!copy_text.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "mono-pending-copy-{copy_id}"
+                                            )))
+                                            .debug_selector({
+                                                let id = copy_id.clone();
+                                                move || format!("mono-pending-copy-{id}")
+                                            })
+                                            .flex_shrink_0()
+                                            .role(Role::Button)
+                                            .rounded(px(4.))
+                                            .px_1()
+                                            .py(px(2.))
+                                            .text_color(content(0.7))
+                                            .hover(|s| s.bg(content(0.08)))
+                                            .child(if copied { tr("Copied") } else { tr("Copy") })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    copy_text.to_string(),
+                                                ));
+                                                this.copied = Some(copy_key);
+                                                cx.notify();
+                                                cx.spawn(async move |this, cx| {
+                                                    cx.background_executor()
+                                                        .timer(std::time::Duration::from_millis(
+                                                            1500,
+                                                        ))
+                                                        .await;
+                                                    let _ = this.update(cx, |this, cx| {
+                                                        if this.copied == Some(copy_key) {
+                                                            this.copied = None;
+                                                            cx.notify();
+                                                        }
+                                                    });
+                                                })
+                                                .detach();
+                                            })),
+                                    )
+                                })
                                 .child(
                                     div()
                                         .id(SharedString::from(format!(
@@ -2310,11 +2422,12 @@ impl TranscriptView {
                                         .text_color(content(0.7))
                                         .hover(|s| s.bg(content(0.08)))
                                         .child(tr("Discard"))
-                                        .on_click(cx.listener(move |_, _, _, cx| {
-                                            cx.emit(MonoResponseAction::Queue {
-                                                id: discard.clone(),
-                                                remove: true,
-                                            })
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.confirm_discard_pending(
+                                                discard.clone(),
+                                                window,
+                                                cx,
+                                            )
                                         })),
                                 ),
                         )
@@ -2335,6 +2448,38 @@ impl TranscriptView {
                 )
             })
             .into_any_element()
+    }
+    /// Discarding an unsent Mono message cannot be undone, so ask first.
+    fn confirm_discard_pending(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(message) = self.pending.iter().find(|m| m.id == id) else {
+            return;
+        };
+        let detail = match (!message.text.is_empty(), !message.attachments.is_empty()) {
+            (true, true) => tr(
+                "This unsent message and its attachments will be deleted. This cannot be undone.",
+            ),
+            (false, true) => {
+                tr("The unsent attachments in this message will be deleted. This cannot be undone.")
+            }
+            _ => tr("This unsent message will be deleted. This cannot be undone."),
+        };
+        let answer = window.prompt(
+            gpui::PromptLevel::Critical,
+            tr("Discard unsent message?"),
+            Some(detail),
+            &crate::modal::confirm_buttons(tr("Discard")),
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if matches!(answer.await, Ok(0)) {
+                let _ = this.update(cx, |this, cx| {
+                    if this.pending.iter().any(|m| m.id == id) {
+                        cx.emit(MonoResponseAction::Queue { id, remove: true });
+                    }
+                });
+            }
+        })
+        .detach();
     }
     /// isCompactFollowUp: the next message is the user's too, directly or
     /// past a reply that was only a reaction, so it stacks onto this one.
@@ -5228,7 +5373,7 @@ impl TranscriptView {
         }
         match self.rows[ix].body {
             Body::SavedDraft => return self.saved_draft_row(cx),
-            Body::Pending(i) => return self.pending_row(i, cx),
+            Body::Pending(i) => return self.pending_row(i, self.rows[ix].key, cx),
             Body::Launch(id) => return self.launch_row(ix, id, cx),
             _ => {}
         }
@@ -7963,6 +8108,236 @@ mod scroll_tests {
                 "a message queued after the Mono spoke follows its words"
             );
         });
+    }
+
+    #[gpui::test]
+    fn mono_pending_message_supports_selection_copy_and_full_error_popover(
+        cx: &mut TestAppContext,
+    ) {
+        let view_slot: std::rc::Rc<std::cell::RefCell<Option<Entity<TranscriptView>>>> =
+            Default::default();
+        let view_slot_init = view_slot.clone();
+        let full_text = "这是一段很长的未发送中文消息，不能在发送失败后丢失。";
+        let full_error = "This checkout is controlled by an active swarm; wait for it to finish or switch to Plan mode.";
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(900.), px(600.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    let view = cx.new(|cx| {
+                        let mut view = TranscriptView::new();
+                        view.mono_mode("cat", 0xe86b5f, "MonoCat");
+                        view.patch(0, vec![row("user", "Earlier prompt")], cx);
+                        view.set_pending(
+                            vec![
+                                PendingMessage {
+                                    id: "p1".into(),
+                                    text: full_text.into(),
+                                    error: Some(full_error.into()),
+                                    sent_at: None,
+                                    attachments: Vec::new(),
+                                },
+                                PendingMessage {
+                                    id: "p2".into(),
+                                    text: "".into(),
+                                    error: Some("Attachment upload failed".into()),
+                                    sent_at: None,
+                                    attachments: vec!["/tmp/spec.png".into()],
+                                },
+                            ],
+                            cx,
+                        );
+                        view.pending_entrances.clear();
+                        view
+                    });
+                    *view_slot_init.borrow_mut() = Some(view.clone());
+                    view
+                },
+            )
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        let view = view_slot.borrow().clone().unwrap();
+
+        // 1. Pending message text is selectable and copyable via keyboard Copy action.
+        window
+            .update(visual, |view, window, cx| {
+                assert!(view.select_substring_for_test("未发送中文消息", cx));
+                view.copy_selection(&crate::input::Copy, window, cx);
+                assert_eq!(
+                    cx.read_from_clipboard()
+                        .and_then(|item| item.text())
+                        .as_deref(),
+                    Some("未发送中文消息")
+                );
+            })
+            .unwrap();
+
+        // 2. Copy button copies the full pending text; attachment-only message hides Copy.
+        let copy_bounds = visual
+            .debug_bounds("mono-pending-copy-p1")
+            .expect("pending copy button");
+        assert!(
+            visual.debug_bounds("mono-pending-copy-p2").is_none(),
+            "attachment-only pending message should hide Copy button"
+        );
+        visual.simulate_click(copy_bounds.center(), Default::default());
+        visual.run_until_parked();
+        assert_eq!(
+            visual
+                .read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some(full_text)
+        );
+        view.update(visual, |view, _| {
+            assert!(view.copied.is_some());
+        });
+
+        // 3. Hovering the truncated error reveals the full untruncated error popover.
+        let error_bounds = visual
+            .debug_bounds("mono-pending-error-p1")
+            .expect("pending error label");
+        assert!(
+            visual
+                .debug_bounds("mono-pending-error-tooltip-p1")
+                .is_none()
+        );
+        visual.simulate_mouse_move(error_bounds.center(), None, Default::default());
+        visual.run_until_parked();
+        assert!(
+            visual
+                .debug_bounds("mono-pending-error-tooltip-p1")
+                .is_some(),
+            "hovering pending error should show full error popover"
+        );
+        visual.simulate_mouse_move(point(px(2.), px(2.)), None, Default::default());
+        visual.run_until_parked();
+        assert!(
+            visual
+                .debug_bounds("mono-pending-error-tooltip-p1")
+                .is_none(),
+            "moving away should dismiss error popover"
+        );
+    }
+
+    #[gpui::test]
+    fn mono_pending_discard_confirms_and_guards_stale_removal(cx: &mut TestAppContext) {
+        let queue_events: std::rc::Rc<std::cell::RefCell<Vec<(String, bool)>>> = Default::default();
+        let queue_events_sub = queue_events.clone();
+        let view_slot: std::rc::Rc<std::cell::RefCell<Option<Entity<TranscriptView>>>> =
+            Default::default();
+        let view_slot_init = view_slot.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(900.), px(600.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    let view = cx.new(|cx| {
+                        let mut view = TranscriptView::new();
+                        view.mono_mode("cat", 0xe86b5f, "MonoCat");
+                        view.set_pending(
+                            vec![
+                                PendingMessage {
+                                    id: "p1".into(),
+                                    text: "Keep this text".into(),
+                                    error: Some("Active swarm".into()),
+                                    sent_at: None,
+                                    attachments: Vec::new(),
+                                },
+                                PendingMessage {
+                                    id: "p2".into(),
+                                    text: "".into(),
+                                    error: Some("Active swarm".into()),
+                                    sent_at: None,
+                                    attachments: vec!["/tmp/a.png".into()],
+                                },
+                            ],
+                            cx,
+                        );
+                        view.pending_entrances.clear();
+                        view
+                    });
+                    cx.subscribe(&view, move |_, event: &MonoResponseAction, _| {
+                        if let MonoResponseAction::Queue { id, remove } = event {
+                            queue_events_sub.borrow_mut().push((id.clone(), *remove));
+                        }
+                    })
+                    .detach();
+                    *view_slot_init.borrow_mut() = Some(view.clone());
+                    view
+                },
+            )
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        // 1. Clicking Discard opens a critical prompt; Cancel keeps the message.
+        let discard_p1 = visual
+            .debug_bounds("mono-pending-discard-p1")
+            .expect("discard button for p1");
+        visual.simulate_click(discard_p1.center(), Default::default());
+        visual.run_until_parked();
+        let (title, detail) = visual
+            .pending_prompt()
+            .expect("discard confirmation prompt");
+        assert_eq!(title, "Discard unsent message?");
+        assert_eq!(
+            detail,
+            "This unsent message will be deleted. This cannot be undone."
+        );
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+        assert!(
+            queue_events.borrow().is_empty(),
+            "canceling discard must not emit remove"
+        );
+
+        // 2. Confirming Discard emits Queue { remove: true }.
+        visual.simulate_click(discard_p1.center(), Default::default());
+        visual.run_until_parked();
+        visual.simulate_prompt_answer("Discard");
+        visual.run_until_parked();
+        assert_eq!(*queue_events.borrow(), vec![("p1".to_owned(), true)]);
+
+        // 3. Attachment-only prompt mentions attachments; stale confirmation after delivery emits nothing.
+        let discard_p2 = visual
+            .debug_bounds("mono-pending-discard-p2")
+            .expect("discard button for p2");
+        visual.simulate_click(discard_p2.center(), Default::default());
+        visual.run_until_parked();
+        let (title, detail) = visual
+            .pending_prompt()
+            .expect("attachment-only discard confirmation prompt");
+        assert_eq!(title, "Discard unsent message?");
+        assert_eq!(
+            detail,
+            "The unsent attachments in this message will be deleted. This cannot be undone."
+        );
+        let view = view_slot.borrow().clone().unwrap();
+        view.update(visual, |view, cx| {
+            view.set_pending(Vec::new(), cx);
+        });
+        visual.simulate_prompt_answer("Discard");
+        visual.run_until_parked();
+        assert_eq!(
+            *queue_events.borrow(),
+            vec![("p1".to_owned(), true)],
+            "stale discard confirmation must not emit remove after message leaves pending"
+        );
     }
 
     #[gpui::test]
