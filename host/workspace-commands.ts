@@ -44,6 +44,7 @@ import type {
 } from "./shared/platform/workspaceTypes";
 import type { HostStore } from "./store";
 import {
+  chunkGitPathspecs,
   createHostPath,
   existingPath,
   gitCatFileBatch,
@@ -128,9 +129,6 @@ const MAX_PREVIEW_FILE = 10 * 1024 * 1024;
 const MAX_STAT_FILES = 64;
 const MAX_GIT_LOCATE_CONCURRENCY = 8;
 const MAX_FS_CONCURRENCY = 8;
-const MAX_GIT_PATHSPEC_ARGS = 256;
-// Keep pathspec chunks safely under Windows' 32 KiB CreateProcess command-line limit.
-const MAX_GIT_PATHSPEC_BYTES = 24 * 1024;
 
 const slashed = (path: string) => path.replace(/\\/g, "/");
 const joined = (parent: string, name: string) =>
@@ -163,29 +161,6 @@ async function mapWithConcurrency<T, R>(
     }),
   );
   return results;
-}
-
-function chunkGitPathspecs(paths: readonly string[]): string[][] {
-  const chunks: string[][] = [];
-  let current: string[] = [];
-  let currentBytes = 0;
-  for (const path of paths) {
-    // Account for quoting and separator overhead per argument.
-    const argBytes = Buffer.byteLength(path, "utf8") + 4;
-    if (
-      current.length > 0 &&
-      (current.length >= MAX_GIT_PATHSPEC_ARGS ||
-        currentBytes + argBytes > MAX_GIT_PATHSPEC_BYTES)
-    ) {
-      chunks.push(current);
-      current = [];
-      currentBytes = 0;
-    }
-    current.push(path);
-    currentBytes += argBytes;
-  }
-  if (current.length > 0) chunks.push(current);
-  return chunks;
 }
 
 type Located = { root: string; relative: string };
