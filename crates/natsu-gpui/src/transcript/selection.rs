@@ -766,6 +766,15 @@ impl TranscriptView {
         })
         .detach();
     }
+    pub(super) fn pending_selection_response(&self, ix: usize) -> usize {
+        self.source.len().saturating_add(ix)
+    }
+    fn row_selection_response(&self, row: &UiRow) -> Option<usize> {
+        match row.body {
+            Body::Pending(ix) => Some(self.pending_selection_response(ix)),
+            _ => self.messages.get(row.message).map(|m| m.start),
+        }
+    }
     pub(super) fn selected_text(&self) -> Option<String> {
         let state = self.selection.0.borrow();
         let (a, b) = (state.anchor?, state.head?);
@@ -777,12 +786,17 @@ impl TranscriptView {
         for row in self.rows.iter().filter(|row| {
             row.key >= a.row
                 && row.key <= b.row
-                && self.messages[row.message].start == state.response
+                && self.row_selection_response(row) == Some(state.response)
         }) {
             let text = match &row.body {
                 Body::Markdown(md) => crate::markdown::selection_text(md),
                 Body::Plain(text) => text.to_string(),
                 Body::Interjection(note) => note.text.clone(),
+                Body::Pending(ix) => self
+                    .pending
+                    .get(*ix)
+                    .map(|m| m.text.to_string())
+                    .unwrap_or_default(),
                 _ => continue,
             };
             let start = if row.key == a.row {
@@ -935,17 +949,19 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) -> bool {
         let Some((key, response, start, end)) = self.rows.iter().find_map(|row| {
-            let Body::Markdown(md) = &row.body else {
-                return None;
+            let (text, response) = match &row.body {
+                Body::Markdown(md) => (
+                    crate::markdown::selection_text(md),
+                    self.messages[row.message].start,
+                ),
+                Body::Pending(ix) => (
+                    self.pending.get(*ix)?.text.to_string(),
+                    self.pending_selection_response(*ix),
+                ),
+                _ => return None,
             };
-            let text = crate::markdown::selection_text(md);
             let start = text.find(needle)?;
-            Some((
-                row.key,
-                self.messages[row.message].start,
-                start,
-                start + needle.len(),
-            ))
+            Some((row.key, response, start, start + needle.len()))
         }) else {
             return false;
         };
