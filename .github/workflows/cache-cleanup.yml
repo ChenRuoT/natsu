@@ -4,9 +4,9 @@ name: Cache cleanup
 # limit:
 # - Purges PR-scoped caches immediately when a pull request closes, using a
 #   per-PR concurrency group so concurrent closures do not cancel each other.
-# - After CI or Natsu GPUI finishes a push run on main (as well as daily on
-#   schedule or on manual dispatch), prunes retired cache families, stale active
-#   families idle past max_idle_days, and superseded cache generations on
+# - After CI, Natsu GPUI, or Bench finishes a push run on main (as well as daily
+#   on schedule or on manual dispatch), prunes retired cache families, stale
+#   active families idle past max_idle_days, and superseded cache generations on
 #   refs/heads/main (using a shorter superseded cooldown while keeping the
 #   30-minute guard for retired, stale, closed PR, and tag caches), sweeps
 #   orphaned refs/pull/*/merge caches for closed or merged pull requests, and
@@ -17,7 +17,7 @@ on:
   pull_request:
     types: [closed]
   workflow_run:
-    workflows: ["CI", "Natsu GPUI"]
+    workflows: ["CI", "Natsu GPUI", "Bench"]
     types: [completed]
     branches: [main]
   schedule:

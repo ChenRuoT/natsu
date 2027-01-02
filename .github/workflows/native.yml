@@ -68,9 +68,11 @@ env:
   CARGO_TERM_COLOR: always
 
 # Cache policy: only main writes Rust caches (every push to main runs this
-# workflow, so they stay warm); pull requests restore them. Each job keeps the
-# default job-id component in its key, so jobs that resolve different Cargo
-# features never overwrite each other's target directories.
+# workflow, so they stay warm); pull requests restore them. desktop and
+# desktop-linux are the single per-platform writers for the shared native-dev-v1
+# cache, while core restores it read-only (save-if: false) with matching env
+# inputs so natsu-core does not duplicate target directories per platform.
+# windows-release-cache uses its own shared release key for native-release.yml.
 #
 # natsu-gpui is its own Cargo workspace, so nextest would otherwise look for
 # crates/natsu-gpui/.config/nextest.toml; --config-file points it at the
@@ -183,10 +185,13 @@ jobs:
         with:
           components: ${{ runner.os == 'Linux' && 'rustfmt, clippy' || 'clippy' }}
       - uses: Swatinem/rust-cache@v2
+        env:
+          VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
         with:
           workspaces: crates/natsu-gpui
-          key: native-core-v2
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: native-dev-v1
+          env-vars: VENDOR_GPUI_HASH
+          save-if: false
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -250,7 +255,7 @@ jobs:
           VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
         with:
           workspaces: crates/natsu-gpui
-          key: native-desktop-${{ matrix.name }}-v2
+          shared-key: native-dev-v1
           env-vars: VENDOR_GPUI_HASH
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Normalize vendor gpui-pre timestamps
@@ -317,7 +322,7 @@ jobs:
           VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
         with:
           workspaces: crates/natsu-gpui
-          key: native-desktop-linux
+          shared-key: native-dev-v1
           env-vars: VENDOR_GPUI_HASH
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Normalize vendor gpui-pre timestamps
