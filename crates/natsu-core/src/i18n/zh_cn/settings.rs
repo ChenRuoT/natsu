@@ -389,6 +389,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Refresh", "刷新"),
     ("Add a project to manage its worktrees.", "添加项目以管理其工作树。"),
     ("Loading worktrees…", "正在加载工作树…"),
+    ("Not a Git repository", "不是 Git 仓库"),
+    (
+        "This folder doesn't use Git, so it has no worktrees.",
+        "这个文件夹没有用 Git，所以这里没有工作树。",
+    ),
     ("No additional worktrees", "没有额外的工作树"),
     ("Create a worktree to work on another branch in a separate folder.", "创建工作树，以便在单独的文件夹中处理其他分支。"),
     ("Missing folder", "文件夹缺失"),

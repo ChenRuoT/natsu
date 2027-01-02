@@ -194,3 +194,56 @@ fn mono_mascot_is_beside_name_and_sidebar_switch_stays_visible(cx: &mut TestAppC
     assert_eq!(switch.size, size(px(36.), px(20.)));
     assert!(switch.right() <= px(700.));
 }
+
+#[gpui::test]
+fn worktrees_page_distinguishes_non_git_directory_from_real_git_errors(cx: &mut TestAppContext) {
+    let window = window(Section::Worktrees, cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+
+    // Non-Git folder: neutral empty state card, no Create worktree button, no alert error.
+    window
+        .update(visual, |view, _, cx| {
+            view.selected_project = "/tmp/plain-folder".into();
+            view.discovery_loading = false;
+            view.discovery.worktrees = data::ResultTrees {
+                not_git_repo: true,
+                ..Default::default()
+            };
+            cx.notify();
+        })
+        .unwrap();
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("settings-worktrees-not-git").is_some());
+    assert!(visual.debug_bounds("create-settings-worktree").is_none());
+    assert!(visual.debug_bounds("settings-page-error").is_none());
+
+    // Real Git error (e.g. corrupted .git): alert error shown, not-git card hidden.
+    window
+        .update(visual, |view, _, cx| {
+            view.discovery.worktrees = data::ResultTrees {
+                error: Some("fatal: invalid gitfile format: .git".into()),
+                ..Default::default()
+            };
+            cx.notify();
+        })
+        .unwrap();
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("settings-page-error").is_some());
+    assert!(visual.debug_bounds("settings-worktrees-not-git").is_none());
+    assert!(visual.debug_bounds("create-settings-worktree").is_some());
+
+    // Valid Git repo with no additional worktrees: Create worktree button shown, neither empty-not-git nor error shown.
+    window
+        .update(visual, |view, _, cx| {
+            view.discovery.worktrees = data::ResultTrees {
+                main: "/tmp/plain-folder".into(),
+                ..Default::default()
+            };
+            cx.notify();
+        })
+        .unwrap();
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("create-settings-worktree").is_some());
+    assert!(visual.debug_bounds("settings-worktrees-not-git").is_none());
+    assert!(visual.debug_bounds("settings-page-error").is_none());
+}

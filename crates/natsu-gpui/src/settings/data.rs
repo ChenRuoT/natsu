@@ -42,8 +42,13 @@ pub(super) struct ResultTrees {
     pub branches: Vec<git::Branch>,
     pub default_root: PathBuf,
     pub main: String,
+    pub not_git_repo: bool,
     pub error: Option<String>,
     pub hook_info: Option<natsu_core::worktree_hooks::WorktreeHookInspection>,
+}
+
+fn is_not_git_repo_error(error: &str) -> bool {
+    error.contains("not a git repository (or any")
 }
 pub(super) fn discover(cwd: &str) -> Discovery {
     // Taken before resolving, so a provider invalidated, retried or rescanned
@@ -123,8 +128,78 @@ pub(super) fn discover(cwd: &str) -> Discovery {
                     })
                     .collect();
             }
+            Err(e) if is_not_git_repo_error(&e) => {
+                data.worktrees.not_git_repo = true;
+            }
             Err(e) => data.worktrees.error = Some(e),
         }
     }
     data
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            static COUNTER: AtomicUsize = AtomicUsize::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "natsu-settings-data-{name}-{}-{n}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn discover_marks_plain_folder_as_not_git_repo_and_recovers_after_git_init() {
+        let dir = TempDir::new("plain");
+        let cwd = dir.path().to_string_lossy().into_owned();
+
+        let plain = discover(&cwd);
+        assert!(plain.worktrees.not_git_repo);
+        assert!(plain.worktrees.error.is_none());
+        assert!(plain.worktrees.main.is_empty());
+
+        let status = Command::new("git")
+            .arg("init")
+            .current_dir(dir.path())
+            .status()
+            .expect("run git init");
+        assert!(status.success());
+
+        let initialized = discover(&cwd);
+        assert!(!initialized.worktrees.not_git_repo);
+        assert!(initialized.worktrees.error.is_none());
+        assert!(!initialized.worktrees.main.is_empty());
+    }
+
+    #[test]
+    fn discover_preserves_real_git_error_for_corrupted_dot_git_file() {
+        let dir = TempDir::new("corrupt");
+        std::fs::write(dir.path().join(".git"), "not a valid gitdir pointer\n").unwrap();
+        let cwd = dir.path().to_string_lossy().into_owned();
+
+        let result = discover(&cwd);
+        assert!(!result.worktrees.not_git_repo);
+        assert!(result.worktrees.error.is_some());
+    }
 }
