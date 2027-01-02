@@ -137,8 +137,10 @@ fn scan_preview(markdown: &str, title: &str) -> String {
         title,
         ..PreviewScan::default()
     };
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_CJK_FRIENDLY_EMPHASIS;
     for event in Parser::new_ext(markdown, options) {
         if scan.chars >= PREVIEW_CHARS {
             break;
@@ -501,5 +503,6 @@ mod tests {
             preview("| Unit | Factor |\n|---|---|\n| knots | 1.944 |"),
             "knots"
         );
+        assert_eq!(preview("**重点：**先看这里。"), "重点：先看这里。");
     }
 }

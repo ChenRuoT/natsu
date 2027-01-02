@@ -35,6 +35,7 @@ const CI_RULES = {
   links: [
     /^crates\/mobile-link\//,
     /^crates\/natsu-host-link\//,
+    /^vendor\/pulldown-cmark\//,
     /^Cargo\.(toml|lock)$/,
     /^\.config\/nextest\.toml$/,
     /^rust-toolchain\.toml$/,
@@ -62,6 +63,7 @@ const NATIVE_RULES = {
   core: [
     /^crates\/natsu-core\//,
     /^vendor\/keyring\//,
+    /^vendor\/pulldown-cmark\//,
     /^crates\/mobile-link\//,
     /^crates\/natsu-gpui\/Cargo\.(toml|lock)$/,
     /^\.config\/nextest\.toml$/,
@@ -73,6 +75,7 @@ const NATIVE_RULES = {
     /^crates\/natsu-gpui\//,
     /^crates\/natsu-core\//,
     /^vendor\/keyring\//,
+    /^vendor\/pulldown-cmark\//,
     /^crates\/mobile-link\//,
     /^vendor\/gpui-pre[^/]*\//,
     /^scripts\/normalize-vendor-mtime\.mjs$/,
@@ -92,6 +95,7 @@ const NATIVE_RULES = {
     /^crates\/natsu-core\/Cargo\.toml$/,
     /^crates\/mobile-link\/Cargo\.toml$/,
     /^vendor\/gpui-pre[^/]*\//,
+    /^vendor\/pulldown-cmark\//,
     /^scripts\/normalize-vendor-mtime\.mjs$/,
     // A toolchain bump changes the cache key.
     /^rust-toolchain\.toml$/,

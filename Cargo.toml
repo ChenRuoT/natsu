@@ -4,7 +4,12 @@
 [workspace]
 resolver = "2"
 members = ["crates/mobile-link", "crates/natsu-host-link"]
-exclude = ["vendor/gpui-pre", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "crates/natsu-core", "crates/natsu-gpui"]
+exclude = ["vendor/gpui-pre", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/pulldown-cmark", "crates/natsu-core", "crates/natsu-gpui"]
+
+# Backport upstream pulldown-cmark#1059 (ENABLE_CJK_FRIENDLY_EMPHASIS) until a
+# crates.io release includes it. See vendor/pulldown-cmark/NATSU.md.
+[patch.crates-io]
+pulldown-cmark = { path = "vendor/pulldown-cmark" }
 
 # Local builds keep file:line in panics and backtraces for our own crates but
 # skip the full debuginfo that makes Windows links slow. Dependencies carry

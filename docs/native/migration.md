@@ -86,8 +86,20 @@ documented here and in [NOTICE](../../NOTICE).
 
 In `vendor/gpui-pre/src/text_system/line_layout.rs`, the wrap comparison allows
 one floating-point step for device-pixel conversion at fractional zoom. This
-keeps exact-fit text beside inline code on one line. The native Markdown
-`rich_wrap_tests` cover both that case and wrapping in a narrow column.
+keeps exact-fit text beside inline code on one line. Both `line_layout.rs`
+(`compute_wrap_boundaries`) and `line_wrapper.rs` (`wrap_line` and
+`truncate_wrapped_line`) also replace the Latin-only `is_word_char` heuristic
+with Unicode UAX #14 line breaking via `unicode-linebreak` and
+`unicode-segmentation` (matching upstream `zed-industries/zed#64624`), so CJK
+closing punctuation does not start a line and opening punctuation does not stay
+orphaned at a line end. The native Markdown `rich_wrap_tests` cover fractional
+zoom, narrow-column wrapping, and UAX #14 CJK punctuation boundaries.
+
+`vendor/pulldown-cmark` carries `pulldown-cmark 0.13.6` with upstream
+`pulldown-cmark#1059` (`Options::ENABLE_CJK_FRIENDLY_EMPHASIS`) backported for
+both Cargo workspaces (`crates/natsu-gpui` and root `crates/mobile-link`). See
+`vendor/pulldown-cmark/NATSU.md` for patch details and removal criteria once an
+official crates.io release ships the option.
 
 In `vendor/gpui-pre/src/elements/div.rs`, `write_a11y_info` sets the AccessKit
 live region: assertive for `Role::Alert`, polite for `Role::Status` and
