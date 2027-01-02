@@ -416,10 +416,7 @@ impl SettingsView {
         let query = self.keybinding_query.trim().to_lowercase();
         let rows: Vec<_> = BINDINGS
             .iter()
-            .filter(|r| {
-                r.command != "Chat: Toggle dictation"
-                    || std::env::var_os("NATSU_VOICE_PYTHON").is_some()
-            })
+            .filter(|r| r.command != "Chat: Toggle dictation" || crate::dictation::available())
             // Linux has no global shortcut for Quick Composer yet.
             .filter(|r| {
                 cfg!(any(target_os = "macos", target_os = "windows"))

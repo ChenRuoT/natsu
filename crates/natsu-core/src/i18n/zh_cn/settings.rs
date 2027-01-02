@@ -1,6 +1,25 @@
 //! Chinese text for the settings screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("Setup guide", "设置指南"),
+    ("Restore original dictation", "恢复听写原文"),
+    ("Speech model installed.", "语音模型已安装。"),
+    ("Installation failed. Check the network, archive checksum and destination folder.", "安装失败。请检查网络、压缩包校验值和目标文件夹。"),
+    ("Global vocabulary", "全局词表"),
+    ("Project vocabulary", "项目词表"),
+    ("Install the Windows speech runtime first. See the voice setup guide.", "请先按照语音设置指南安装 Windows 语音运行环境。"),
+    ("Downloading and verifying", "正在获取并校验"),
+    ("Installed locally. Chinese and English are detected automatically.", "已安装到本机，自动识别中文和英文。"),
+    ("Download from GitHub", "从 GitHub 下载"),
+    ("Import archive", "导入压缩包"),
+    ("X-ASR · 134 MB · k2-fsa/sherpa-onnx · SHA-256 verified", "X-ASR · 134 MB · k2-fsa/sherpa-onnx · SHA-256 校验"),
+    ("Speech model", "语音模型"),
+    ("Use local project terms", "使用本地项目术语"),
+    ("Restore identifier casing from project names, the current branch, top-level files and package.json.", "根据项目名称、当前分支、顶层文件和 package.json 恢复标识符大小写。"),
+    ("Vocabulary", "词表"),
+    ("Invalid vocabulary. Use one replacement per line, up to 32 KB.", "词表格式有误。每行一条替换规则，词表上限为 32 KB。"),
+    ("Local dictation", "本地听写"),
+    ("Audio stays on this computer. Enter one rule per line, e.g. SQLite = sql lite | s q light. Prefix with # to disable. Project rules override global rules.", "音频仅在本机处理。每行一条规则，例如 SQLite = sql lite | s q light。行首加 # 可禁用。项目词表优先于全局词表。"),
     ("Chat: Toggle dictation", "聊天：开始或结束听写"),
     (
         "Check the local dictation runtime and model paths.",

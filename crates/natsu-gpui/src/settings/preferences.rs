@@ -88,6 +88,7 @@ pub(crate) struct Preferences {
     /// Which shortcut sends a chat message: "enter" or "cmd_enter".
     pub composer_send_shortcut: String,
     pub model_controls: String,
+    pub dictation: crate::dictation::Dictionary,
     pub autocorrect: bool,
     pub format_on_save: bool,
     pub autosave: bool,
@@ -207,6 +208,7 @@ impl Default for Preferences {
             follow_up: "steer".into(),
             composer_send_shortcut: "enter".into(),
             model_controls: "menu".into(),
+            dictation: Default::default(),
             autocorrect: false,
             format_on_save: true,
             autosave: false,

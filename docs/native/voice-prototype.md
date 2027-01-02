@@ -1,6 +1,6 @@
 # Windows 本地听写原型（#257）
 
-当前仅在 Windows x64 开发版中按需启用。普通会话和 Mono 共用听写逻辑。先用 20–30 句真人口述评估，再决定是否保留 X-ASR。安装包没有包含 Python、推理库或权重。
+Windows x64 用户可按需启用。普通会话和 Mono 共用听写逻辑。先用 20–30 句真人口述评估，再决定是否保留 X-ASR。安装包没有包含 Python、推理库或权重。
 
 ## 准备
 
@@ -15,6 +15,10 @@ $env:NATSU_VOICE_MODEL = "$voice\model"
 & $env:NATSU_VOICE_PYTHON -m pip check
 ```
 
+安装运行环境并重启 Natsu 后，在「设置 → 聊天 → 本地听写」中选择「从 GitHub 下载」或「导入压缩包」。默认使用上面的本地目录，另设环境变量可覆盖。下载仅在点击后开始。取消会在当前网络读取或解压步骤结束后清理临时目录。
+
+### 命令行安装（可选）
+
 模型来源为 [k2-fsa 的 asr-models 发布页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)。使用中英自动识别、480 ms、int8、不带标点的 2026-06-05 版本。任选一种方式，在空目标路径导入。第一条完全离线。第二条仅在用户运行命令时访问 GitHub，下载 134,369,642 字节。Ctrl+C 中止，重试需从头下载。
 
 ```powershell
@@ -24,6 +28,14 @@ $env:NATSU_VOICE_MODEL = "$voice\model"
 ```
 
 脚本按 GitHub Release 资产 460927306 的大小和 SHA-256 验证压缩包，只读取四个数据文件，完成后在同一磁盘改名。已有目标不会被覆盖。每次冷启动都会校验四个文件。更换磁盘上的模型后，请重启试用版以重新校验。没有镜像、后台下载或对外发布。磁盘紧张时可在关闭应用后手动移除专用模型目录。
+
+## 词表
+
+在「设置 → 聊天 → 本地听写」中编辑全局词表和当前项目词表，点击保存。每行写成「标准写法 = 别名一 | 别名二」。在行首加 # 暂停该规则。全局词表预填常见编程词，可整段复制或粘贴。恢复默认只会改写全局编辑框，确认保存后生效。
+
+替换只作用于本次定稿。匹配忽略 ASCII 大小写，保留标识符边界，较长的匹配优先。同一别名以项目规则为准，同一词表内最后一条生效。替换结果不会再次替换。定稿后继续编辑前，可点击恢复原文按钮查看未替换的转写，或撤销整次听写。
+
+「使用本地项目术语」默认关闭。开启后仅在本地听写准备期间提取项目名、已缓存的分支名、最多 256 个顶层条目和不超过 256 KiB 的 package.json 的依赖名称。仅处理 ASCII 标识符大小写和连字符，跳过隐藏文件、冲突名称和远程项目。后台提取未及时完成时仍使用手动词表。不会根据后续编辑学习，也不写入项目文件。
 
 ## 主动试用
 
@@ -60,7 +72,9 @@ Windows 的控制线程先检查管道中的可读字节，再读取停止指令
 ```powershell
 # 仅使用明确的合成单声道 PCM16 WAV。测试在导入音频库前注入模拟设备。
 & $env:NATSU_VOICE_PYTHON -X utf8 scripts/voice/check_local.py $env:NATSU_VOICE_MODEL 'D:\samples\synthetic.wav'
+python scripts/voice/test_model.py
 node scripts/build-native.mjs test gpui -- conversation::voice::
+node scripts/build-native.mjs test gpui -- dictation::
 ```
 
-原型只支持默认设备和自动中英识别。设备选择、语言强制、应用内模型管理、非 Windows 真机验证、分发许可及本地运行库打包仍待评估。参考 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[X-ASR](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 和 [python-sounddevice](https://github.com/spatialaudio/python-sounddevice)。
+原型只支持默认设备和自动中英识别。设备选择、语言强制、模型更新和删除界面、非 Windows 真机验证、分发许可及本地运行库打包仍待评估。参考 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[X-ASR](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 和 [python-sounddevice](https://github.com/spatialaudio/python-sounddevice)。

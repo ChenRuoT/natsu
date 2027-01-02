@@ -125,8 +125,7 @@ impl Worker {
     }
 
     fn launch(mock: bool) -> Option<(Self, async_channel::Receiver<Event>)> {
-        let python = std::path::PathBuf::from(std::env::var_os("NATSU_VOICE_PYTHON")?);
-        let model = std::path::PathBuf::from(std::env::var_os("NATSU_VOICE_MODEL")?);
+        let (python, model) = crate::dictation::paths()?;
         if !python.is_absolute() || !model.is_absolute() {
             return None;
         }
@@ -240,6 +239,7 @@ struct Draft {
 }
 
 struct Run {
+    terms: async_channel::Receiver<Vec<String>>,
     draft: Draft,
     session: i64,
     worker: Worker,
@@ -268,15 +268,17 @@ pub(super) struct State {
     // finishes before the user lifts the key.
     keys: Option<Subscription>,
     enter_down: bool,
+    raw: Option<String>,
     undo: Option<(SharedString, Draft)>,
 }
 impl Default for State {
     fn default() -> Self {
         Self {
-            enabled: cfg!(windows) && std::env::var_os("NATSU_VOICE_PYTHON").is_some(),
+            enabled: crate::dictation::available(),
             run: None,
             keys: None,
             enter_down: false,
+            raw: None,
             undo: None,
         }
     }
@@ -302,6 +304,7 @@ impl State {
             .as_ref()
             .is_some_and(|(after, _)| after != content)
         {
+            self.raw = None;
             self.undo = None;
             cx.notify();
         }
@@ -371,7 +374,30 @@ impl Conversation {
             self.undo_voice(w, cx);
         }
     }
+    fn restore_raw(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(raw) = self.voice.raw.as_ref()
+            && let Some((after, draft)) = self.voice.undo.as_mut()
+            && self.input.read(cx).content == *after
+            && self.input.read(cx).dictation_selection().is_some()
+        {
+            let words = spaced(draft, raw);
+            let retained = draft.before.len() - draft.range.len();
+            if retained + words.len() > input::MAX_BYTES {
+                self.show_notice(tr("Dictation failed. Your draft is unchanged."), cx);
+                return;
+            }
+            let range = draft.range.start..draft.range.start + (after.len() - retained);
+            *after = self.input.update(cx, |i, cx| {
+                i.replace_completion(range, &words, w, cx);
+                i.content.clone()
+            });
+            self.voice.raw = None;
+            w.focus(&self.input.focus_handle(cx), cx);
+            cx.notify();
+        }
+    }
     fn undo_voice(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.voice.raw = None;
         if let Some((after, draft)) = self.voice.undo.take() {
             self.input.update(cx, |i, cx| {
                 if i.content == after && i.dictation_selection().is_some() {
@@ -459,7 +485,21 @@ impl Conversation {
             }
         });
         self.voice.keys = Some(keys);
+        let (tx, terms) = async_channel::bounded(1);
+        if cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(|p| p.dictation.extract)
+            && !self.is_remote()
+        {
+            let cwd = self.summary.cwd.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    let _ = tx.try_send(crate::dictation::discover(&cwd));
+                })
+                .detach();
+        }
         self.voice.run = Some(Run {
+            terms,
             draft,
             session: self.summary.id,
             worker,
@@ -530,7 +570,14 @@ impl Conversation {
                 Event::Done { text } => {
                     let finished = self.voice.finish().unwrap();
                     Idle::park(finished.worker, rx.clone(), false);
-                    self.insert_voice(finished.draft, &text, w, cx);
+                    let terms = finished.terms.try_recv().unwrap_or_default();
+                    let corrected = cx
+                        .try_global::<crate::settings::Preferences>()
+                        .map(|p| p.dictation.apply(&self.summary.cwd, &text, &terms))
+                        .unwrap_or_else(|| text.clone());
+                    if self.insert_voice(finished.draft, &corrected, w, cx) && corrected != text {
+                        self.voice.raw = Some(text);
+                    }
                     return false;
                 }
                 Event::Error { reason } => {
@@ -579,7 +626,13 @@ impl Conversation {
         true
     }
 
-    fn insert_voice(&mut self, draft: Draft, text: &str, w: &mut Window, cx: &mut Context<Self>) {
+    fn insert_voice(
+        &mut self,
+        draft: Draft,
+        text: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let input = self.input.read(cx);
         if text.trim().is_empty() {
             self.show_notice(tr("No speech detected."), cx);
@@ -591,17 +644,21 @@ impl Conversation {
             // selected text in exchange for an incomplete utterance.
             if draft.before.len() - draft.range.len() + words.len() > input::MAX_BYTES {
                 self.show_notice(tr("Dictation failed. Your draft is unchanged."), cx);
-                return;
+                return false;
             }
             let after = self.input.update(cx, |i, cx| {
                 i.replace_completion(draft.range.clone(), &words, w, cx);
                 i.content.clone()
             });
+            self.voice.raw = None;
             self.voice.undo = Some((after, draft));
+            cx.notify();
+            return true;
         } else {
             self.show_notice(tr("Draft or selection changed. Dictation cancelled."), cx);
         }
         cx.notify();
+        false
     }
 
     pub(super) fn voice_buttons(&self, cx: &Context<Self>) -> Option<AnyElement> {
@@ -619,6 +676,14 @@ impl Conversation {
             div()
                 .flex()
                 .gap_1()
+                .when(self.voice.raw.is_some(), |d| {
+                    d.child(
+                        tool_pill("voice-original", tr("Restore original dictation"))
+                            .tip(tr("Restore original dictation"))
+                            .child(icon("rotate-ccw", 14.))
+                            .on_click(cx.listener(|this, _, w, cx| this.restore_raw(w, cx))),
+                    )
+                })
                 .when(self.voice.undo.is_some(), |d| {
                     d.child(
                         tool_pill("voice-undo", tr("Undo dictation"))
@@ -738,6 +803,33 @@ mod tests {
             };
             assert_eq!(spaced(&draft, words), want);
         }
+    }
+
+    #[gpui::test]
+    fn final_only_replacements_keep_raw_and_original_selection(cx: &mut TestAppContext) {
+        let window = super::super::menu_tests::conversation(cx);
+        cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+        window
+            .update(cx, |chat, w, cx| {
+                chat.input.update(cx, |i, cx| {
+                    i.set_text("查这个。".into(), cx);
+                    i.select_range(3..9, cx);
+                });
+                chat.toggle_voice(w, cx);
+                let (tx, rx) = async_channel::bounded(2);
+                tx.try_send(Event::Done {
+                    text: "s q light".into(),
+                })
+                .unwrap();
+                chat.drain_voice(&rx, w, cx);
+                assert_eq!(chat.input.read(cx).content.as_ref(), "查SQLite。");
+                chat.restore_raw(w, cx);
+                assert_eq!(chat.input.read(cx).content.as_ref(), "查s q light。");
+                chat.undo_voice(w, cx);
+                assert_eq!(chat.input.read(cx).content.as_ref(), "查这个。");
+                assert_eq!(chat.input.read(cx).dictation_selection(), Some(3..9));
+            })
+            .unwrap();
     }
 
     #[gpui::test]
