@@ -973,6 +973,7 @@ fn build_hook_command(
     worktree_path: &Path,
     main_repo: &Path,
     branch: Option<&str>,
+    project_env: &HashMap<String, String>,
 ) -> Command {
     #[cfg(windows)]
     let mut command = {
@@ -995,6 +996,11 @@ fn build_hook_command(
     {
         if std::env::var_os("PATHEXT").is_none() {
             command.env("PATHEXT", ".COM;.EXE;.BAT;.CMD");
+        }
+    }
+    for (key, value) in project_env {
+        if !crate::project_env::is_reserved_key(key) {
+            command.env(key, value);
         }
     }
     command
@@ -1036,8 +1042,10 @@ fn run_single_hook_command(
     main_repo: &Path,
     branch: Option<&str>,
     timeout: Duration,
+    project_env: &crate::project_env::ResolvedProjectEnv,
 ) -> Result<HookCommandOutput, String> {
-    let mut command = build_hook_command(script, worktree_path, main_repo, branch);
+    let mut command =
+        build_hook_command(script, worktree_path, main_repo, branch, &project_env.env);
 
     let failed = |e| format!("Failed to start hook command `{script}`: {e}");
     // A job of its own, so what the command left running ends with it.
@@ -1071,8 +1079,14 @@ fn run_single_hook_command(
         // Ensure any lingering background descendants are terminated cleanly.
         crate::process::terminate(&mut child);
     }
-    let stdout = stdout_handle.join().unwrap_or_default();
-    let stderr = stderr_handle.join().unwrap_or_default();
+    let stdout = crate::project_env::redact_secrets(
+        &stdout_handle.join().unwrap_or_default(),
+        &project_env.secret_values,
+    );
+    let stderr = crate::project_env::redact_secrets(
+        &stderr_handle.join().unwrap_or_default(),
+        &project_env.secret_values,
+    );
 
     let status = status?;
     let exit_code = status.code();
@@ -1126,9 +1140,16 @@ fn run_commands(
     at: &Checkout,
     timeout: Duration,
 ) -> Result<(), String> {
+    let project_env = crate::project_env::resolve_synced_for_repo(&at.main);
     for script in commands {
-        let output =
-            run_single_hook_command(script, &at.path, &at.main, at.branch.as_deref(), timeout)?;
+        let output = run_single_hook_command(
+            script,
+            &at.path,
+            &at.main,
+            at.branch.as_deref(),
+            timeout,
+            &project_env,
+        )?;
         if !output.success {
             return Err(format_hook_failure(phase, &output));
         }

@@ -1,10 +1,12 @@
 use super::*;
 use crate::{
     project_background::ProjectBackground,
+    project_env_dialog::{ProjectEnvDialog, ProjectEnvEvent},
     project_settings::{AppearanceControls, BackgroundDialog, Event, project_icon},
     project_theme::ThemeDialog,
 };
 use natsu_core::project_appearance::ProjectAppearance;
+use natsu_core::project_env::ProjectEnvConfig;
 
 /// A project dialog from the project menu: its background or theme colors.
 pub(super) struct OpenBackground {
@@ -15,6 +17,7 @@ pub(super) struct OpenBackground {
 enum ProjectDialog {
     Background(Entity<BackgroundDialog>),
     Theme(Entity<ThemeDialog>),
+    Env(Entity<ProjectEnvDialog>),
 }
 impl Shell {
     pub(super) fn appearance(&self, path: &str) -> ProjectAppearance {
@@ -161,6 +164,101 @@ impl Shell {
             },
         )
     }
+    pub(super) fn project_env_config(&self, path: &str) -> ProjectEnvConfig {
+        self.workspace
+            .project_env
+            .get(path)
+            .cloned()
+            .unwrap_or_default()
+    }
+    pub(super) fn save_project_env(
+        &mut self,
+        path: String,
+        mut config: ProjectEnvConfig,
+        cx: &mut Context<Self>,
+    ) {
+        config.normalize();
+        if config.is_empty() {
+            self.workspace.project_env.remove(&path);
+        } else {
+            self.workspace.project_env.insert(path.clone(), config);
+        }
+        natsu_core::project_env::sync_project_configs(&self.workspace.project_env);
+        let affected_sessions: Vec<i64> = self
+            .session_summaries
+            .iter()
+            .filter(|(_, summary)| summary.cwd == path)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in affected_sessions {
+            let env = self.session_environment(id);
+            if let Some(session) = self.sessions.get(&id) {
+                session.update(cx, |session, _| session.set_app_environment(env));
+            }
+        }
+        self.persist(cx);
+        cx.notify();
+    }
+    pub(super) fn record_project_secret_meta(
+        &mut self,
+        project: String,
+        key: String,
+        cx: &mut Context<Self>,
+    ) {
+        let mut config = self.project_env_config(&project);
+        if config.upsert_secret_meta(key, "project").is_ok() {
+            self.save_project_env(project, config, cx);
+        }
+    }
+    pub(super) fn terminal_project_environment(
+        &self,
+        cwd: &str,
+        linked_session: Option<i64>,
+    ) -> HashMap<String, String> {
+        if let Some(id) = linked_session
+            && let Some(summary) = self.session_summaries.get(&id)
+            && let Some((project_key, config)) = natsu_core::project_env::match_project_for_path(
+                std::path::Path::new(&summary.cwd),
+                &self.workspace.project_env,
+            )
+        {
+            return natsu_core::project_env::resolve_project_env(project_key, config).env;
+        }
+        if let Some((project_key, config)) = natsu_core::project_env::match_project_for_path(
+            std::path::Path::new(cwd),
+            &self.workspace.project_env,
+        ) {
+            return natsu_core::project_env::resolve_project_env(project_key, config).env;
+        }
+        HashMap::new()
+    }
+    pub(super) fn open_project_env(
+        &mut self,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_menu(cx);
+        self.close_preview(cx);
+        let config = self.project_env_config(&path);
+        let view = cx.new(|cx| ProjectEnvDialog::new(path.clone(), config, cx));
+        let events = cx.subscribe_in(
+            &view,
+            window,
+            move |this, _, event: &ProjectEnvEvent, window, cx| match event {
+                ProjectEnvEvent::Changed(config) => {
+                    this.save_project_env(path.clone(), config.clone(), cx);
+                }
+                ProjectEnvEvent::Close => this.close_background_dialog(window, cx),
+            },
+        );
+        window.focus(&view.focus_handle(cx), cx);
+        self.background_dialog = Some(OpenBackground {
+            view: ProjectDialog::Env(view),
+            _events: events,
+        });
+        cx.notify();
+    }
     pub(super) fn open_background_dialog(
         &mut self,
         path: String,
@@ -190,7 +288,8 @@ impl Shell {
     ) -> Option<AnyElement> {
         let view = self.background_dialog.as_ref()?.view.clone();
         let viewport = window.viewport_size();
-        let width = 420f32.min(viewport.width.as_f32() - 24.);
+        let is_env = matches!(view, ProjectDialog::Env(_));
+        let width = (if is_env { 560f32 } else { 420f32 }).min(viewport.width.as_f32() - 24.);
         let (measured, popup_region, view): (_, _, gpui::AnyView) = match view {
             ProjectDialog::Background(view) => (
                 view.read(cx).measured_height().unwrap_or(622.),
@@ -199,6 +298,11 @@ impl Shell {
             ),
             ProjectDialog::Theme(view) => (
                 view.read(cx).measured_height().unwrap_or(490.),
+                Default::default(),
+                view.into(),
+            ),
+            ProjectDialog::Env(view) => (
+                view.read(cx).measured_height().unwrap_or(520.),
                 Default::default(),
                 view.into(),
             ),

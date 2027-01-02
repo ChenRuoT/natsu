@@ -4,6 +4,17 @@ use std::path::PathBuf;
 pub(crate) struct StartOrchestration(pub natsu_core::orchestration::Plan);
 pub(crate) struct StopOrchestration;
 
+pub(crate) struct ProjectSecretSaved {
+    pub(crate) project: String,
+    pub(crate) key: String,
+}
+
+pub(super) struct PendingSecretPaste {
+    pub(super) text: String,
+    pub(super) detections: Vec<natsu_core::project_env::DetectedSecret>,
+    pub(super) error: Option<String>,
+}
+
 fn clip_first_line(text: &str, max_utf16: usize) -> String {
     let first_line = text
         .lines()
@@ -323,6 +334,254 @@ impl Conversation {
         .detach();
         cx.notify();
         true
+    }
+    pub(super) fn intercept_secret_paste(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) else {
+            return false;
+        };
+        self.intercept_secret_text(text, cx)
+    }
+    pub(super) fn intercept_secret_text(&mut self, text: String, cx: &mut Context<Self>) -> bool {
+        let normalized = text.replace("\r\n", "\n");
+        let detections = natsu_core::project_env::detect_pasted_secrets(&normalized);
+        if detections.is_empty() {
+            return false;
+        }
+        self.pending_secret_paste = Some(PendingSecretPaste {
+            text: normalized,
+            detections,
+            error: None,
+        });
+        cx.notify();
+        true
+    }
+    pub(super) fn save_pending_secrets_to_project(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pending) = self.pending_secret_paste.take() else {
+            return;
+        };
+        let project = self.summary.cwd.clone();
+        if natsu_core::project_env::is_remote_project(&project) {
+            self.pending_secret_paste = Some(PendingSecretPaste {
+                error: Some(tr("Only available for local projects").to_owned()),
+                ..pending
+            });
+            cx.notify();
+            return;
+        }
+        let mut saved_keys = Vec::new();
+        for detection in &pending.detections {
+            if let Err(err) = natsu_core::project_env::set_secret(
+                &project,
+                &detection.suggested_key,
+                &detection.raw_value,
+            ) {
+                self.pending_secret_paste = Some(PendingSecretPaste {
+                    error: Some(err),
+                    ..pending
+                });
+                cx.notify();
+                return;
+            }
+            if !saved_keys.contains(&detection.suggested_key) {
+                saved_keys.push(detection.suggested_key.clone());
+            }
+        }
+        for key in saved_keys {
+            cx.emit(ProjectSecretSaved {
+                project: project.clone(),
+                key,
+            });
+        }
+        let sanitized = natsu_core::project_env::replace_with_key_references(
+            &pending.text,
+            &pending.detections,
+        );
+        self.input
+            .update(cx, |input, cx| input.insert_text(&sanitized, window, cx));
+        cx.notify();
+    }
+    pub(super) fn convert_pending_secrets_to_temp_ref(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pending) = self.pending_secret_paste.take() else {
+            return;
+        };
+        let root = locked(&self.store)
+            .ok()
+            .and_then(|s| s.thread_attachments_dir(self.summary.id).ok().flatten())
+            .unwrap_or_else(|| std::env::temp_dir().join("natsu-attachments"));
+        match natsu_core::project_env::write_temp_secret_file(&root, &pending.text) {
+            Ok(path) => {
+                let reference = format!(
+                    "[Secret reference (expires in 24h): {}]",
+                    path.to_string_lossy()
+                );
+                self.input
+                    .update(cx, |input, cx| input.insert_text(&reference, window, cx));
+            }
+            Err(err) => {
+                self.pending_secret_paste = Some(PendingSecretPaste {
+                    error: Some(err),
+                    ..pending
+                });
+            }
+        }
+        cx.notify();
+    }
+    pub(super) fn paste_pending_secrets_as_is(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pending) = self.pending_secret_paste.take() else {
+            return;
+        };
+        self.input
+            .update(cx, |input, cx| input.insert_text(&pending.text, window, cx));
+        cx.notify();
+    }
+    pub(super) fn dismiss_pending_secret_paste(&mut self, cx: &mut Context<Self>) {
+        self.pending_secret_paste = None;
+        cx.notify();
+    }
+    pub(super) fn secret_paste_bar(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let pending = self.pending_secret_paste.as_ref()?;
+        let remote = natsu_core::project_env::is_remote_project(&self.summary.cwd);
+        let summary = if pending.detections.len() == 1 {
+            let first = &pending.detections[0];
+            tr_fmt("Secret detected ({key})", &[("key", &first.suggested_key)])
+        } else {
+            let count = pending.detections.len().to_string();
+            tr_fmt("{count} secrets detected", &[("count", &count)])
+        };
+        let action_btn = |id: &'static str, label: &'static str, disabled: bool| {
+            div()
+                .id(id)
+                .role(gpui::Role::Button)
+                .aria_label(label)
+                .h(px(24.))
+                .px(px(8.))
+                .rounded_md()
+                .border_1()
+                .border_color(content(0.14))
+                .bg(content(0.06))
+                .flex()
+                .items_center()
+                .text_size(px(11.))
+                .text_color(if disabled {
+                    content(0.35)
+                } else {
+                    content(0.88)
+                })
+                .when(!disabled, |d| {
+                    d.cursor_pointer()
+                        .hover(|s| s.bg(content(0.14)).text_color(content(1.)))
+                })
+                .child(label)
+        };
+        Some(
+            div()
+                .id("composer-secret-paste-guard")
+                .debug_selector(|| "composer-secret-paste-guard".into())
+                .mx_2()
+                .mt_2()
+                .p(px(8.))
+                .rounded_md()
+                .border_1()
+                .border_color(gpui::rgb(0xf59e0b).opacity(0.45))
+                .bg(gpui::rgb(0xf59e0b).opacity(0.1))
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(icon("lock", 13.).text_color(gpui::rgb(0xf59e0b)))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(content(0.92))
+                                        .child(summary),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("composer-secret-dismiss")
+                                .role(gpui::Role::Button)
+                                .aria_label(tr("Dismiss"))
+                                .size(px(20.))
+                                .rounded_sm()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_color(content(0.55))
+                                .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.dismiss_pending_secret_paste(cx);
+                                }))
+                                .child(icon("close", 12.)),
+                        ),
+                )
+                .children(pending.error.as_ref().map(|err| {
+                    div()
+                        .text_size(px(11.))
+                        .text_color(gpui::rgb(crate::session_mark::FAILED))
+                        .child(err.clone())
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .child(
+                            action_btn(
+                                "composer-secret-save-vault",
+                                tr("Save to project secrets"),
+                                remote,
+                            )
+                            .when(!remote, |d| {
+                                d.on_click(cx.listener(|this, _, window, cx| {
+                                    this.save_pending_secrets_to_project(window, cx);
+                                }))
+                            }),
+                        )
+                        .child(
+                            action_btn(
+                                "composer-secret-temp-ref",
+                                tr("24h secure reference"),
+                                false,
+                            )
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    this.convert_pending_secrets_to_temp_ref(window, cx);
+                                },
+                            )),
+                        )
+                        .child(
+                            action_btn("composer-secret-paste-raw", tr("Paste as-is"), false)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.paste_pending_secrets_as_is(window, cx);
+                                })),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
     pub(crate) fn add_attachments(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         for path in paths {
@@ -1667,5 +1926,83 @@ mod swarm_turn_tests {
             turn_reply(&[row("assistant", "No prompt yet")]),
             "No prompt yet"
         );
+    }
+
+    #[gpui::test]
+    fn secret_paste_guard_saves_to_vault_or_creates_24h_temp_ref(cx: &mut gpui::TestAppContext) {
+        use super::{Conversation, ProjectSecretSaved};
+        use natsu_core::project_env::{
+            MemorySecretVault, SECRET_TEMP_PREFIX, get_secret, set_secret_vault_for_tests,
+        };
+        use std::sync::{Arc, Mutex};
+
+        let vault = Arc::new(MemorySecretVault::default());
+        let prev = set_secret_vault_for_tests(vault);
+
+        let dir = std::env::temp_dir().join(format!(
+            "natsu-paste-guard-test-{}",
+            natsu_core::mono::new_id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("natsu.db");
+        let store = Arc::new(Mutex::new(
+            natsu_core::store::Store::open(&db_path).unwrap(),
+        ));
+        let project = dir.to_string_lossy().into_owned();
+        let summary = store.lock().unwrap().create("claude", &project).unwrap();
+
+        let saved_events: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let saved_events_cb = saved_events.clone();
+
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            let conv = Conversation::new(summary.clone(), store.clone(), cx);
+            cx.subscribe(&cx.entity(), move |_, _, event: &ProjectSecretSaved, _| {
+                saved_events_cb
+                    .lock()
+                    .unwrap()
+                    .push((event.project.clone(), event.key.clone()));
+            })
+            .detach();
+            conv
+        });
+
+        // 1. Intercept API key paste and save to project secrets
+        let api_key = "sk-proj-testPasteGuardSecretValue123456789";
+        let intercepted = view.update(cx, |conv, cx| {
+            conv.intercept_secret_text(format!("Use {api_key}"), cx)
+        });
+        assert!(intercepted);
+        view.update_in(cx, |conv, window, cx| {
+            assert!(conv.pending_secret_paste.is_some());
+            conv.save_pending_secrets_to_project(window, cx);
+            assert!(conv.pending_secret_paste.is_none());
+            let content = conv.input.read(cx).content.to_string();
+            assert!(!content.contains(api_key));
+            assert!(content.contains("${OPENAI_API_KEY}"));
+        });
+        assert_eq!(
+            get_secret(&project, "OPENAI_API_KEY").unwrap().as_deref(),
+            Some(api_key)
+        );
+        assert_eq!(
+            saved_events.lock().unwrap().as_slice(),
+            &[(project.clone(), "OPENAI_API_KEY".to_owned())]
+        );
+
+        // 2. Intercept KEY=VALUE paste and convert to 24h secure temp file reference
+        let gh_secret = "GITHUB_TOKEN=ghp_1234567890abcdefghij1234567890";
+        view.update_in(cx, |conv, window, cx| {
+            conv.input.update(cx, |i, cx| i.set_text(String::new(), cx));
+            assert!(conv.intercept_secret_text(gh_secret.to_owned(), cx));
+            conv.convert_pending_secrets_to_temp_ref(window, cx);
+            assert!(conv.pending_secret_paste.is_none());
+            let content = conv.input.read(cx).content.to_string();
+            assert!(!content.contains("ghp_1234567890"));
+            assert!(content.contains(SECRET_TEMP_PREFIX));
+            assert!(content.contains("expires in 24h"));
+        });
+
+        let _ = set_secret_vault_for_tests(prev);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

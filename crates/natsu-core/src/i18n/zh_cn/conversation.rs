@@ -572,5 +572,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "请先发送一条消息再分叉此会话。",
     ),
     ("Forking session…", "正在分叉会话…"),
-
+    // Composer secret paste guard (composer_features.rs)
+    ("Secret detected ({key})", "检测到疑似密钥（{key}）"),
+    ("{count} secrets detected", "检测到 {count} 处疑似密钥"),
+    ("Save to project secrets", "存入项目密钥库"),
+    ("24h secure reference", "转为 24 小时安全引用"),
+    ("Paste as-is", "按原样保留"),
 ];

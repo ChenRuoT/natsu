@@ -108,14 +108,23 @@ impl Shell {
         }
     }
 
-    /// A session's provider environment: the Mono app bridge's and, for a
-    /// lead or member, its Swarm control grant or scratch directory.
+    /// A session's provider environment: project variables and keyring secrets
+    /// first, then the Mono app bridge's and, for a lead or member, its Swarm
+    /// control grant or scratch directory (internal keys always take precedence).
     pub(super) fn session_environment(&self, id: i64) -> HashMap<String, String> {
-        let mut environment = self
-            .app_bridge
-            .as_ref()
-            .map(|bridge| bridge.environment(id))
-            .unwrap_or_default();
+        let mut environment = HashMap::new();
+        if let Some(summary) = self.session_summaries.get(&id)
+            && let Some((project_key, config)) = natsu_core::project_env::match_project_for_path(
+                std::path::Path::new(&summary.cwd),
+                &self.workspace.project_env,
+            )
+        {
+            let resolved = natsu_core::project_env::resolve_project_env(project_key, config);
+            environment.extend(resolved.env);
+        }
+        if let Some(bridge) = &self.app_bridge {
+            environment.extend(bridge.environment(id));
+        }
         if let (Some(runtime), Some(persisted)) = (&self.swarm.runtime, self.swarm.ids.get(&id)) {
             environment.extend(runtime.environment(persisted));
         }

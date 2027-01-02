@@ -927,6 +927,7 @@ impl Shell {
         let workspace = Workspace::restore(saved.as_deref(), &metadata, &cwd);
         natsu_core::cli::initialize(&workspace.preferences.binary_paths);
         natsu_core::worktree_hooks::sync_trust_records(&workspace.preferences.worktree_hook_trust);
+        natsu_core::project_env::sync_project_configs(&workspace.project_env);
         crate::swarm::catalog::Preferences::install(
             store.clone(),
             workspace.desktop_preferences_metadata.as_ref(),
@@ -1572,6 +1573,15 @@ impl Shell {
             &view,
             move |this, view, _: &crate::conversation::CheckoutChanged, cx| {
                 this.refresh_checkouts(view.read(cx).summary.cwd.clone(), Some(id), cx);
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
+            move |this,
+                  _,
+                  event: &crate::conversation::composer_features::ProjectSecretSaved,
+                  cx| {
+                this.record_project_secret_meta(event.project.clone(), event.key.clone(), cx);
             },
         ));
         self.observations
@@ -3716,10 +3726,16 @@ impl Shell {
         &mut self,
         cwd: String,
         shell: Option<String>,
-        options: crate::terminal::TerminalLaunchOptions,
+        mut options: crate::terminal::TerminalLaunchOptions,
         cx: &mut Context<Self>,
     ) -> Entity<Terminal> {
         let linked = options.session_link.as_ref().map(|link| link.session_id);
+        let project_env = self.terminal_project_environment(&cwd, linked);
+        if !project_env.is_empty() {
+            let mut merged = project_env;
+            merged.extend(options.env);
+            options.env = merged;
+        }
         let terminal = cx.new(|cx| Terminal::with_shell(cwd, shell, options, cx));
         if let Some(id) = linked {
             let pid = terminal.read(cx).shell_pid;
@@ -6780,6 +6796,9 @@ impl Shell {
                     MenuAction::new("background", tr("Background image"))
                         .icon("image-add")
                         .into(),
+                    MenuAction::new("project-env", tr("Environment & secrets"))
+                        .icon("lock")
+                        .into(),
                 ];
                 if *rail {
                     let mut groups = vec![MenuAction::new("project-group:new", tr("New group…"))];
@@ -7009,6 +7028,8 @@ impl Shell {
                     self.open_project_theme(path, window, cx);
                 } else if action == "background" {
                     self.open_background_dialog(path, window, cx);
+                } else if action == "project-env" {
+                    self.open_project_env(path, window, cx);
                 } else if action == "archive" {
                     self.archive_project(&path, window, cx);
                 } else if action == "delete" {

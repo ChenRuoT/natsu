@@ -173,6 +173,7 @@ pub(crate) struct Conversation {
     changes: changes_shelf::ChangesShelf,
     attachments: Vec<std::path::PathBuf>,
     pending_attachments: Vec<std::path::PathBuf>,
+    pending_secret_paste: Option<composer_features::PendingSecretPaste>,
     attachment_photos: std::collections::HashMap<
         std::path::PathBuf,
         Entity<crate::transcript::attachments::Photo>,
@@ -729,6 +730,7 @@ impl Conversation {
             changes: Default::default(),
             attachments: Vec::new(),
             pending_attachments: Vec::new(),
+            pending_secret_paste: None,
             attachment_photos: Default::default(),
             attaching: false,
             attaching_indicator: false,
@@ -2040,6 +2042,7 @@ impl EventEmitter<ForkRequest> for Conversation {}
 impl EventEmitter<composer_features::StartOrchestration> for Conversation {}
 impl EventEmitter<composer_features::StopOrchestration> for Conversation {}
 impl EventEmitter<composer_features::SwarmEvent> for Conversation {}
+impl EventEmitter<composer_features::ProjectSecretSaved> for Conversation {}
 
 impl Conversation {
     pub(crate) fn install_transfer(
@@ -3788,7 +3791,7 @@ impl Conversation {
                     .id("composer-box")
                     .debug_selector(|| "composer-box".into())
                     .capture_action(cx.listener(|this, _: &input::Paste, _, cx| {
-                        if this.paste_attachments(cx) {
+                        if this.paste_attachments(cx) || this.intercept_secret_paste(cx) {
                             cx.stop_propagation();
                         }
                     }))
@@ -3811,6 +3814,7 @@ impl Conversation {
                     .child(self.completion.read(cx).composer_probe())
                     .child(self.btw_home.0.probe())
                     .child(composer_surface(radius))
+                    .children(self.secret_paste_bar(cx))
                     .children(self.attachment_chips(cx))
                     .child(
                         div()

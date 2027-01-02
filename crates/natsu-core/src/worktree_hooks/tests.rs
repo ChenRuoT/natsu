@@ -494,9 +494,50 @@ fn a_hanging_command_is_stopped() {
         &repo.root,
         Some("main"),
         Duration::from_millis(250),
+        &crate::project_env::ResolvedProjectEnv::default(),
     )
     .unwrap();
     assert!(out.timed_out && !out.success);
+}
+
+#[test]
+fn hook_command_receives_project_env_and_redacts_secrets_on_failure() {
+    let repo = repo();
+    let secret = "sk-proj-worktreeHookSecretValue987654";
+    let mut resolved = crate::project_env::ResolvedProjectEnv::default();
+    resolved
+        .env
+        .insert("MY_PROJECT_VAR".into(), "hello-natsu".into());
+    resolved.env.insert("MY_SECRET_KEY".into(), secret.into());
+    // Reserved key must be ignored even if present in map.
+    resolved
+        .env
+        .insert("NATSU_WORKTREE_PATH".into(), "/forbidden/override".into());
+    resolved.secret_values.push(secret.into());
+
+    let script = if cfg!(windows) {
+        "echo var=%MY_PROJECT_VAR% wt=%NATSU_WORKTREE_PATH% & echo leaked=%MY_SECRET_KEY% 1>&2 & exit /b 1"
+    } else {
+        "echo \"var=$MY_PROJECT_VAR wt=$NATSU_WORKTREE_PATH\"; echo \"leaked=$MY_SECRET_KEY\" >&2; exit 1"
+    };
+
+    let out = run_single_hook_command(
+        script,
+        &repo.root,
+        &repo.root,
+        Some("feat/env"),
+        Duration::from_secs(5),
+        &resolved,
+    )
+    .unwrap();
+    assert!(!out.success);
+    assert!(out.stdout.contains("var=hello-natsu"));
+    assert!(!out.stdout.contains("/forbidden/override"));
+    assert!(out.stderr.contains("leaked=[REDACTED]"));
+    assert!(!out.stderr.contains(secret));
+    let formatted = format_hook_failure(Phase::Setup, &out);
+    assert!(formatted.contains("[REDACTED]"));
+    assert!(!formatted.contains(secret));
 }
 
 #[test]

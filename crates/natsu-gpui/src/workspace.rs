@@ -153,6 +153,7 @@ pub(crate) struct Workspace {
     pub preferences: crate::settings::Preferences,
     pub session_filters: natsu_core::session_filters::Filters,
     pub project_appearance: HashMap<String, natsu_core::project_appearance::ProjectAppearance>,
+    pub project_env: HashMap<String, natsu_core::project_env::ProjectEnvConfig>,
     /// Last desktop source values, used to reconcile subsequent desktop changes
     /// while retaining deliberate native project and preference edits.
     pub desktop_project_preferences: Option<serde_json::Value>,
@@ -392,6 +393,7 @@ impl Default for Workspace {
             preferences: crate::settings::Preferences::default(),
             session_filters: Default::default(),
             project_appearance: Default::default(),
+            project_env: Default::default(),
             desktop_project_preferences: None,
             desktop_workspace_snapshot: None,
             desktop_preferences_metadata: None,

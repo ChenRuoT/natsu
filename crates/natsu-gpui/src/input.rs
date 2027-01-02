@@ -1208,9 +1208,12 @@ impl Input {
             cx.propagate();
         }
     }
+    pub(crate) fn insert_text(&mut self, text: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.replace_text_in_range(None, &text.replace("\r\n", "\n"), w, cx);
+    }
     fn paste(&mut self, _: &Paste, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
-            self.replace_text_in_range(None, &text.replace("\r\n", "\n"), w, cx);
+            self.insert_text(&text, w, cx);
         }
     }
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {

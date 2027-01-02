@@ -257,6 +257,13 @@ enum Launch {
     /// One program, whose exit ends the terminal.
     Program(String, Vec<String>),
 }
+fn resolve_spawn_workdir(cwd: &str, launch: &Launch) -> std::path::PathBuf {
+    match launch {
+        Launch::Shell(_) => working_dir(cwd),
+        Launch::Program(..) => std::path::PathBuf::from(cwd),
+    }
+}
+
 /// Start the login shell, or one program, on a PTY with TerminalView's
 /// environment. A failure is written into the grid, as TerminalView prints it.
 fn spawn(
@@ -277,11 +284,7 @@ fn spawn(
         ..Config::default()
     };
     let term = Arc::new(FairMutex::new(Term::new(config, &size, listener.clone())));
-    let workdir = if extra_env.is_empty() {
-        working_dir(cwd)
-    } else {
-        std::path::PathBuf::from(cwd)
-    };
+    let workdir = resolve_spawn_workdir(cwd, &launch);
     let search_path = natsu_core::scm::terminal_search_path();
     // An installer's last lines say why it failed: read them all.
     let drain = matches!(launch, Launch::Program(..));
@@ -300,7 +303,11 @@ fn spawn(
     ] {
         env.insert(key.to_owned(), value);
     }
-    env.extend(extra_env);
+    env.extend(
+        extra_env
+            .into_iter()
+            .filter(|(key, _)| !natsu_core::project_env::is_reserved_key(key)),
+    );
     // No shell starts in a worktree that is being removed. The reservation
     // lasts until the shell runs and has joined the app's job.
     let reservation = natsu_core::worktree_management::reserve_spawn(&workdir);
@@ -3143,5 +3150,17 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         panic!("ConPTY did not report both keys (sent={sent}): {screen}");
+    }
+
+    #[test]
+    fn shell_launch_resolves_working_dir_independent_of_extra_env() {
+        let missing = "/nonexistent-natsu-dir-for-workdir-test";
+        let resolved_shell = resolve_spawn_workdir(missing, &Launch::Shell(None));
+        assert_eq!(resolved_shell, working_dir(missing));
+        let resolved_tilde = resolve_spawn_workdir("~", &Launch::Shell(None));
+        assert_eq!(resolved_tilde, working_dir("~"));
+        let resolved_prog =
+            resolve_spawn_workdir(missing, &Launch::Program("echo".into(), Vec::new()));
+        assert_eq!(resolved_prog, std::path::PathBuf::from(missing));
     }
 }
