@@ -30,6 +30,7 @@ import Animated, {
 
 import { t as tNow, useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors } from "@/ui/theme";
 
 import { formatElapsed, meterLevel, prepareDictation, transcribe } from "./dictation";
@@ -217,6 +218,16 @@ export function DictationBar({ onClose }: { onClose: (words: string | null) => v
     close.current(null);
   };
 
+  const phaseAnnouncement =
+    phase === "preparing"
+      ? t("sessions.dictationBar.starting")
+      : phase === "recording"
+        ? t("sessions.dictationBar.recording")
+        : phase === "transcribing"
+          ? t("sessions.dictationBar.transcribing")
+          : null;
+  useAnnounceStatus(phaseAnnouncement, { hasLiveRegion: phase !== "recording" });
+
   return (
     <View style={styles.row}>
       <Pressable
@@ -236,7 +247,11 @@ export function DictationBar({ onClose }: { onClose: (words: string | null) => v
             <Text style={styles.time}>{formatElapsed(seconds * 1000)}</Text>
           </>
         ) : (
-          <Text style={styles.status} numberOfLines={1}>
+          <Text
+            accessibilityLiveRegion="polite"
+            style={styles.status}
+            numberOfLines={1}
+          >
             {phase === "transcribing"
               ? t("sessions.dictationBar.transcribing")
               : t("sessions.dictationBar.starting")}
@@ -247,6 +262,7 @@ export function DictationBar({ onClose }: { onClose: (words: string | null) => v
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("sessions.dictationBar.finishLabel")}
+        accessibilityState={{ disabled: phase !== "recording", busy: phase !== "recording" }}
         hitSlop={4}
         disabled={phase !== "recording"}
         onPress={() => void finish()}
@@ -319,7 +335,7 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    height: BUTTON,
+    minHeight: BUTTON,
   },
   wave: {
     flex: 1,

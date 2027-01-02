@@ -38,7 +38,7 @@ use crate::{
         Align, Anchor, AnchorSlot, Flyout, Menu, MenuAction, MenuEvent, MenuItem, MenuStyle, Side,
         menu_popover, popover,
     },
-    response_actions::{Request as ResponseRequest, Transfer},
+    response_actions::{ForkRequest, Request as ResponseRequest, Transfer},
     runtime::{Database, StopReasonSlot, TurnInput, locked, run_turn_with_stop_reason},
     session_mark::Outcome,
     theme::*,
@@ -135,6 +135,7 @@ struct OpenMenu {
 }
 use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
+pub(crate) struct ReplyChanged(pub Option<String>);
 pub(crate) struct LinkedDraft(pub i64);
 pub(crate) struct CheckoutChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
@@ -142,6 +143,7 @@ pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The worktree's notice leads to Settings > Worktrees.
 pub(crate) struct OpenWorktreeSettings;
 pub(crate) struct OpenSessionChanges(pub(crate) crate::review::ReviewTab);
+pub(crate) struct ContinueInTerminal(pub(crate) i64);
 pub(crate) struct Conversation {
     voice: voice::State,
     find: Option<find::State>,
@@ -302,6 +304,7 @@ pub(crate) struct Conversation {
     response_events: Option<Subscription>,
     response_menu: Option<ResponseMenu>,
     response_request: Option<(usize, natsu_core::response::TransferKind, Instant)>,
+    pub(crate) terminal_preview: Option<String>,
     handoff_editor: Option<(Entity<input::Input>, Subscription)>,
     /// The outgoing agent writing the handoff card's text, once asked to.
     handoff_summary: Option<handoff_summary::State>,
@@ -835,6 +838,7 @@ impl Conversation {
             response_events: None,
             response_menu: None,
             response_request: None,
+            terminal_preview: None,
             handoff_editor: None,
             handoff_summary: None,
             summary,
@@ -1030,6 +1034,12 @@ impl Conversation {
         settings: Settings,
         cx: &mut Context<Self>,
     ) {
+        if self.terminal_guard(cx) {
+            let attachments = std::mem::replace(&mut self.attachments, settings.attachments);
+            self.enqueue_follow_up(prompt, None, cx);
+            self.attachments = attachments;
+            return;
+        }
         if self.editing_last_turn.pending() {
             self.defer_edit_transfer(settings, Some(prompt), cx);
             return;
@@ -1054,6 +1064,92 @@ impl Conversation {
         self.input
             .update(cx, |input, cx| input.set_text(prompt, cx));
         self.send(cx);
+    }
+    #[cfg(test)]
+    pub(crate) fn terminal_test_status(&self) -> &str {
+        &self.status
+    }
+
+    pub(crate) fn terminal_owned(&self) -> bool {
+        if self.is_remote() || self.summary.provider_id.is_none() {
+            return false;
+        }
+        locked(&self.store)
+            .and_then(|db| db.terminal_owned(&self.summary))
+            .unwrap_or(true)
+    }
+    pub(crate) fn terminal_busy(&self) -> bool {
+        !self.history_ready()
+            || self.busy
+            || self.stopping
+            || self.controls.is_some()
+            || self.account_switching
+            || self.attaching
+            || self.preparing_worktree
+            || self.settings.mono.is_some()
+            || self.settings.pending_provider_switch.is_some()
+            || self.settings.worktree_removed
+            || self.editing_last_turn.pending()
+            || self.editing_last_turn.confirming()
+            || self.writing_handoff_summary()
+            || self.needs_approval()
+            || !self.questions.is_empty()
+            || self.workspace_waiting()
+    }
+    pub(crate) fn terminal_permission_blocked(&self) -> bool {
+        self.settings.plan || self.settings.access == natsu_core::agent::AccessMode::ReadOnly
+    }
+    fn terminal_guard(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.terminal_owned() {
+            return false;
+        }
+        self.show_notice(
+            tr("Exit the CLI and choose Return to Natsu before sending."),
+            cx,
+        );
+        true
+    }
+    pub(crate) fn return_from_terminal(&mut self, cx: &mut Context<Self>) {
+        if self.needs_history_restore() {
+            self.defer_history_action(|v, cx| v.return_from_terminal(cx), cx);
+            return;
+        }
+        let result = (|| {
+            let _lock = crate::runtime::ForkLock::acquire(&self.store, self.summary.id)?;
+            if self.terminal_busy() {
+                return Err(tr("Wait for the session to become idle and try again.").into());
+            }
+            let cwd = self
+                .settings
+                .worktree_cwd
+                .as_deref()
+                .unwrap_or(&self.summary.cwd);
+            let binding = natsu_core::store::terminal_control::binding(
+                &self.summary,
+                &self.settings.account,
+                cwd,
+            )?;
+            let (kind, id) =
+                natsu_core::provider::check_terminal_handoff_eligibility(&self.summary)
+                    .map_err(|e| e.to_string())?;
+            natsu_core::provider::forget_session(
+                kind,
+                &id,
+                &self.settings.account.id,
+                std::path::Path::new(cwd),
+            );
+            locked(&self.store)?.return_to_natsu(&self.summary, &binding)
+        })();
+        match result {
+            Ok(preview) => {
+                self.terminal_preview = match preview {
+                    Ok(text) if text.is_empty() => None,
+                    Ok(text) | Err(text) => Some(text),
+                };
+                self.show_notice(tr("Natsu has control. Terminal messages remain in CLI history only. Check queued messages before sending."),cx)
+            }
+            Err(e) => self.show_notice(e, cx),
+        }
     }
     fn send(&mut self, cx: &mut Context<Self>) {
         self.send_follow_up(false, cx);
@@ -1081,9 +1177,15 @@ impl Conversation {
     /// `invert` sends a mid-turn message the opposite way from the follow-up
     /// preference: queued when it steers, steering when it queues.
     fn send_follow_up(&mut self, invert: bool, cx: &mut Context<Self>) {
+        if self.terminal_guard(cx) {
+            return;
+        }
         // Compaction runs without controls; its progress stays.
         if self.controls.is_some() {
             self.turn_notice = None;
+        }
+        if self.follow_ups.saving_draft {
+            return;
         }
         if self.is_remote() && self.remote_send_guard(cx) {
             return;
@@ -1096,6 +1198,10 @@ impl Conversation {
             return;
         }
         if self.handle_local_command(cx) {
+            return;
+        }
+        if self.draft_active(cx) && self.settings.mono.is_some() {
+            self.save_message_draft(cx);
             return;
         }
         if !self.draft_active(cx) && self.hold_for_handoff_summary(cx) {
@@ -1206,7 +1312,14 @@ impl Conversation {
         self.planning_orchestration = self.settings.orchestrator;
         self.orchestration_plan = None;
         self.orchestration_error = None;
+        let prepared = self.draft_prompt(&prompt, cx);
+        self.follow_ups.restored = None;
+        let original = self.settings.prepared_prompt.clone();
+        if !self.is_remote() && original.is_none() && prepared != prompt {
+            self.settings.prepared_prompt = Some(prepared);
+        }
         self.launch_prompt(prompt, cx);
+        self.settings.prepared_prompt = original;
         if self.busy && mode.is_some() {
             self.clear_submitted_mode(cx);
         }
@@ -1244,6 +1357,9 @@ impl Conversation {
         )
     }
     fn launch_prompt(&mut self, prompt: String, cx: &mut Context<Self>) -> bool {
+        if self.terminal_guard(cx) {
+            return false;
+        }
         if self.workspace_waiting() && !self.busy {
             self.enqueue_follow_up(prompt, None, cx);
             return false;
@@ -1759,6 +1875,7 @@ impl Conversation {
                         }
                         if finished {
                             if this.is_remote() {
+                                this.finish_first_draft(this.status.starts_with("Ready"), cx);
                                 this.settings.remote_action = None;
                                 this.remote_state.refreshing = false;
                             }
@@ -1813,6 +1930,11 @@ impl Conversation {
                             this.questions.clear();
                             this.controls = None;
                             this.transcript.update(cx, |v, cx| v.streaming(false, cx));
+                            if let Some((turn, id)) = update.reply {
+                                this.transcript
+                                    .update(cx, |v, _| v.record_reply(turn, id.clone()));
+                                cx.emit(ReplyChanged(Some(id)));
+                            }
                             let model_id = turn_model_id.clone();
                             // The runtime saved the receipt's stop; settings save the
                             // view's copy next, so it must agree.
@@ -1911,11 +2033,14 @@ impl Conversation {
 
 impl EventEmitter<LinkedDraft> for Conversation {}
 impl EventEmitter<SessionChanged> for Conversation {}
+impl EventEmitter<ReplyChanged> for Conversation {}
 impl EventEmitter<CheckoutChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
 impl EventEmitter<OpenWorktreeSettings> for Conversation {}
+impl EventEmitter<ContinueInTerminal> for Conversation {}
 impl EventEmitter<Transfer> for Conversation {}
+impl EventEmitter<ForkRequest> for Conversation {}
 impl EventEmitter<composer_features::StartOrchestration> for Conversation {}
 impl EventEmitter<composer_features::StopOrchestration> for Conversation {}
 impl EventEmitter<composer_features::SwarmEvent> for Conversation {}
@@ -1969,6 +2094,35 @@ impl Conversation {
             cx.notify();
         }
     }
+    pub(crate) fn app_environment(&self) -> &std::collections::HashMap<String, String> {
+        &self.app_environment
+    }
+    pub(crate) fn install_fork(
+        &mut self,
+        settings: Settings,
+        rows: Vec<natsu_core::transcript::Row>,
+        notice: String,
+        prompt: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.model = settings.model.clone();
+        self.settings = settings;
+        self.attach_account(cx);
+        self.loaded = true;
+        self.transcript.update(cx, |view, cx| {
+            view.turns = self.settings.turns.clone();
+            view.patch(0, rows, cx);
+        });
+        self.status = notice.clone();
+        self.show_notice(notice, cx);
+        self.refresh_catalog(cx);
+        self.refresh_git(cx);
+        // A /fork argument is a draft, never authorization to send a turn.
+        if let Some(prompt) = prompt {
+            self.input.update(cx, |i, cx| i.set_text(prompt, cx));
+        }
+        cx.notify();
+    }
     fn close_response_menu(&mut self, cx: &mut Context<Self>) {
         self.response_menu = None;
         self.response_request = None;
@@ -1990,6 +2144,7 @@ impl Conversation {
             }
             ResponseRequest::QuoteSelection { text } => self.mono_quote(text, window, cx),
             ResponseRequest::EditLastTurn { turn } => self.begin_edit_last_turn(*turn, window, cx),
+            ResponseRequest::EditDraft { id } => self.edit_draft(id.clone(), window, cx),
             ResponseRequest::Draft { send } => self.draft_action(*send, cx),
             ResponseRequest::SaveNote {
                 turn,
@@ -2049,6 +2204,9 @@ impl Conversation {
                 });
                 self.open_response_menu(turn, kind, token, anchor, window, cx);
                 cx.notify();
+            }
+            ResponseRequest::Fork { turn } => {
+                self.request_fork(Some(*turn), None, cx);
             }
         }
     }
@@ -2247,6 +2405,9 @@ impl Conversation {
         cx.notify();
     }
     fn open_git(&mut self, mode: GitMode, window: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal_guard(cx) {
+            return;
+        }
         if self.busy || self.preparing_worktree {
             return;
         }
@@ -2298,6 +2459,9 @@ impl Conversation {
         cx.notify();
     }
     fn use_existing_worktree(&mut self, path: &str, cx: &mut Context<Self>) -> bool {
+        if self.terminal_guard(cx) {
+            return false;
+        }
         if self.summary.has_messages && !self.settings.worktree_removed {
             return false;
         }
@@ -2505,6 +2669,14 @@ impl Conversation {
                     self.toggle_mode(id, cx);
                     return;
                 }
+                "return-to-natsu" => {
+                    self.return_from_terminal(cx);
+                    return;
+                }
+                "continue-in-terminal" => {
+                    cx.emit(ContinueInTerminal(self.summary.id));
+                    return;
+                }
                 _ => return,
             }
         }
@@ -2652,7 +2824,10 @@ impl Conversation {
         picked: &ModelPicked,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.editing_last_turn.pending() || self.status == "Preparing handoff…" {
+        if self.terminal_guard(cx)
+            || self.editing_last_turn.pending()
+            || self.status == "Preparing handoff…"
+        {
             return false;
         }
         let changed_model = self.summary.provider != picked.0.id() || self.model != picked.1;
@@ -3202,7 +3377,7 @@ impl Conversation {
                         MenuAction::new("draft", tr("Draft"))
                             .icon("circle-dashed-hi")
                             .description(tr("Save this message without starting the agent"))
-                            .disabled(self.busy || self.follow_ups.state.draft.is_some()),
+                            .disabled(self.follow_ups.saving_draft),
                     ]
                     .into_iter()
                     .map(|action| {
@@ -3217,6 +3392,34 @@ impl Conversation {
                         action.checked(checked).into()
                     }),
                 );
+                let handoff =
+                    natsu_core::provider::check_terminal_handoff_eligibility(&self.summary);
+                let handoff_action = match &handoff {
+                    Ok(_) => MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
+                        .icon("terminal")
+                        .description(tr(
+                            "Resume in the terminal using the CLI’s own permission settings",
+                        )),
+                    Err(reason) => {
+                        MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
+                            .icon("terminal")
+                            .disabled(true)
+                            .description(crate::terminal::terminal_handoff_unavailable_reason(
+                                reason,
+                            ))
+                    }
+                };
+                items.push(MenuItem::Separator);
+                items.push(handoff_action.into());
+                if self.terminal_owned() {
+                    items.push(
+                        MenuAction::new("return-to-natsu", tr("Return to Natsu"))
+                            .description(tr(
+                                "Exit the CLI first. Terminal messages stay in CLI history only.",
+                            ))
+                            .into(),
+                    );
+                }
                 (tr("Add to message"), items, 250., MenuStyle::Composer)
             }
             ComposerMenu::GitActions => (
@@ -3539,6 +3742,9 @@ impl Conversation {
             .flex()
             .flex_col()
             .child(self.composer_anchor.probe())
+            .when_some(self.terminal_preview.clone(),|d,text|d.child(div().w_full().p(px(8.)).child(
+                tool_pill("dismiss-terminal-preview",tr("Terminal text preview · Not imported · Dismiss")).child(tr("Terminal text preview · Not imported · Dismiss")).on_click(cx.listener(|this,_,_,cx|{this.terminal_preview=None;cx.notify();}))
+            ).child(div().id("terminal-preview").max_h(px(140.)).overflow_y_scroll().text_size(px(12.)).child(text))))
             .children(menu)
             .children(self.model_list_popover(cx))
             .children(self.orchestration_card(cx))
@@ -3550,6 +3756,7 @@ impl Conversation {
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))
+            .child(self.draft_list(cx))
             .children(if self.is_remote() { None } else { self.auth_notice(cx) })
             .when(self.settings.worktree_removed,|d|d.child(div().mb_2().p_3().rounded_lg().border_1().border_color(content(0.1)).flex().items_center().gap_3().text_size(px(12.)).child(div().flex_1().child(tr("Worktree deleted. Select a branch or worktree to continue this conversation."))).child(tool_pill("reattach-worktree",tr("Select worktree")).child(tr("Select worktree")).on_click(cx.listener(|this,_,window,cx|this.open_git(GitMode::Worktree,window,cx))))))
             .when_some(
@@ -4059,7 +4266,7 @@ impl Conversation {
         let enabled = !self.attaching
             && (!self.preparing_worktree || self.busy || self.stopping)
             && (busy || (has_value && self.loaded))
-            && (busy || !draft || (!self.busy && self.follow_ups.state.draft.is_none()));
+            && (busy || !draft || !self.follow_ups.saving_draft);
         // Something to send grows the button into a pill naming the action;
         // empty or stopping, it rests as a square.
         let face = crate::send_morph::Face {
@@ -4225,6 +4432,7 @@ impl Conversation {
                             div()
                                 .id("empty-session-title")
                                 .role(Role::Heading)
+                                .aria_level(1)
                                 .flex_shrink_0()
                                 .mb_4()
                                 .px(px(10.))

@@ -81,6 +81,7 @@ impl TranscriptView {
         self.window_before = before;
         self.history_pager = pager;
         self.history_failed = false;
+        self.bump_history_epoch();
     }
     /// Only unread turns belong above history_rows(), which can already
     /// include older pages fetched by scrolling.
@@ -222,6 +223,7 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) {
         self.history_before = page.before;
+        self.bump_history_epoch();
         let k = page.rows.len();
         if k == 0 {
             return;
@@ -378,6 +380,7 @@ impl TranscriptView {
 
     pub(crate) fn replace_history(&mut self, rows: Vec<Row>, cx: &mut Context<Self>) {
         self.text_revision = self.text_revision.wrapping_add(1);
+        self.bump_history_epoch();
         let len = rows.len();
         self.drop_older_history();
         self.selection.clear();
@@ -402,6 +405,8 @@ impl TranscriptView {
         self.visuals.clear();
         self.reveals.clear();
         self.markdown_cache = Default::default();
+        self.path_cache.clear();
+        self.path_probe_epoch = self.path_probe_epoch.wrapping_add(1);
         self.measurements = Default::default();
         self.motions.clear();
         self.entrances.clear();
@@ -433,6 +438,7 @@ impl TranscriptView {
             )
             .saturating_add(self.highlight_bytes)
             .saturating_add(self.markdown_cache.retained_bytes())
+            .saturating_add(self.path_cache.retained_bytes())
             // Charge each retained interpreter's cap to the inactive cache.
             .saturating_add(
                 self.visuals
@@ -454,6 +460,7 @@ impl TranscriptView {
         let offset = self.list.logical_scroll_top();
         let base = self.base;
         self.drop_older_history();
+        self.bump_history_epoch();
         self.selection.clear();
         self.history_position = Some(HistoryPosition {
             key: self
@@ -481,6 +488,8 @@ impl TranscriptView {
         self.rows = Vec::new();
         self.reveals = HashMap::new();
         self.markdown_cache = Default::default();
+        self.path_cache.clear();
+        self.path_probe_epoch = self.path_probe_epoch.wrapping_add(1);
         self.measurements = Default::default();
         self.phase_layouts = HashMap::new();
         self.motions = HashMap::new();
@@ -517,6 +526,7 @@ impl TranscriptView {
     ) {
         let position = self.history_position.take();
         self.drop_older_history();
+        self.bump_history_epoch();
         // Reopening also handles a source that became empty in another window.
         self.source = Vec::new();
         self.source_bytes = 0;

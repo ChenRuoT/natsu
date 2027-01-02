@@ -216,6 +216,9 @@ impl Conversation {
         }
     }
     pub(crate) fn resume_usage(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.terminal_guard(cx) {
+            return false;
+        }
         self.resume_usage_inner(false, None, None, cx)
     }
     pub(crate) fn resume_usage_auto(
@@ -354,6 +357,9 @@ impl Conversation {
     /// session resumes on the new account; an idle one just waits for the
     /// next message there.
     pub(crate) fn switch_account(&mut self, profile: Profile, cx: &mut Context<Self>) {
+        if self.terminal_guard(cx) {
+            return;
+        }
         if self.editing_last_turn.pending() {
             return;
         }

@@ -8,15 +8,16 @@ import {
   tag,
 } from "@expo/ui/swift-ui/modifiers";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useConnection, useMonoTools } from "@/features/connection/ConnectionProvider";
+import { useCatalog, useConnectionState, useMonoTools } from "@/features/connection/ConnectionProvider";
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { ProjectMascot } from "@/features/mascots/ProjectMascot";
 import { plainText } from "@/features/sessions/markdownParser";
+import { pendingRequests, requestLabel, requestSummary } from "@/features/sessions/pendingRequests";
 import { HEADER_GAP, HEADER_HEIGHT, useKeyboardLift } from "@/features/sessions/SessionScreen";
 import { t as tNow, useT, type MessageKey, type TFunction } from "@/i18n/i18n";
 import { NATSU_MARK } from "@/ui/brand";
@@ -30,14 +31,16 @@ import { isModalRoute } from "@/ui/SceneFade";
 import { AnimationsPaused } from "@/ui/AnimationsPaused";
 import { useDrawerActions, useDrawerOpen } from "@/ui/ScenePager";
 import { Shimmer } from "@/ui/Shimmer";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors, useScheme } from "@/ui/theme";
 
+import { drawerRows, projectUnread, type Filter, type Show } from "./drawerRows";
 import { useUnreadMonos } from "./monoSeen";
 import { onMonoCreated } from "./newMono";
 import { pickProject } from "./projectPick";
 import { projectForRoute } from "./routing";
 import type { Mono, Project } from "./types";
-import { useWorkspace } from "./WorkspaceProvider";
+import { useWorkspaceMonos, useWorkspaceProjects } from "./WorkspaceProvider";
 
 /** As the composer's pill, so the drawer's foot lines up with a chat's. */
 const FOOTER_HEIGHT = 50;
@@ -52,10 +55,6 @@ const AVATAR = 40;
 const LIST_INSET = 6;
 const ROW_INSET = 10;
 const ROW_GAP = 14;
-
-type Filter = "all" | "unread" | "working";
-/** Which kinds the list shows. */
-type Show = "both" | "monos" | "projects";
 
 /**
  * The phone's counterpart of the desktop's rail, laid out as a messaging
@@ -74,15 +73,27 @@ export function WorkspaceDrawer() {
   const colors = useColors();
   const styles = useStyles();
   const t = useT();
-  const { projects, monos: roster } = useWorkspace();
-  const { pairing } = useConnection();
+  const { projects } = useWorkspaceProjects();
+  const { monos: roster } = useWorkspaceMonos();
+  const { pairing, connected } = useConnectionState();
+  const catalog = useCatalog();
+  const owner = pairing?.desktop.fingerprint;
+  const currentOwner = useRef(owner);
+  useLayoutEffect(() => {
+    currentOwner.current = owner;
+    return () => { currentOwner.current = undefined; };
+  }, [owner]);
+  const attention = useMemo(
+    () => pendingRequests(projects, roster, catalog?.sessions ?? []),
+    [projects, roster, catalog?.sessions],
+  );
   const tools = useMonoTools();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [show, setShow] = useState<Show>("both");
   const unread = useUnreadMonos(pairing?.desktop.fingerprint, roster);
   const pathname = usePathname();
-  const params = useGlobalSearchParams<{ projectId?: string; monoId?: string }>();
+  const params = useGlobalSearchParams<{ projectId?: string; monoId?: string; sessionId?: string }>();
   const onMono = pathname.startsWith("/mono/");
   const onProject = pathname.startsWith("/project/");
   const activeMono = onMono ? params.monoId : undefined;
@@ -90,27 +101,15 @@ export function WorkspaceDrawer() {
     ? projectForRoute(projects, params.projectId)?.id
     : undefined;
 
-  // The mono heard from last first, as a messaging app's chat list, narrowed
-  // by the search and the filter.
-  const needle = query.trim().toLowerCase();
-  const monos = useMemo(
-    () =>
-      [...roster]
-        .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0))
-        .filter(
-          (mono) =>
-            (!needle || mono.name.toLowerCase().includes(needle)) &&
-            (filter === "all" ||
-              (filter === "unread" ? unread.has(mono.id) : mono.status !== "idle")),
-        ),
-    [roster, needle, filter, unread],
+  const { listedMonos, listedProjects, unsupported, empty } = useMemo(
+    () => drawerRows(projects, roster, catalog?.sessions ?? [], unread, show, filter, query, connected),
+    [projects, roster, catalog?.sessions, unread, show, filter, query, connected],
   );
-  const shownProjects = projects.filter(
-    (project) =>
-      (!needle || project.name.toLowerCase().includes(needle)) &&
-      // A project has no replies to read, so only "All" and "Working now" keep it.
-      (filter === "all" || (filter === "working" && project.busy)),
-  );
+  const constraints = [
+    show !== "both" && t(SHOWS.find(option => option.value === show)!.labelKey),
+    filter !== "all" && t(FILTERS.find(option => option.value === filter)!.labelKey),
+    query.trim(),
+  ].filter(Boolean).join(" · ");
 
   // The drawer shuts at once over a loading cover, and the next screen is
   // built only once it is shut, so building it can't hitch the motion. Same
@@ -129,20 +128,39 @@ export function WorkspaceDrawer() {
     // light enough to switch as the drawer shuts.
     if (onMono) {
       drawer.close();
-      return router.setParams({ monoId: id });
+      return router.setParams({ monoId: id, expected: undefined, owner: undefined });
     }
     drawer.closeThen(() =>
       router.replace({ pathname: "/mono/[monoId]", params: { monoId: id } }),
     );
   };
-  // Settings rises over the open drawer, which is still there once it's shut.
-  const openSettings = () => {
-    if (!isModalRoute(pathname)) router.push("/settings");
+  const openSheet = (href: "/settings" | "/mono-new") => {
+    if (isModalRoute(pathname)) return;
+    const push = () => router.push(href);
+    // Android presents the modal inside the translated scene. iOS presents
+    // above it and returns to the open drawer after dismissal.
+    if (Platform.OS === "android") drawer.closeThen(push);
+    else push();
   };
-  // A new Mono from its own sheet, which rises over the open drawer as
-  // settings does; once made, the drawer shuts onto its chat.
-  const createMono = () => {
-    if (!isModalRoute(pathname)) router.push("/mono-new");
+  const openRequest = (item: (typeof attention.requests)[number]) => {
+    if (!owner || isModalRoute(pathname)) return;
+    drawer.closeThen(() => {
+      if (currentOwner.current !== owner) return;
+      // The catalog is a destination hint, never an actionable request.
+      // The destination watch supplies the current instance and its text.
+      if (item.kind === "mono") {
+        const target = { monoId: item.mono.id, expected: item.mono.waiting ?? "request", owner };
+        if (onMono) router.setParams(target);
+        else router.replace({ pathname: "/mono/[monoId]", params: target });
+        return;
+      }
+      const target = {
+        projectId: item.project.id, sessionId: item.session.id,
+        expected: item.session.waiting, owner,
+      };
+      if (onProject && params.sessionId === item.session.id) router.setParams(target);
+      else router.push({ pathname: "/project/[projectId]/session/[sessionId]", params: target });
+    });
   };
   const openCreated = useRef(openMono);
   useEffect(() => {
@@ -150,16 +168,15 @@ export function WorkspaceDrawer() {
   });
   useEffect(() => onMonoCreated((monoId) => openCreated.current(monoId)), []);
 
-  // Each kind under its label, as the filter lets it show.
-  const listedMonos = show === "projects" ? [] : monos;
-  const listedProjects = show === "monos" ? [] : shownProjects;
   const headerTop = insets.top + HEADER_GAP;
   const headerBottom = headerTop + HEADER_HEIGHT + 12;
   const footerBottom = Math.max(insets.bottom, 12);
-  const footerTop = footerBottom + FOOTER_HEIGHT + 12;
+  const [footerHeight, setFooterHeight] = useState(FOOTER_HEIGHT);
+  const footerTop = footerBottom + footerHeight + 12;
   // The search rides the keyboard, resting just above it.
-  const lift = useKeyboardLift(footerBottom - 10);
-  const nothing = !listedMonos.length && !listedProjects.length;
+  const searchInput = useRef<TextInput>(null);
+  const lift = useKeyboardLift(footerBottom - 10, Platform.OS === "android" ? searchInput : undefined);
+  const requests = Platform.OS === "android" && owner ? attention.requests : [];
 
   return (
     // A shut drawer's mascots hold still; they move again as it opens.
@@ -173,6 +190,50 @@ export function WorkspaceDrawer() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
+          {requests.length ? (
+            <View style={[styles.list, styles.requests]}>
+              <Text accessibilityRole="header" style={styles.sectionLabel}>
+                {t(connected ? "sessions.pending.heading" : "sessions.pending.cached", { count: requests.length })}
+              </Text>
+              {requests.map((item) => {
+                const source = item.kind === "mono" ? item.mono.name : item.project.name;
+                const title = item.kind === "mono" ? source : item.session.title;
+                const waiting = item.kind === "mono" ? item.mono.waiting : item.session.waiting;
+                const status = requestLabel(waiting, t) ?? t("workspace.workspaceDrawer.monoNeedsYou");
+                const detail = item.kind === "mono" ? status : `${status} · ${source}`;
+                return (
+                  <Pressable
+                    key={item.kind === "mono" ? `mono:${item.mono.id}` : `session:${item.session.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("sessions.liveSessions.openSession", { title, status: detail })}
+                    onPress={() => openRequest(item)}
+                    style={({ pressed }) => [styles.projectRow, pressed && styles.rowActive]}
+                  >
+                    <Icon name={waiting === "approval" ? "lock" : "chat"} size={20} color={colors.content} />
+                    <View style={styles.rowText}>
+                      <Text style={styles.rowLabel} numberOfLines={1}>{title}</Text>
+                      <Text style={styles.requestDetail}>{detail}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+          {constraints ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("workspace.workspaceDrawer.clearConstraints", { constraints })}
+              onPress={() => { setShow("both"); setFilter("all"); setQuery(""); }}
+              style={({ pressed }) => [styles.constraints, pressed && styles.rowActive]}
+            >
+              <Text style={styles.constraintText} numberOfLines={2}>{constraints}</Text>
+              <Text style={styles.clear}>{t("workspace.workspaceDrawer.clear")}</Text>
+            </Pressable>
+          ) : null}
+          {!connected && (projects.length > 0 || roster.length > 0) ? (
+            <Text style={styles.hint}>{t("workspace.workspaceDrawer.cached")}</Text>
+          ) : null}
+          {unsupported ? <Text style={styles.hint}>{t("workspace.workspaceDrawer.unsupported")}</Text> : null}
           {listedMonos.length ? (
             <View style={styles.list}>
               <Text style={styles.sectionLabel}>{t("workspace.workspaceDrawer.sectionMonos")}</Text>
@@ -194,18 +255,26 @@ export function WorkspaceDrawer() {
                 <ProjectRow
                   key={project.id}
                   project={project}
+                  pending={requestSummary(attention.byProject.get(project.id), t)}
                   active={project.id === activeProject}
                   onPress={openProject}
                 />
               ))}
             </View>
           ) : null}
-          {nothing ? (
-            <Text style={styles.empty}>
-              {needle || filter !== "all" || show !== "both"
-                ? t("workspace.workspaceDrawer.nothingMatches")
-                : t("workspace.workspaceDrawer.noneYet")}
-            </Text>
+          {empty && empty !== "unsupported" ? (
+            <StatusMessage
+              politeness="polite"
+              debounceMs={empty === "unavailable" || empty === "none" ? 0 : 400}
+              resetKey={`${query}:${filter}:${show}`}
+              style={styles.empty}
+            >
+              {empty === "unavailable" ? t("workspace.workspaceDrawer.unavailable")
+                : empty === "none" ? t("workspace.workspaceDrawer.noneYet")
+                : empty === "read" ? t("workspace.workspaceDrawer.noUnread")
+                : empty === "idle" ? t("workspace.workspaceDrawer.noWork")
+                : t("workspace.workspaceDrawer.nothingMatches")}
+            </StatusMessage>
           ) : null}
         </ScrollView>
 
@@ -216,21 +285,28 @@ export function WorkspaceDrawer() {
           <Image
             source={NATSU_MARK}
             style={[styles.mark, { tintColor: colors.content }]}
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel="Natsu"
             accessibilityIgnoresInvertColors
           />
           <View style={styles.headerActions}>
             <FilterMenu filter={filter} onFilter={setFilter} show={show} onShow={setShow} />
             {/* The older desktop app can't make a Mono from the phone. */}
-            {tools ? <CircleButton icon="add" label={t("workspace.workspaceDrawer.newMonoLabel")} onPress={createMono} /> : null}
+            {tools ? <CircleButton icon="add" label={t("workspace.workspaceDrawer.newMonoLabel")} onPress={() => openSheet("/mono-new")} /> : null}
           </View>
         </View>
 
-        <Animated.View style={[styles.foot, { bottom: footerBottom }, lift]}>
+        <Animated.View
+          style={[styles.foot, { bottom: footerBottom }, lift]}
+          onLayout={({ nativeEvent }) => setFooterHeight(Math.max(FOOTER_HEIGHT, Math.ceil(nativeEvent.layout.height)))}
+        >
           <View style={styles.footer}>
-          <CircleButton icon="settings" label={t("workspace.workspaceDrawer.settingsLabel")} onPress={openSettings} size={FOOTER_HEIGHT} />
+          <CircleButton icon="settings" label={t("workspace.workspaceDrawer.settingsLabel")} onPress={() => openSheet("/settings")} size={FOOTER_HEIGHT} />
           <LiquidView borderRadius={FOOTER_HEIGHT / 2} style={styles.searchFrame} innerStyle={styles.search}>
             <Icon name="search" size={18} color={colors.muted} />
             <TextInput
+              ref={searchInput}
               value={query}
               onChangeText={setQuery}
               placeholder={t("workspace.workspaceDrawer.searchPlaceholder")}
@@ -377,16 +453,17 @@ const MonoRow = memo(function MonoRow({
   const styles = useStyles();
   // The shimmer only runs where it can be seen.
   const shown = useDrawerOpen();
-  const detail =
+  const detail = requestLabel(mono.waiting, t) ?? (
     mono.status === "working"
       ? t("workspace.workspaceDrawer.monoWorking")
       : mono.status === "needs-you"
         ? t("workspace.workspaceDrawer.monoNeedsYou")
-        : oneLine(mono.lastMessage, t) || t("workspace.workspaceDrawer.monoNoMessages");
+        : oneLine(mono.lastMessage, t) || t("workspace.workspaceDrawer.monoNoMessages"));
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("workspace.workspaceDrawer.monoRowLabel", { name: mono.name, detail })}
+      accessibilityLabel={[t("workspace.workspaceDrawer.monoRowLabel", { name: mono.name, detail }),
+        unread && t("workspace.workspaceDrawer.filterUnread")].filter(Boolean).join(" · ")}
       accessibilityState={{ selected: active }}
       onPress={() => onPress(mono.id)}
       style={({ pressed }) => [styles.row, (active || pressed) && styles.rowActive]}
@@ -402,7 +479,7 @@ const MonoRow = memo(function MonoRow({
           ) : null}
         </View>
         <View style={styles.rowTop}>
-          {mono.status === "working" && shown ? (
+          {mono.status === "working" && !mono.waiting && shown ? (
             <Shimmer style={[styles.rowDetail, styles.rowDetailFill]}>{detail}</Shimmer>
           ) : (
             <Text
@@ -445,18 +522,23 @@ export function oneLine(text: string, t: TFunction = tNow) {
 /** A project as a row of the list, under the Monos: its mascot and name. */
 const ProjectRow = memo(function ProjectRow({
   project,
+  pending,
   active,
   onPress,
 }: {
   project: Project;
+  pending: string;
   active: boolean;
   onPress: (id: string) => void;
 }) {
   const styles = useStyles();
+  const t = useT();
+  const count = projectUnread(project);
+  const unread = count ? t("workspace.workspaceDrawer.unreadSessions", { count }) : "";
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={project.name}
+      accessibilityLabel={[project.name, pending, unread].filter(Boolean).join(" · ")}
       accessibilityState={{ selected: active }}
       onPress={() => onPress(project.id)}
       style={({ pressed }) => [styles.projectRow, (active || pressed) && styles.rowActive]}
@@ -467,17 +549,26 @@ const ProjectRow = memo(function ProjectRow({
           name={project.mascot}
           color={project.color}
           size={24}
-          active={project.busy}
+          active={!pending && project.busy}
         />
       </View>
-      <Text style={[styles.rowLabel, styles.rowText]} numberOfLines={1}>
-        {project.name}
-      </Text>
+      <View style={styles.rowText}>
+        <Text style={styles.rowLabel} numberOfLines={1}>{project.name}</Text>
+        {pending ? <Text style={styles.requestDetail}>{pending}</Text> : null}
+        {unread ? <Text style={styles.clear}>{unread}</Text> : null}
+      </View>
     </Pressable>
   );
 });
 
 const useStyles = themedStyles((colors) => ({
+  constraints: { marginHorizontal: LIST_INSET, paddingHorizontal: ROW_INSET, minHeight: 48,
+    borderRadius: 14, gap: 12, flexDirection: "row", alignItems: "center" },
+  constraintText: { flex: 1, color: colors.content, fontSize: 15 },
+  clear: { color: colors.content, fontSize: 14, fontWeight: "600" },
+  hint: { color: colors.content, fontSize: 14, marginHorizontal: 16, marginVertical: 8 },
+  requests: { marginBottom: 16 },
+  requestDetail: { color: colors.content, fontSize: 14 },
   container: {
     flex: 1,
     backgroundColor: colors.drawer,
@@ -612,7 +703,7 @@ const useStyles = themedStyles((colors) => ({
     flex: 1,
   },
   search: {
-    height: FOOTER_HEIGHT,
+    minHeight: FOOTER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -620,7 +711,9 @@ const useStyles = themedStyles((colors) => ({
   },
   searchInput: {
     flex: 1,
-    height: FOOTER_HEIGHT,
+    minHeight: FOOTER_HEIGHT,
+    paddingVertical: 6,
+    textAlignVertical: "center",
     color: colors.content,
     fontSize: 17,
   },

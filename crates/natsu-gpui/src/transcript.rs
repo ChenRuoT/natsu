@@ -732,6 +732,10 @@ pub(crate) struct TranscriptView {
     tool_parse_count: usize,
     /// Incremented on content edits, independent of scrolling and highlighting.
     pub(crate) text_revision: u64,
+    /// Monotonic generation incremented when loaded row indices shift or reset.
+    history_epoch: u64,
+    /// Bounded log of `(text_revision, affected_start)` for incremental search.
+    search_patch_log: VecDeque<(u64, usize)>,
     source_bytes: usize,
     attachment_images: HashMap<String, gpui::Entity<attachments::Photo>>,
     visuals: HashMap<usize, visuals::CachedVisual>,
@@ -793,6 +797,10 @@ pub(crate) struct TranscriptView {
     measurements: measurements::Measurements,
     file_contexts: HashMap<(usize, usize), Arc<crate::file_editor::FileContext>>,
     markdown_cache: markdown::RenderCache,
+    path_cache: markdown::PathExistenceCache,
+    path_probe_epoch: u64,
+    #[cfg(test)]
+    hold_probes: bool,
     messages: Vec<Message>,
     rows: Vec<UiRow>,
     streaming: bool,
@@ -869,6 +877,7 @@ pub(crate) struct TranscriptView {
     step_queue: HashMap<usize, Instant>,
     seen_steps: HashSet<usize>,
     pub(crate) turns: HashMap<usize, natsu_core::agent::TurnInfo>,
+    pending_read: Option<String>,
     provider: String,
     model: String,
     active_provider_turn_id: Option<String>,
@@ -978,6 +987,51 @@ impl TranscriptView {
     /// and response actions are.
     pub(crate) fn history_rows(&self) -> &[Row] {
         &self.source
+    }
+    /// Monotonic generation of the loaded history layout. Increments whenever
+    /// loaded row indices shift or reset (prepend, replace, suspend, restore, pager change).
+    pub(crate) fn history_epoch(&self) -> u64 {
+        self.history_epoch
+    }
+    pub(super) fn bump_history_epoch(&mut self) {
+        self.history_epoch = self.history_epoch.wrapping_add(1);
+        self.search_patch_log.clear();
+    }
+    /// Earliest loaded row index modified since `(since_epoch, since_revision)`,
+    /// aligned to a message boundary (`first == true`). Returns `None` when the
+    /// history epoch changed or the patch log overflowed, signaling a full rescan.
+    pub(crate) fn search_dirty_from(&self, since_epoch: u64, since_revision: u64) -> Option<usize> {
+        if since_epoch != self.history_epoch {
+            return None;
+        }
+        if since_revision == self.text_revision {
+            return Some(self.source.len());
+        }
+        let delta = usize::try_from(self.text_revision.wrapping_sub(since_revision)).ok()?;
+        if delta == 0 || delta > self.search_patch_log.len() {
+            return None;
+        }
+        let start_ix = self.search_patch_log.len() - delta;
+        if self.search_patch_log.get(start_ix)?.0 != since_revision.wrapping_add(1) {
+            return None;
+        }
+        if self.search_patch_log.back()?.0 != self.text_revision {
+            return None;
+        }
+        let mut dirty_from = self.source.len();
+        for &(_, affected_start) in self.search_patch_log.range(start_ix..) {
+            dirty_from = dirty_from.min(affected_start);
+        }
+        if dirty_from > self.source.len() {
+            return None;
+        }
+        if dirty_from > 0 && self.source.get(dirty_from).is_some_and(|row| !row.first) {
+            dirty_from = self.source[..dirty_from]
+                .iter()
+                .rposition(|row| row.first)
+                .unwrap_or(0);
+        }
+        Some(dirty_from)
     }
     /// Whether `history_rows` holds every turn, not only the newest pages.
     pub(crate) fn history_complete(&self) -> bool {
@@ -1135,6 +1189,10 @@ impl TranscriptView {
             self.source[range.clone()].to_vec(),
             self.source[..range.end].to_vec(),
         )
+    }
+    pub(crate) fn fork_tail_excluded(&self, turn: usize) -> usize {
+        let range = self.response_range(turn);
+        self.source.len().saturating_sub(range.end)
     }
     pub(crate) fn note_result(
         &mut self,
@@ -2382,7 +2440,7 @@ impl TranscriptView {
         // Reserve the full icon strip before the sibling clock is laid out.
         // Intrinsic flex measurement otherwise reports only its widest button.
         let strip_width = if has_output { 44. } else { 14. }
-            + if self.side_question { 0. } else { 52. }
+            + if self.side_question { 0. } else { 78. }
             + if metrics.is_some() { 29. } else { 0. };
         let mut actions = div()
             .flex()
@@ -2479,6 +2537,27 @@ impl TranscriptView {
             );
         } else {
             actions = actions.child(icon("check", 14.).text_color(content(0.4)));
+        }
+        if !self.side_question {
+            let anchor = self
+                .action_anchors
+                .entry((turn, "fork"))
+                .or_default()
+                .clone();
+            actions = actions.child(
+                response_actions::button(
+                    turn,
+                    "response-fork",
+                    tr("Fork from here"),
+                    "git-branch",
+                    false,
+                )
+                .child(anchor.probe())
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.action_hover(turn, "fork", *hovered, cx)
+                }))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(ResponseRequest::Fork { turn }))),
+            );
         }
         for (action, label, glyph, kind) in [
             (
@@ -2600,6 +2679,7 @@ impl TranscriptView {
                     .into(),
                     None,
                 ),
+                "fork" => (tr("Fork from here").into(), None),
                 "handoff" => (tr("Handoff").into(), None),
                 "opinion" => (tr("Second opinion").into(), None),
                 _ => {
@@ -2661,6 +2741,8 @@ impl TranscriptView {
             #[cfg(test)]
             tool_parse_count: 0,
             text_revision: 0,
+            history_epoch: 0,
+            search_patch_log: VecDeque::new(),
             source_bytes: 0,
             attachment_images: HashMap::new(),
             visuals: HashMap::new(),
@@ -2698,6 +2780,10 @@ impl TranscriptView {
             measurements: Default::default(),
             file_contexts: Default::default(),
             markdown_cache: Default::default(),
+            path_cache: Default::default(),
+            path_probe_epoch: 0,
+            #[cfg(test)]
+            hold_probes: false,
             messages: Vec::new(),
             rows: Vec::new(),
             streaming: false,
@@ -2764,6 +2850,7 @@ impl TranscriptView {
             step_queue: HashMap::new(),
             seen_steps: HashSet::new(),
             turns: HashMap::new(),
+            pending_read: None,
             provider: "codex".into(),
             model: "Codex".into(),
             active_provider_turn_id: None,
@@ -3135,6 +3222,49 @@ impl TranscriptView {
     pub(crate) fn patch(&mut self, start: usize, rows: Vec<Row>, cx: &mut Context<Self>) {
         self.patch_view(self.base + start, rows, cx);
     }
+    pub(crate) fn record_reply(&mut self, turn: usize, id: String) {
+        self.turns.entry(self.base + turn).or_default().reply_id = Some(id);
+    }
+
+    pub(crate) fn await_visible_reply(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if self.pending_read != id {
+            self.pending_read = id;
+            cx.notify();
+        }
+    }
+
+    /// The catalog is independent of layout. Only the active transcript can
+    /// report a rendered reply, after the list laid out its last prose row.
+    fn visible_reply(&self, window: &Window) -> Option<&str> {
+        let id = self.pending_read.as_deref()?;
+        if !self.visible
+            || self.streaming
+            || self.mono
+            || self.document
+            || !window.is_window_active()
+            || !self.list.is_following_tail()
+            || self.viewport.size.height <= px(0.)
+            || self.viewport.size.width <= px(0.)
+        {
+            return None;
+        }
+        let at = self.rows.iter().rposition(|row| {
+            self.messages.get(row.message).is_some_and(|message| {
+                message.role == "assistant"
+                    && matches!(row.body, Body::Markdown(_) | Body::Plain(_))
+                    && !self.reveals.get(&message.start).is_some_and(|r| r.behind())
+                    && self
+                        .turns
+                        .get(&message.turn)
+                        .and_then(|t| t.reply_id.as_deref())
+                        == Some(id)
+            })
+        })?;
+        let bounds = self.list.bounds_for_item(at)?;
+        (bounds.bottom() > self.viewport.top() && bounds.top() < self.viewport.bottom())
+            .then_some(id)
+    }
+
     fn patch_view(&mut self, start: usize, rows: Vec<Row>, cx: &mut Context<Self>) {
         self.file_contexts.retain(|&(_, at), _| at <= start);
         if rows.is_empty() {
@@ -3168,6 +3298,20 @@ impl TranscriptView {
             }
             self.source_bytes = self.source_bytes.saturating_add(bytes);
         }
+        let affected_start = if start > 0 && (boundaries_changed || !self.source[start].first) {
+            self.source[..start]
+                .iter()
+                .rposition(|row| row.first)
+                .unwrap_or(0)
+        } else {
+            start
+        };
+        const SEARCH_PATCH_LOG_LIMIT: usize = 256;
+        if self.search_patch_log.len() >= SEARCH_PATCH_LOG_LIMIT {
+            self.search_patch_log.pop_front();
+        }
+        self.search_patch_log
+            .push_back((self.text_revision, affected_start));
         self.sync_source_tools_for_patch(
             start,
             start + patch_len,
@@ -5654,7 +5798,13 @@ impl TranscriptView {
             }
             Body::Markdown(ref md) => {
                 let context = self.reply_context(message_turn, message_start);
-                let prepared = self.markdown_cache.get_in(row.key, md, context.clone());
+                let prepared = self.markdown_cache.get_in(
+                    row.key,
+                    md,
+                    context.clone(),
+                    &mut self.path_cache,
+                    self.frame_now,
+                );
                 let md = &prepared.row;
                 let body = if let Part::Code { fence, lines } = &md.part {
                     self.code(&context, fence.clone(), lines.clone(), ix, cx)
@@ -6229,6 +6379,62 @@ impl TranscriptView {
             .w_full()
             .into_any_element()
     }
+    pub(super) fn bind_file_links_nonblocking(
+        &mut self,
+        row: &mut markdown::MarkdownRow,
+        context: &crate::file_editor::FileContext,
+    ) {
+        let now = self.frame_now;
+        let _ = markdown::bind_file_links_with(row, context, |path| {
+            self.path_cache.lookup_or_queue(path, now)
+        });
+    }
+
+    fn flush_path_probes(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if self.hold_probes {
+            return;
+        }
+        if !self.path_cache.has_queued() {
+            return;
+        }
+        let batch = self.path_cache.take_pending_batch();
+        if batch.is_empty() {
+            return;
+        }
+        let epoch = self.path_probe_epoch;
+        let task = cx.background_executor().spawn(async move {
+            batch
+                .into_iter()
+                .map(|(key, raw)| (key, std::path::Path::new(&raw).is_file()))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let results = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.finish_path_probes(epoch, results, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn finish_path_probes(
+        &mut self,
+        epoch: u64,
+        results: Vec<(String, bool)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.path_probe_epoch != epoch {
+            return;
+        }
+        let (existed, missing) = self.path_cache.apply_results(results, Instant::now());
+        self.markdown_cache.resolve_probed_paths(&existed, &missing);
+        if !existed.is_empty() {
+            cx.notify();
+        }
+        self.flush_path_probes(cx);
+    }
+
     fn update_jump(&mut self, cx: &mut Context<Self>) {
         let show =
             !self.list.is_following_tail() && self.list.max_offset_for_scrollbar().y > px(1.);
@@ -6299,6 +6505,8 @@ impl TranscriptView {
     }
 }
 impl gpui::EventEmitter<ResponseRequest> for TranscriptView {}
+pub(crate) struct ReplyDisplayed(pub String);
+impl gpui::EventEmitter<ReplyDisplayed> for TranscriptView {}
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.perf_scroll(window, cx);
@@ -6323,7 +6531,9 @@ impl Render for TranscriptView {
         if self.window_activation.is_none() {
             self.window_activation =
                 Some(cx.observe_window_activation(window, |this, window, cx| {
-                    if !window.is_window_active() && this.selection.stop_drag() {
+                    if (window.is_window_active() && this.pending_read.is_some())
+                        || (!window.is_window_active() && this.selection.stop_drag())
+                    {
                         cx.notify();
                     }
                 }));
@@ -6335,7 +6545,10 @@ impl Render for TranscriptView {
             reveal.fades.advance(self.frame_now);
         }
         let roots = self.file_link_roots();
-        self.markdown_cache.begin_frame(&roots, &self.search_match);
+        if self.markdown_cache.begin_frame(&roots, &self.search_match) {
+            self.path_probe_epoch = self.path_probe_epoch.wrapping_add(1);
+            self.path_cache.clear();
+        }
         self.begin_measurements(window, cx);
         if !self.scroll_bound {
             self.scroll_bound = true;
@@ -6463,6 +6676,7 @@ impl Render for TranscriptView {
                 canvas(
                     move |_, _, cx| {
                         let _ = after.update(cx, |this, cx| {
+                            this.flush_path_probes(cx);
                             this.update_jump(cx);
                             this.update_outline(cx);
                             this.refresh_drag_selection();
@@ -6471,6 +6685,21 @@ impl Render for TranscriptView {
                     move |bounds, _, window, cx| {
                         paint_edge_fade(bounds, false, window);
                         selection::paint_drag_listener(&drag_view, window, cx);
+                        if let Some(id) =
+                            drag_view.read(cx).visible_reply(window).map(str::to_owned)
+                        {
+                            // A layout probe can run without being painted. Signal
+                            // only after this frame actually drew the answer.
+                            let view = drag_view.downgrade();
+                            cx.defer(move |cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    if this.pending_read.as_deref() == Some(&id) {
+                                        this.pending_read = None;
+                                        cx.emit(ReplyDisplayed(id));
+                                    }
+                                });
+                            });
+                        }
                     },
                 )
                 .absolute()
@@ -6721,6 +6950,101 @@ mod scroll_tests {
         view.prompt_rise = None;
         view.motions.clear();
         view.rebuild(0, cx);
+    }
+
+    #[gpui::test]
+    fn reply_receipts_require_the_rendered_tail_and_the_matching_reply(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(720.), px(520.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|_| TranscriptView::new()),
+            )
+            .unwrap()
+        });
+        let paint = |cx: &mut TestAppContext| {
+            for _ in 0..3 {
+                window.update(cx, |_, _, cx| cx.notify()).unwrap();
+                cx.refresh().unwrap();
+                cx.run_until_parked();
+            }
+        };
+        window
+            .update(cx, |view, w, cx| {
+                w.activate_window();
+                view.visible(true, cx);
+                view.patch(
+                    0,
+                    vec![
+                        row("user", "Ask"),
+                        row("assistant", &"Long reply.\n\n".repeat(100)),
+                    ],
+                    cx,
+                );
+                view.record_reply(1, "first".into());
+                view.await_visible_reply(Some("second".into()), cx);
+                settle(view, cx);
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.pending_read.as_deref(), Some("second"));
+                view.list.pause_following_tail();
+                view.list.scroll_to(gpui::ListOffset {
+                    item_ix: 0,
+                    offset_in_item: px(0.),
+                });
+                view.record_reply(1, "second".into());
+                cx.notify();
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.pending_read.as_deref(), Some("second"));
+                view.visible(false, cx);
+                view.jump_to_bottom(cx);
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.pending_read.as_deref(), Some("second"));
+                view.visible(true, cx);
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, w, _| {
+                assert!(w.is_window_active());
+                assert_eq!(
+                    view.pending_read,
+                    None,
+                    "visible {:?}, tail {}, viewport {:?}, last rows {:?}",
+                    view.visible_reply(w),
+                    view.list.is_following_tail(),
+                    view.viewport,
+                    view.rows
+                        .iter()
+                        .enumerate()
+                        .rev()
+                        .take(4)
+                        .map(|(ix, row)| (
+                            ix,
+                            view.messages.get(row.message).map(|m| (&m.role, m.turn)),
+                            view.list.bounds_for_item(ix)
+                        ))
+                        .collect::<Vec<_>>()
+                );
+            })
+            .unwrap();
     }
 
     #[gpui::test]
@@ -8484,5 +8808,246 @@ mod scroll_tests {
             *saved_notes.borrow(),
             vec![(1, "First part and rest.".to_owned(), false)]
         );
+    }
+
+    #[gpui::test]
+    #[ignore = "manual process memory sample, run alone with --ignored --nocapture"]
+    fn transcript_cache_pressure(cx: &mut TestAppContext) {
+        for round in 1..=3 {
+            eprintln!("round={round}");
+            let views: Vec<_> = (0..12).map(|_| cx.new(|_| TranscriptView::new())).collect();
+            eprintln!("empty {}", crate::memory_log::snapshot_line());
+            let mut totals = (0, 0);
+            for (ix, view) in views.iter().enumerate() {
+                view.update(cx, |v, _| {
+                    let context = Arc::new(crate::file_editor::FileContext::new("/project"));
+                    let now = Instant::now();
+                    for i in 0..128 {
+                        let source = Arc::new(
+                            markdown::rows(&crate::markdown_model::Block::Paragraph {
+                                runs: vec![crate::markdown_model::InlineRun {
+                                    text: format!("{ix}-{i} {}", "many words ".repeat(150)),
+                                    style: Default::default(),
+                                }],
+                            })
+                            .remove(0),
+                        );
+                        v.markdown_cache.get_in(
+                            (i, 0),
+                            &source,
+                            context.clone(),
+                            &mut v.path_cache,
+                            now,
+                        );
+                    }
+                    for i in 0..4096 {
+                        v.path_cache.lookup_or_queue(
+                            &format!("/project/session-{ix}/src/module-{i}/file.rs"),
+                            now,
+                        );
+                    }
+                    while v.path_cache.has_queued() {
+                        let batch = v.path_cache.take_pending_batch();
+                        v.path_cache.apply_results(
+                            batch.into_iter().map(|(key, _)| (key, false)).collect(),
+                            now,
+                        );
+                    }
+                    assert_eq!(v.path_cache.len(), 4096);
+                    totals.0 += v.markdown_cache.retained_bytes();
+                    totals.1 += v.path_cache.retained_bytes();
+                });
+                if matches!(ix, 0 | 5 | 11) {
+                    eprintln!(
+                        "views={} bytes={totals:?} {}",
+                        ix + 1,
+                        crate::memory_log::snapshot_line()
+                    );
+                }
+            }
+            for view in &views {
+                view.update(cx, |v, cx| {
+                    v.visible(false, cx);
+                    assert!(v.suspend_history(cx));
+                    assert_eq!(
+                        v.markdown_cache.retained_bytes() + v.path_cache.retained_bytes(),
+                        0
+                    );
+                });
+            }
+            eprintln!("suspended {}", crate::memory_log::snapshot_line());
+            drop(views);
+            cx.run_until_parked();
+            eprintln!("dropped {}", crate::memory_log::snapshot_line());
+        }
+    }
+
+    #[gpui::test]
+    fn transcript_async_path_probe_promotes_existing_bare_chip_and_resets_on_base_change(
+        cx: &mut TestAppContext,
+    ) {
+        let root = std::env::temp_dir().join(format!(
+            "natsu-transcript-async-probe-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir_a = root.join("a");
+        let dir_b = root.join("b");
+        std::fs::create_dir_all(&dir_a).unwrap();
+        std::fs::create_dir_all(&dir_b).unwrap();
+        std::fs::write(dir_b.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+
+        let bases = vec![
+            dir_a.to_string_lossy().into_owned(),
+            dir_b.to_string_lossy().into_owned(),
+        ];
+        let bases_for_view = bases.clone();
+        let base_a = dir_a.to_string_lossy().into_owned();
+        let view_slot: std::rc::Rc<std::cell::RefCell<Option<Entity<TranscriptView>>>> =
+            Default::default();
+        let view_slot_init = view_slot.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(900.), px(600.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    let view = cx.new(|cx| {
+                        let mut view = TranscriptView::new();
+                        view.hold_probes = true;
+                        view.file_link_base = Some(base_a);
+                        view.file_link_bases = bases_for_view;
+                        view.patch(
+                            0,
+                            vec![
+                                row("user", "Check files"),
+                                row("assistant", "Inspect `Cargo.toml` and `missing.rs`."),
+                            ],
+                            cx,
+                        );
+                        view.streaming(false, cx);
+                        view
+                    });
+                    *view_slot_init.borrow_mut() = Some(view.clone());
+                    view
+                },
+            )
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        let view = view_slot.borrow().clone().unwrap();
+        // Keep the first batch outstanding while the reply grows beyond
+        // the viewport. Long user prompts would fold instead of scrolling.
+        view.update(visual, |view, cx| {
+            assert!(view.path_cache.has_queued());
+            let text = format!(
+                "{}Inspect `Cargo.toml` and `missing.rs`.",
+                "A paragraph of streamed reply text.\n\n".repeat(80)
+            );
+            view.patch(1, vec![row("assistant", &text)], cx);
+            settle(view, cx);
+        });
+        visual.run_until_parked();
+        let before = visual.debug_bounds("rich-code-1").expect("pending chip");
+        let top = view.update(visual, |view, cx| {
+            assert!(view.path_cache.has_queued());
+            assert!(view.select_substring_for_test("Cargo.toml and missing.rs", cx));
+            assert!(view.list.max_offset_for_scrollbar().y > px(1.));
+            view.list.logical_scroll_top()
+        });
+        visual.run_until_parked();
+        view.update(visual, |view, cx| {
+            view.hold_probes = false;
+            view.flush_path_probes(cx);
+        });
+        visual.run_until_parked();
+        assert_eq!(visual.debug_bounds("rich-code-1").unwrap(), before);
+        window
+            .update(visual, |view, window, cx| {
+                let after = view.list.logical_scroll_top();
+                assert_eq!(after.item_ix, top.item_ix);
+                assert_eq!(after.offset_in_item, top.offset_in_item);
+                view.copy_selection(&crate::input::Copy, window, cx);
+                assert_eq!(
+                    cx.read_from_clipboard().unwrap().text().as_deref(),
+                    Some("Cargo.toml and missing.rs")
+                );
+            })
+            .unwrap();
+        let old_epoch = view.update(visual, |view, cx| {
+            // After background probes complete and redraw runs, Cargo.toml is cached and bound
+            // with multi-root confirm=true, while missing.rs stays unlinked.
+            let md_row = view
+                .rows
+                .iter()
+                .rev()
+                .find_map(|r| match &r.body {
+                    Body::Markdown(md) => {
+                        let msg = &view.messages[r.message];
+                        Some((r.key, md.clone(), msg.turn, msg.start))
+                    }
+                    _ => None,
+                })
+                .expect("assistant markdown row");
+            let context = view.reply_context(md_row.2, md_row.3);
+            let prepared = view.markdown_cache.get_in(
+                md_row.0,
+                &md_row.1,
+                context,
+                &mut view.path_cache,
+                view.frame_now,
+            );
+            let markdown::Part::Text { runs, .. } = &prepared.row.part else {
+                panic!("expected text runs")
+            };
+            let cargo = runs
+                .iter()
+                .find(|r| r.text == "Cargo.toml")
+                .expect("Cargo.toml run");
+            let link = cargo.style.file.as_ref().expect("Cargo.toml linked");
+            assert_eq!(link.choices.len(), 1);
+            assert!(link.confirm && link.single().is_none());
+
+            let missing = runs
+                .iter()
+                .find(|r| r.text == "missing.rs")
+                .expect("missing.rs run");
+            assert_eq!(missing.style.link, None);
+
+            // Changing bases bumps path_probe_epoch and clears path_cache on next begin_frame.
+            let epoch_before = view.path_probe_epoch;
+            view.file_link_bases = vec![dir_a.to_string_lossy().into_owned()];
+            cx.notify();
+            assert_eq!(view.path_probe_epoch, epoch_before);
+            epoch_before
+        });
+        visual.run_until_parked();
+        view.update(visual, |view, cx| {
+            assert_ne!(view.path_probe_epoch, old_epoch);
+            let epoch = view.path_probe_epoch;
+            view.replace_history(vec![row("assistant", "Replacement")], cx);
+            let now = Instant::now();
+            let raw = "C:/project/Cargo.toml";
+            view.path_cache.lookup_or_queue(raw, now);
+            let batch = view.path_cache.take_pending_batch();
+            view.finish_path_probes(epoch, vec![(batch[0].0.clone(), true)], cx);
+            assert_eq!(view.path_cache.len(), 0);
+            view.finish_path_probes(view.path_probe_epoch, vec![(batch[0].0.clone(), false)], cx);
+            assert_eq!(
+                view.path_cache.lookup_or_queue(raw, now),
+                markdown::PathExistence::Missing
+            );
+        });
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -322,6 +322,22 @@ pub(crate) const BINDINGS: &[Binding] = &[
         fixed: false,
     },
     Binding {
+        command: "Terminal: Move Focus Out",
+        keys: "⌃⇧F6",
+        when: "Terminal focused",
+        fixed: false,
+    },
+    Binding {
+        command: "Editor: Toggle Tab Moves Focus",
+        keys: if cfg!(target_os = "macos") {
+            "⌃⇧M"
+        } else {
+            "⌃M"
+        },
+        when: "Code editor focused",
+        fixed: false,
+    },
+    Binding {
         command: "Editor: Find",
         keys: "⌘F",
         when: "editorFocus",

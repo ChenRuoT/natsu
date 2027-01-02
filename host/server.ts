@@ -69,6 +69,7 @@ import {
   hostGitAction,
   hostGitIndex,
   indexHostFiles,
+  invalidateHostFilePaths,
   listHostFiles,
   readHostFile,
   searchHostContent,
@@ -401,6 +402,7 @@ export function createHostServer(
                 "attachments.upload",
                 "attachments.read",
                 "sessions.draft",
+                "sessions.multiDraft",
                 "sessions.plan",
                 ...(mobile?.admin ? ["mobile.access"] : []),
               ],
@@ -444,6 +446,17 @@ export function createHostServer(
                   ? session.cwd
                   : undefined,
             }));
+            break;
+          }
+          case "sessions.markRead": {
+            const sessionId = String(params.sessionId ?? "");
+            const current = engine.store.session(sessionId);
+            if (current.projectId !== params.projectId)
+              throw new Error("Session belongs to another project");
+            const replyId = params.replyId;
+            if (typeof replyId !== "string" || !replyId || replyId.length > 256)
+              throw new Error("Missing reply identity");
+            result = { changed: engine.markReplyRead(sessionId, replyId) };
             break;
           }
           case "sessions.update": {
@@ -599,6 +612,7 @@ export function createHostServer(
               switchHostBranch(cwd, params.branch, params.remote),
             );
             branchCache.invalidate(cwd);
+            invalidateHostFilePaths(cwd);
             break;
           }
           case "git.createBranch": {
@@ -610,6 +624,7 @@ export function createHostServer(
               createHostBranch(cwd, params.branch),
             );
             branchCache.invalidate(cwd);
+            invalidateHostFilePaths(cwd);
             break;
           }
           case "git.worktrees": {
@@ -634,8 +649,9 @@ export function createHostServer(
               ),
             );
             result = created;
-            workspace.invalidateRoots();
             branchCache.invalidate(created.path);
+            invalidateHostFilePaths(created.path);
+            invalidateHostFilePaths(cwd);
             break;
           }
           case "files.read": {
@@ -664,6 +680,7 @@ export function createHostServer(
             );
             result = await indexHostFiles(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
+              params.refresh === true,
             );
             break;
           }
@@ -677,9 +694,10 @@ export function createHostServer(
               !Array.isArray(params.args) &&
               typeof (params.args as Record<string, unknown>).cwd === "string"
             ) {
-              branchCache.invalidate(
-                (params.args as Record<string, unknown>).cwd as string,
-              );
+              const targetCwd = (params.args as Record<string, unknown>)
+                .cwd as string;
+              branchCache.invalidate(targetCwd);
+              invalidateHostFilePaths(targetCwd);
             }
             break;
           case "files.search": {
@@ -689,6 +707,7 @@ export function createHostServer(
             result = await searchHostFiles(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
               params.query,
+              params.refresh === true,
             );
             break;
           }

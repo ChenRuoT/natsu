@@ -38,6 +38,9 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
+
+import { useAndroidKeyboardWindow, type KeyboardCover } from "./androidKeyboard";
 
 import { CircleButton } from "@/ui/CircleButton";
 import { GradualBlur } from "@/ui/GradualBlur";
@@ -54,7 +57,7 @@ import {
 import { GlassBlurTarget, GlassPresence, LiquidView } from "@/ui/LiquidView";
 import { DitherLoading } from "@/ui/DitherLoading";
 import { useDrawerActions, useSceneSwapping, useSceneSwitching } from "@/ui/ScenePager";
-import { UnreadDot, useAnyUnreadMono } from "@/features/workspace/UnreadDot";
+import { UnreadDot, useAnyUnread } from "@/features/workspace/UnreadDot";
 import { useT } from "@/i18n/i18n";
 import { themedStyles, useColors } from "@/ui/theme";
 
@@ -64,7 +67,8 @@ export const HEADER_HEIGHT = 44;
  *  header sits there too. */
 export const HEADER_GAP = 0;
 /** The scroll-to-end button above the composer. */
-const JUMP = 36;
+const JUMP = Platform.OS === "android" ? 44 : 36;
+const JUMP_GAP = 10;
 /** Gap between the composer and the keyboard while it is open. */
 const KEYBOARD_GAP = 8;
 /** How far past the header and composer the blur keeps fading. Content rests
@@ -89,6 +93,8 @@ export const COMPOSER_FADE = FADE;
 type SessionLayout = {
   /** Space taken by the floating header and its blur; content pads its top by this. */
   top: number;
+  /** Android places the status line just beyond its shorter header fade. */
+  notice?: { top: number; fade: number; setHeight: (height: number) => void };
   /** The tighter top for list pages (Changes, Files), whose first row has room above its text. */
   pageTop: number;
   /** Space taken by the composer at its resting height, the safe area and the blur. */
@@ -100,6 +106,8 @@ type SessionLayout = {
   dockBottom: number;
   /** How much less than the keyboard height the composer travels; KeyboardChatScrollView `offset`. */
   keyboardOffset: number;
+  /** Actual lift of the Android composer. Does not add a second keyboard inset. */
+  keyboardCover?: KeyboardCover;
   /** Extra height while the composer grows past one line; KeyboardChatScrollView `extraContentPadding`. */
   extraContentPadding: SharedValue<number> | undefined;
   /** Latest measured growth, for native transcripts to adjust their own inset. */
@@ -147,7 +155,7 @@ export function PageBottomBlur() {
   const colors = useColors();
   const { bareBottom } = use(SessionLayoutContext);
   return (
-    <GradualBlur edge="bottom" height={bareBottom} color={colors.background} />
+    <GradualBlur edge="bottom" height={bareBottom} fadeHeight={PAGE_FADE} color={colors.background} />
   );
 }
 
@@ -303,7 +311,27 @@ export function SessionScreen({
       dockStyle,
     ],
   );
-  return children;
+  return Platform.OS === "android"
+    ? <AndroidSessionInsets>{children}</AndroidSessionInsets>
+    : children;
+}
+
+// A route can stay mounted beneath another. Measure its notice locally so
+// a retry in a covered chat cannot move the visible one's first row.
+function AndroidSessionInsets({ children }: { children: ReactNode }) {
+  const layout = useSessionLayout();
+  const [height, setHeight] = useState(0);
+  const value = useMemo(() => {
+    // The Android fade stops 20 points before the usual transcript inset.
+    // One checking line fits there without moving text on confirmation.
+    const top = Math.max(0, layout.top - TOP_FADE);
+    return {
+      ...layout,
+      notice: { top, fade: FADE, setHeight },
+      top: Math.max(layout.top, top + Math.ceil(height)),
+    };
+  }, [layout, height]);
+  return <SessionLayoutContext value={value}>{children}</SessionLayoutContext>;
 }
 
 // Persistent frame around every main-pane screen, mounted once in the root
@@ -455,7 +483,7 @@ export function SessionFrame({
   // The menu button opens the drawer of projects and monos.
   const drawer = useDrawerActions();
   // Dotted while a mono has a reply the user hasn't seen.
-  const unread = useAnyUnreadMono();
+  const unread = useAnyUnread();
   const insets = useSafeAreaInsets();
   const extraContentPadding = useSharedValue(0);
   const restingHeight = useRef<number | null>(null);
@@ -497,23 +525,38 @@ export function SessionFrame({
   const onBlurTargetLayout = useCallback(() => {
     if (blurTarget.current) setBlurTargetReady(true);
   }, []);
-  const headerBottom = headerTop + HEADER_HEIGHT + 8;
-  // Android's workspace menu is a React Native control with its own padding
-  // and font metrics. Let it lay out fully rather than squeezing it into the
-  // compact iOS line height, and reserve that same room for page content.
-  const measureBelow = native && Platform.OS === "android";
+  const [headerHeight, setHeaderHeight] = useState(HEADER_HEIGHT);
+  const onHeaderLayout = useCallback((event: LayoutChangeEvent) => {
+    const next = Math.max(HEADER_HEIGHT, Math.ceil(event.nativeEvent.layout.height));
+    setHeaderHeight((prev) => (prev === next ? prev : next));
+  }, []);
+  const headerBottom = headerTop + headerHeight + 8;
   const [belowHeight, setBelowHeight] = useState(BELOW_HEIGHT);
+  const onBelowLayout = useCallback((event: LayoutChangeEvent) => {
+    const next = Math.max(BELOW_HEIGHT, Math.ceil(event.nativeEvent.layout.height));
+    setBelowHeight((prev) => (prev === next ? prev : next));
+  }, []);
   const hasBelow = !!chrome?.below;
   // Where the frame above the content ends: the header, and the line under it if any.
   const belowTop = (native ? nativeHeaderHeight : headerBottom) + BELOW_GAP;
   const frameBottom = hasBelow
-    ? belowTop + (measureBelow ? belowHeight : BELOW_HEIGHT)
+    ? belowTop + belowHeight
     : native
       ? nativeHeaderHeight
       : headerBottom;
   const composerBottom = Math.max(insets.bottom, 12);
   const keyboardOffset = composerBottom - KEYBOARD_GAP;
-  const keyboardLift = useKeyboardLift(keyboardOffset);
+  const routeKey = useSceneKey();
+  const [keyboardCover, setKeyboardCover] = useState<KeyboardCover>({ lift: 0, measuring: false });
+  const reportCover = useCallback((value: number | null) => {
+    setKeyboardCover(previous => {
+      const lift = value ?? previous.lift;
+      const measuring = value === null;
+      return previous.lift === lift && previous.measuring === measuring ? previous : { lift, measuring };
+    });
+  }, []);
+  const composerRoute = !covered && chrome?.composer && headerPath === routeKey ? routeKey : null;
+  const keyboardLift = useKeyboardLift(keyboardOffset, undefined, composerRoute, reportCover);
   const contentBottom = chrome?.composer
     ? composerHeight + composerBottom + FADE
     : composerBottom;
@@ -531,6 +574,7 @@ export function SessionFrame({
       bareBottom: composerBottom + PAGE_FADE,
       dockBottom: composerBottom,
       keyboardOffset,
+      keyboardCover,
       extraContentPadding,
       composerGrowth,
       settled,
@@ -540,6 +584,7 @@ export function SessionFrame({
       contentBottom,
       composerBottom,
       keyboardOffset,
+      keyboardCover,
       extraContentPadding,
       composerGrowth,
       settled,
@@ -600,7 +645,7 @@ export function SessionFrame({
             {covered ? null : (
               <GradualBlur
                 edge="top"
-                height={frameBottom + TOP_FADE}
+                height={frameBottom + (Platform.OS === "android" ? FADE : TOP_FADE)}
                 color={colors.background}
               />
             )}
@@ -609,12 +654,9 @@ export function SessionFrame({
                 header has its height, so it doesn't show at the top first. */}
             {native && chrome?.below ? (
               <View
-                onLayout={measureBelow ? (event) => {
-                  setBelowHeight(Math.ceil(event.nativeEvent.layout.height));
-                } : undefined}
+                onLayout={onBelowLayout}
                 style={[
                   styles.below,
-                  measureBelow && { height: undefined, minHeight: BELOW_HEIGHT },
                   { top: belowTop },
                   nativeHeaderHeight === 0 && styles.unplaced,
                 ]}
@@ -634,13 +676,17 @@ export function SessionFrame({
                       incoming={layer.incoming}
                       started={started}
                       still={layer.still}
+                      onLayout={layer.incoming ? onBelowLayout : undefined}
                       style={[styles.below, { top: belowTop }]}
                     >
                       {layer.chrome.below}
                     </HeaderPiece>
                   ) : null,
               )}
-              <View style={[styles.header, { top: headerTop }]}>
+              <View
+                style={[styles.header, { top: headerTop }]}
+                onLayout={onHeaderLayout}
+              >
                 <View>
                   <CircleButton
                     icon="sidebar"
@@ -699,10 +745,15 @@ export function SessionFrame({
               ]}
             >
               {/* Its own view, since its lift and a screen's dockStyle each set a transform. */}
-              <Animated.View style={keyboardLift}>
+              {/* Include the jump control in the Android accessibility bounds.
+                  The empty space around it must still scroll the transcript. */}
+              <Animated.View
+                pointerEvents={Platform.OS === "android" ? "box-none" : "auto"}
+                style={[keyboardLift, Platform.OS === "android" && hasJumpTarget && styles.jumpSpace]}
+              >
                 <GradualBlur
                   edge="bottom"
-                  height={composerHeight + composerBottom + FADE}
+                  height={contentBottom + (Platform.OS === "android" ? composerGrowth : 0)}
                   color={colors.background}
                 />
                 <View style={{ paddingBottom: composerBottom }}>
@@ -720,7 +771,7 @@ export function SessionFrame({
                   <Animated.View
                     style={[
                       styles.jump,
-                      { bottom: composerHeight + composerBottom + 10 },
+                      { bottom: composerHeight + composerBottom + JUMP_GAP },
                       jumpStyle,
                     ]}
                   >
@@ -754,7 +805,10 @@ export function SessionFrame({
  * `onInteractive` follows a drag. `offset` is how much less than the keyboard
  * height to rise, as KeyboardStickyView's `offset.opened`.
  */
-export function useKeyboardLift(offset: number, owner?: RefObject<TextInput | null>) {
+export function useKeyboardLift(
+  offset: number, owner?: RefObject<TextInput | null>, scene?: string | null,
+  report?: (value: number | null) => void,
+) {
   const height = useSharedValue(0);
   const progress = useSharedValue(0);
   // With an owner, only the keyboard raised for it. A Mono's chat popped
@@ -767,6 +821,10 @@ export function useKeyboardLift(offset: number, owner?: RefObject<TextInput | nu
     if (owner) ownerTag.set(findNodeHandle(owner.current) ?? -1);
   }, [owner, ownerTag]);
   const settledHeight = useSharedValue(-1);
+  const motion = useSharedValue(0);
+  const reconcile = useAndroidKeyboardWindow(
+    COMPOSER_INPUT_ID, scene, owner, offset, motion, height, progress, settledHeight, ownerTag, owned, report,
+  );
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     // Rotation can finish without movement events, or with a late animation
@@ -786,6 +844,7 @@ export function useKeyboardLift(offset: number, owner?: RefObject<TextInput | nu
   }, [height, progress, settledHeight, owned]);
   const follow = (e: { height: number; progress: number }) => {
     "worklet";
+    if (Platform.OS === "android") motion.set(motion.get() + 1);
     if (!owned.get()) return;
     height.set(e.height);
     progress.set(e.progress);
@@ -796,6 +855,11 @@ export function useKeyboardLift(offset: number, owner?: RefObject<TextInput | nu
         "worklet";
         // Until this transition's frame arrives, onEnd has nothing settled.
         settledHeight.set(-1);
+        if (Platform.OS === "android") {
+          motion.set(motion.get() + 1);
+          if (ownerTag.get() === -1) owned.set(true);
+          scheduleOnRN(reconcile, 360);
+        }
         if (ownerTag.get() !== -1 && e.progress === 1) owned.set(e.target === ownerTag.get());
       },
       onMove: follow,
@@ -803,11 +867,12 @@ export function useKeyboardLift(offset: number, owner?: RefObject<TextInput | nu
       onEnd: (event) => {
         "worklet";
         const settled = settledHeight.get();
-        if (Platform.OS === "ios" && settled >= 0) {
+        if (settled >= 0) {
           follow({ height: settled, progress: settled > 0 ? 1 : 0 });
         } else {
           follow(event);
         }
+        if (Platform.OS === "android") scheduleOnRN(reconcile, 32);
       },
     },
     [],
@@ -835,6 +900,7 @@ function HeaderPiece({
   started,
   still = false,
   glass = false,
+  onLayout,
   style,
   children,
 }: {
@@ -846,6 +912,7 @@ function HeaderPiece({
   /** The same on both routes, so it stays as it is. */
   still?: boolean;
   glass?: boolean;
+  onLayout?: (event: LayoutChangeEvent) => void;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
@@ -867,6 +934,7 @@ function HeaderPiece({
   return (
     <GlassPresence value={presence}>
       <View
+        onLayout={onLayout}
         pointerEvents={incoming ? "box-none" : "none"}
         style={[style, waiting && (glass ? styles.waitingGlass : styles.waiting)]}
       >
@@ -974,7 +1042,7 @@ const useStyles = themedStyles((colors) => ({
     position: "absolute",
     left: 0,
     right: 0,
-    height: BELOW_HEIGHT,
+    minHeight: BELOW_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
@@ -983,7 +1051,7 @@ const useStyles = themedStyles((colors) => ({
     position: "absolute",
     left: 0,
     right: 0,
-    height: HEADER_HEIGHT,
+    minHeight: HEADER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
@@ -1030,7 +1098,7 @@ const useStyles = themedStyles((colors) => ({
   },
   pill: {
     gap: 10,
-    height: HEADER_HEIGHT,
+    minHeight: HEADER_HEIGHT,
     paddingLeft: 12,
     paddingRight: 18,
   },
@@ -1068,6 +1136,7 @@ const useStyles = themedStyles((colors) => ({
   unplaced: {
     opacity: 0,
   },
+  jumpSpace: { paddingTop: JUMP + JUMP_GAP },
   jump: {
     position: "absolute",
     alignSelf: "center",

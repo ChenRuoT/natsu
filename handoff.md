@@ -1,10 +1,28 @@
 # Project Handoff: Natsu (Multi-Agent CLI Workbench)
 
+For #591, use **Continue in Terminal** on an idle local Claude Code or Codex chat. Exit the CLI, then choose **Return to Natsu** from the original chat tab or composer menu. Closing a pane or restarting does not release control. The database retains the lease until the recorded PID has exited and the account, native ID and working directory match. An interrupted launch with no recorded PID requires manual investigation. No command is replayed on restart. Use a directly executable CLI (on Windows an .exe). The CLI uses its own permission settings. Plan and read-only sessions are blocked. Codex requires `resume --no-daemon` so the TUI cannot leave its writer in the shared app server. A held Codex thread lock prevents switching. Editing a sent message is unavailable after return because rewinding could remove turns only the CLI knows about.
+
+The temporary preview shows appended user and assistant text only. It does not import turns, tool activity, attachments or usage into chat history. Changed prefixes, incomplete records and deltas over 1 MiB cannot be previewed. Check the native log for full history. **Fork to Terminal** uses the latest verified Codex reply and shares files. Claude forks must first obtain an independent native ID through a successful send in Natsu. Exercise the terminal_control and continue_in_terminal tests with isolated accounts.
+
+Android [settings persistence](docs/android-mesh-sync.md#local-state-and-limits) scopes new-session defaults to a pairing. Exercise both a restored pairing and a different computer when changing the migration or retry path.
+
 **GPUI is the only desktop app.** The Tauri app was removed in December 2026, ahead of M5 sign-off; its last version is at the tag `tauri-final`. M5 acceptance is still open and there is no fallback app. See the [desktop policy](AGENTS.md#desktop-policy-gpui-only). Older sections below still describe work done while both apps existed.
+
 
 The [Windows dictation trial](docs/native/voice-prototype.md) for #257 is opt-in. Chat and Mono share `conversation/voice.rs` and reuse a single idle recognizer after finalization. The idle worker exits after ten minutes or under memory pressure. Test the provisional X-ASR engine with synthetic input in automation. Personal dictation, Windows device behavior and distribution remain open for owner review.
 
+The session draft list extends `/draft` (#502 discussion). The message bubble shows the latest draft. Expand Drafts above the composer to restore, send or discard by ID. Restoring over nonempty input saves that input first. Check a busy turn, an unavailable attachment, reopening a long session and sending one of multiple drafts. Test older hosts separately because they may clear their single draft on an ordinary send. A host with `sessions.multiDraft` keeps unselected drafts across sends and compaction. The GPUI tests use a loopback host fixture.
+
+[Android conversation loading and Mesh recovery](docs/android-mesh-sync.md) covers the [#517](https://github.com/ChenRuoT/natsu/issues/517) changes to mobile, GPUI and natsu-host. The phone reads a recent window while restoring its cache, verifies it against the visible conversation and can recover independently of the drawer. Record physical LAN and cellular Tailscale checks in the epic. Keep emulator timings separate from device acceptance.
+
+For [#551](https://github.com/ChenRuoT/natsu/issues/551), the [project read protocol](docs/android-mesh-sync.md#shared-project-read-progress) makes each execution owner responsible for shared read state. Test a background desktop, a phone reading older messages and a delayed receipt after another reply. Keep pending decisions discoverable independently of read progress.
+
+The [Android native build](mobile/README.md) supports Windows NDK wrappers and an optional single ABI. Use `npm --prefix mobile run native:android -- --abi arm64-v8a` or omit the ABI for the full build. The 64-bit Rust JNI library uses 16 KiB ELF alignment. Check the final APK on both page sizes because it also includes third-party libraries.
+
+
 The [Natsu issue roadmap](docs/native/issue-roadmap-2026-12-12.md) covers all 63 open issues as of 2026-12-20. PRs #151 and #152 closed #81 and #82. Keep their installed-app checks under #77. An isolated Rust probe reproduced the reversed Chinese cancel index in #141. Fix it first, then guard file discard (#142) and note deletion (#143). Use disposable data for UI tests. Discuss paired-client visual tabs (#150) before implementation. Hold PR #134 until onboarding persistence expectations and failing GPUI checks are resolved. Check PR #138 visually on Windows for #133 and verify #137 separately. PRs #123–#126 and #128 landed on main, closing #91, #119, #122, #76, #48, #49 and #73. Amadeus will verify #43. The owner confirmed #44 and partially tested #55. Close #44 next round and #55 after acceptance. Confirm Swarm proposal rendering (#121) and the scope of draft PRs #95–#97 before implementation proceeds. Hold #50, #57, #64 and #74.
+
+The GPUI file pane previews PDF, DOCX and binary Word 97–2003 DOC snapshots. See [document previews](docs/native/document-preview.md) for layout limits, worker isolation and manual checks. Run the `document_preview`, `image_lightbox`, `file_editor::`, `files::document::` and `image_annotation::` filters and the GPUI i18n coverage test. Cross-platform visual checks remain open.
 
 Start with the [Windows M5 upgrade checks](docs/native/verification.md). The app removes verified legacy credential hard links and keeps private Mono rollouts. File-backed login in an existing private home requires Windows file symlink permission. The isolated Codex CLI test covers saving file credentials. Interactive OAuth refresh and continuing a real Tauri Mono still need an upgrade run.
 
@@ -48,7 +66,7 @@ Scan the repository and map out the exact file paths responsible for:
 ### Step 2: Rebranding & Data Isolation Plan (In Progress on `feat/rebrand-natsu`)
 Rebranding and isolation executed on branch `feat/rebrand-natsu`:
 - **Product Name & Crates**: `Natsu` (`natsu-desktop`, `natsu` / `natsu_lib`), `Natsu Native` (`crates/natsu-core`, `crates/natsu-gpui`), `natsu-mobile-link` (`crates/mobile-link`, `mobile/modules/natsu-link`), `natsu-host`.
-- **Bundle Identifiers**: `com.chenruot.natsu` (Tauri), `com.chenruot.natsu.gpui` / `.mono-chat` / `.quick-composer` (GPUI), `com.chenruot.natsu-mobile` (Mobile).
+- **Bundle Identifiers**: `com.chenruot.natsu` (Tauri), `com.chenruot.natsu.gpui` / `.mono-chat` / `.quick-composer` (GPUI), `com.chenruot.natsu-mobile` (iOS), `com.chenruot.natsumobile` (Android).
 - **Data Directory & Protocol Isolation**: `com.chenruot.natsu/natsu.db`, `Natsu Development/natsu.db`, `~/.natsu-host`, `natsu.*` / `natsu:` `localStorage`, `NATSU_*` env vars, `natsuartifact:` / `natsu://pair` schemes, `natsu/*` worktrees, `refs/natsu/checkpoints/...`.
 - **License & README**: `LICENSE` preserves `Copyright (c) 2026 Nick` and appends `Copyright (c) 2026 ChenRuoT`; `README.md` replaced with Natsu overview and `hardbeat920/monocode` attribution.
 - **CI/CD Cleanup**: `native-release.yml` (`workflow_dispatch` only) is the only release workflow; `ci.yml` covers `host/`, `mobile/` and the phone link crates, `native.yml` the desktop. The Tauri jobs and `release.yml` were removed on 2026-12-25.

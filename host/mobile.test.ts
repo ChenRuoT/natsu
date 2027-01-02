@@ -15,8 +15,68 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const execProbes = vi.hoisted(() => ({
+  active: false,
+  gitCalls: [] as string[][],
+  ghCalls: [] as string[][],
+  readFiles: [] as string[],
+  ghStub: null as
+    | null
+    | ((args: string[]) => Promise<{ stdout: string; stderr: string }>),
+}));
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  const customSymbol = Symbol.for("nodejs.util.promisify.custom");
+  const record = (file: unknown, args: unknown) => {
+    if (!execProbes.active || !Array.isArray(args)) return;
+    if (file === "git") execProbes.gitCalls.push(args.map(String));
+    if (file === "gh") execProbes.ghCalls.push(args.map(String));
+  };
+  const custom = (
+    actual.execFile as unknown as Record<
+      symbol,
+      (...args: unknown[]) => unknown
+    >
+  )[customSymbol];
+  const execFile = Object.assign(
+    (...args: Parameters<typeof actual.execFile>) => {
+      record(args[0], args[1]);
+      return actual.execFile(...args);
+    },
+    {
+      [customSymbol]: (...args: unknown[]) => {
+        record(args[0], args[1]);
+        if (args[0] === "gh" && execProbes.ghStub && Array.isArray(args[1])) {
+          return execProbes.ghStub(args[1].map(String));
+        }
+        return custom(...args);
+      },
+    },
+  );
+  return { ...actual, execFile };
+});
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    readFile: ((...args: Parameters<typeof actual.readFile>) => {
+      if (execProbes.active && typeof args[0] === "string") {
+        execProbes.readFiles.push(args[0]);
+      }
+      return actual.readFile(...args);
+    }) as typeof actual.readFile,
+  };
+});
+
 import { HostEngine } from "./engine";
 import phone from "./fixtures/mobile-phone-identity.json";
+import {
+  createHostWorktree,
+  invalidateHostWorktreeCache,
+} from "./git-worktrees";
 import {
   fingerprint,
   HostMobile,
@@ -27,8 +87,10 @@ import { HostMobileAdmin } from "./mobile-admin";
 import { parseAddress } from "./mobile-link";
 import { lanCandidates, readTailscale } from "./mobile-network";
 import { MobilePush, type PushMessage } from "./mobile-push";
+import { invalidateHostPrCache } from "./pr-status";
 import type { HostProvider } from "./providers";
 import { createHostServer } from "./server";
+import type { Block } from "./shared/features/sessions/model/session";
 import { approvalRequest } from "./shared/integrations/harness/core/approvalRequest";
 import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
@@ -36,6 +98,13 @@ import * as workspace from "./workspace";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
+  execProbes.active = false;
+  execProbes.gitCalls = [];
+  execProbes.ghCalls = [];
+  execProbes.readFiles = [];
+  execProbes.ghStub = null;
+  invalidateHostPrCache();
+  invalidateHostWorktreeCache();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -261,6 +330,44 @@ describe("direct phone pairing", () => {
 });
 
 describe("what a directly paired phone reads", () => {
+  it("keeps active sessions visible without exposing drafts as phone turns or titles", async () => {
+    const { mobile, engine, session, turns } = await setup();
+    const { peer } = await pair(mobile);
+    await engine.command({
+      type: "draft",
+      commandId: "one",
+      sessionId: session,
+      text: "private draft",
+    });
+    expect(await mobile.request(peer, call("workspace.list"))).toMatchObject({
+      sessions: [],
+    });
+    await engine.command({
+      type: "send",
+      commandId: "sent",
+      sessionId: session,
+      text: "Visible turn",
+    });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    await engine.command({
+      type: "draft",
+      commandId: "two",
+      sessionId: session,
+      text: "another private draft",
+    });
+    const workspace = await mobile.request(peer, call("workspace.list"));
+    expect(workspace).toMatchObject({
+      sessions: [{ id: session, busy: true }],
+    });
+    const read = await mobile.request(
+      peer,
+      call("conversation.read", { conversationId: session }),
+    );
+    expect(read).toMatchObject({ messages: [{ text: "Visible turn" }] });
+    expect(JSON.stringify([read, workspace])).not.toContain("private draft");
+    turns[0].finish();
+  });
+
   it("lists the host's projects and sessions in the phone's shapes", async () => {
     const { mobile, engine, project, session, turns } = await setup();
     const { peer } = await pair(mobile);
@@ -281,6 +388,12 @@ describe("what a directly paired phone reads", () => {
         engine.store.session(session).session.blocks.some((b) => b.approval),
       ).toBe(true),
     );
+    await engine.command({
+      type: "draft",
+      commandId: "while-waiting",
+      sessionId: session,
+      text: "Remember this",
+    });
     const workspace = (await mobile.request(peer, call("workspace.list"))) as {
       projects: object[];
       sessions: object[];
@@ -329,6 +442,7 @@ describe("what a directly paired phone reads", () => {
     const { mobile, engine, store, project, session, turns, directory } =
       await setup();
     const { peer } = await pair(mobile);
+    mkdirSync(join(directory, "other-project"));
     const otherProject = store.addProject(
       join(directory, "other-project"),
       "Other",
@@ -397,14 +511,19 @@ describe("what a directly paired phone reads", () => {
     const sessionSpy = vi.spyOn(store, "session");
     const allSummariesSpy = vi.spyOn(store, "allSummaries");
     const summariesSpy = vi.spyOn(store, "summaries");
+    const recentWorkspaceSpy = vi.spyOn(store, "recentWorkspaceSummaries");
+    const sessionPageSpy = vi.spyOn(store, "sessionPageSummaries");
     const projectsSpy = vi.spyOn(store, "projects");
 
     const workspace = (await mobile.request(peer, call("workspace.list"))) as {
       sessions: Array<{ id: string; projectId: string; waiting?: string }>;
     };
     expect(sessionSpy).not.toHaveBeenCalled();
-    expect(allSummariesSpy).toHaveBeenCalledTimes(1);
+    expect(allSummariesSpy).not.toHaveBeenCalled();
     expect(summariesSpy).not.toHaveBeenCalled();
+    expect(recentWorkspaceSpy).toHaveBeenCalledTimes(1);
+    expect(recentWorkspaceSpy).toHaveBeenCalledWith(20);
+    expect(sessionPageSpy).not.toHaveBeenCalled();
     expect(workspace.sessions.find((s) => s.id === session)?.waiting).toBe(
       "approval",
     );
@@ -418,6 +537,8 @@ describe("what a directly paired phone reads", () => {
     sessionSpy.mockClear();
     allSummariesSpy.mockClear();
     summariesSpy.mockClear();
+    recentWorkspaceSpy.mockClear();
+    sessionPageSpy.mockClear();
     projectsSpy.mockClear();
 
     const firstPage = (await mobile.request(
@@ -429,9 +550,14 @@ describe("what a directly paired phone reads", () => {
     };
     expect(sessionSpy).not.toHaveBeenCalled();
     expect(allSummariesSpy).not.toHaveBeenCalled();
+    expect(summariesSpy).not.toHaveBeenCalled();
+    expect(recentWorkspaceSpy).not.toHaveBeenCalled();
     expect(projectsSpy).not.toHaveBeenCalled();
-    expect(summariesSpy).toHaveBeenCalledTimes(1);
-    expect(summariesSpy).toHaveBeenCalledWith(project.id);
+    expect(sessionPageSpy).toHaveBeenCalledTimes(1);
+    expect(sessionPageSpy).toHaveBeenCalledWith(
+      project.id,
+      expect.objectContaining({ offset: 0, limit: 1, since: 0 }),
+    );
     expect(firstPage.sessions).toHaveLength(1);
     expect(firstPage.sessions[0]).toMatchObject({
       id: questionSession,
@@ -508,7 +634,7 @@ describe("what a directly paired phone reads", () => {
       text: "Write docs",
     });
     const streamed = await waiting;
-    expect(streamed.frames[0]).toMatchObject({ busy: true });
+    expect(streamed.frames[0]).toMatchObject({ busy: true, followUp: "wait" });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     turns[0].input.onEvent({
       type: "message.delta",
@@ -557,6 +683,116 @@ describe("continuing work from a directly paired phone", () => {
       context.mobile.request(paired.peer, { version: 1, id, method, params });
     return { ...context, ...paired, send };
   };
+
+  it("shares only settled replies and never lets an old read clear a newer one", async () => {
+    const { send, session, store, turns, engine } = await bound();
+    const workspace = () => send("workspace.list", {});
+    const reply = async (text?: string) => {
+      const index = turns.length;
+      await send(
+        "conversation.send",
+        { conversationId: session, text: "work" },
+        `work-${index}`,
+      );
+      await vi.waitFor(() => expect(turns).toHaveLength(index + 1));
+      const turn = turns[index];
+      const before = store.session(session).unreadReplyId;
+      if (text) turn.input.onEvent({ type: "message.delta", text });
+      expect(store.session(session).unreadReplyId).toBe(before);
+      turn.finish();
+      await vi.waitFor(() =>
+        expect(store.session(session).status).toBe("idle"),
+      );
+      return store.session(session).unreadReplyId;
+    };
+    const mark = (replyId: string) =>
+      send("conversation.markRead", { conversationId: session, replyId });
+    expect(await workspace()).toMatchObject({
+      projects: [{ unreadSessions: 0 }],
+    });
+    const first = await reply("same text");
+    if (!first) throw new Error("Expected the first unread reply");
+    expect(await reply()).toBe(first);
+    const second = await reply("same text");
+    if (!second) throw new Error("Expected the second unread reply");
+    expect(second).not.toBe(first);
+    expect(await mark(first)).toEqual({ changed: false });
+    expect(await workspace()).toMatchObject({
+      projects: [{ unreadSessions: 1 }],
+      sessions: [{ id: session, unreadReplyId: second }],
+    });
+    expect(
+      await send("conversation.read", { conversationId: session }),
+    ).toMatchObject({
+      turns: expect.arrayContaining([
+        expect.objectContaining({
+          items: expect.arrayContaining([
+            expect.objectContaining({ type: "text", id: second }),
+          ]),
+        }),
+      ]),
+    });
+    const before = store.session(session);
+    expect(await mark(second)).toEqual({ changed: true });
+    expect(await mark(second)).toEqual({ changed: false });
+    expect(store.session(session)).toMatchObject({
+      updatedAt: before.updatedAt,
+      revision: before.revision + 1,
+      unreadReplyId: null,
+    });
+    expect(store.sync(session, before.revision)).toMatchObject({
+      kind: "delta",
+      blocks: [],
+      value: { unreadReplyId: null },
+    });
+    expect(await reply("   ")).toBeNull();
+    const last = await reply("third");
+    if (!last) throw new Error("Expected the third unread reply");
+    expect(engine.markReplyRead(session, last)).toBe(true);
+    expect(await workspace()).toMatchObject({
+      projects: [{ unreadSessions: 0 }],
+      sessions: [{ unreadReplyId: null }],
+    });
+  });
+
+  it("counts unread sessions outside the recent page but excludes archives", async () => {
+    const { store, project, send, session } = await bound();
+    const old = store.session(session);
+    store.save(
+      {
+        ...old,
+        updatedAt: 1,
+        revision: old.revision + 1,
+        unreadReplyId: "past",
+      },
+      {},
+    );
+    for (let index = 0; index < 25; index++)
+      store.save(
+        {
+          ...old,
+          session: { ...old.session, id: `recent-${index}` },
+          updatedAt: index + 2,
+          unreadReplyId: index === 0 ? "archived" : null,
+          archived: index === 0,
+        },
+        {},
+      );
+    const catalog = (await send("workspace.list", {})) as {
+      sessions: { id: string }[];
+    };
+    expect(catalog.sessions.some((s) => s.id === session)).toBe(false);
+    expect(catalog).toMatchObject({
+      projects: [{ id: project.id, unreadSessions: 1 }],
+    });
+    expect(
+      await send("sessions.list", { projectId: project.id, limit: 50 }),
+    ).toMatchObject({
+      sessions: expect.arrayContaining([
+        expect.objectContaining({ id: session, unreadReplyId: "past" }),
+      ]),
+    });
+  });
 
   it("needs a command ID for anything that changes the host", async () => {
     const { mobile, peer, session } = await bound();
@@ -690,6 +926,7 @@ describe("continuing work from a directly paired phone", () => {
       conversationId: session,
     })) as { runId: string };
     expect(shown.runId).toBe(store.session(session).runId);
+    expect(shown).toMatchObject({ followUp: "wait" });
     await expect(
       send(
         "session.cancel",
@@ -996,6 +1233,18 @@ describe("a project's pages from a directly paired phone", () => {
     return { ...context, git, send };
   };
 
+  it("refreshes search explicitly and through legacy tree reloads", async () => {
+    const { send, directory } = await repository();
+    const search = async (refresh?: boolean) =>
+      (await send("project.search", { query: "external", refresh })).results;
+    expect(await search()).toEqual([]);
+    writeFileSync(join(directory, "external.ts"), "");
+    expect(await search(true)).toHaveLength(1);
+    rmSync(join(directory, "external.ts"));
+    await send("project.files", { path: "" });
+    expect(await search()).toEqual([]);
+  });
+
   it("reads files, changes and status, and nothing outside the project", async () => {
     const { send, directory } = await repository();
     writeFileSync(join(directory, "src", "main.ts"), "one\nthree\n");
@@ -1262,12 +1511,13 @@ describe("a project's pages from a directly paired phone", () => {
     expect(reply.files[30].lines).toEqual([]);
   });
 
-  it("serves project.changes via hostGitWorkingTreeFiles without calling hostGitIndex or hostFileDiff, while project.git keeps full sync metadata", async () => {
+  it("serves project.changes via hostGitWorkingTreeFiles and project.git via hostGitSyncStatus without calling hostGitIndex or reading untracked files", async () => {
     const { send, directory, git } = await repository();
     writeFileSync(join(directory, "src", "main.ts"), "one\nchanged\n");
     writeFileSync(join(directory, "z-untracked.ts"), "u1\nu2\n");
 
     const indexSpy = vi.spyOn(workspace, "hostGitIndex");
+    const syncSpy = vi.spyOn(workspace, "hostGitSyncStatus");
     const treeSpy = vi.spyOn(workspace, "hostGitWorkingTreeFiles");
     const fileDiffSpy = vi.spyOn(workspace, "hostFileDiff");
 
@@ -1277,6 +1527,7 @@ describe("a project's pages from a directly paired phone", () => {
     expect(indexSpy).not.toHaveBeenCalled();
     expect(fileDiffSpy).not.toHaveBeenCalled();
     expect(treeSpy).toHaveBeenCalledTimes(1);
+    expect(changesReply.repository).toBe(true);
     expect(changesReply.branch).toBe("main");
     expect(changesReply.files.map((f: any) => f.relative)).toEqual([
       "src/main.ts",
@@ -1297,12 +1548,25 @@ describe("a project's pages from a directly paired phone", () => {
       supportsFileDiff: true,
     });
     expect(detachedChanges.branch).toBe("");
+    expect(detachedChanges.repository).toBe(true);
     expect(indexSpy).not.toHaveBeenCalled();
     expect(fileDiffSpy).not.toHaveBeenCalled();
 
-    // project.git (status) still uses hostGitIndex for full sync metadata.
+    // project.git (status) uses lightweight hostGitSyncStatus with <= 4 git calls, 0 gh calls, and 0 untracked file reads.
+    execProbes.gitCalls = [];
+    execProbes.ghCalls = [];
+    execProbes.readFiles = [];
+    execProbes.active = true;
     const statusReply = await send("project.git");
-    expect(indexSpy).toHaveBeenCalledTimes(1);
+    execProbes.active = false;
+
+    expect(indexSpy).not.toHaveBeenCalled();
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+    expect(execProbes.gitCalls.length).toBeLessThanOrEqual(4);
+    expect(execProbes.ghCalls).toHaveLength(0);
+    expect(
+      execProbes.readFiles.filter((file) => file.endsWith("z-untracked.ts")),
+    ).toHaveLength(0);
     expect(statusReply).toMatchObject({
       branch: "",
       files: 2,
@@ -1312,11 +1576,194 @@ describe("a project's pages from a directly paired phone", () => {
       ahead: 0,
       behind: 0,
       aheadOfDefault: 0,
+      canGenerate: false,
+      pr: null,
     });
 
     indexSpy.mockRestore();
+    syncSpy.mockRestore();
     treeSpy.mockRestore();
     fileDiffSpy.mockRestore();
+  });
+
+  it("caches PR status and rechecks worktree ownership on project.git, backs off on gh errors, and invalidates on sync/pr actions", async () => {
+    const { send, directory, git } = await repository();
+    const remote = realpathSync.native(
+      mkdtempSync(join(tmpdir(), "natsu-mobile-pr-remote-")),
+    );
+    cleanups.push(() => rmSync(remote, { recursive: true, force: true }));
+    execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
+    git("remote", "add", "origin", remote);
+    git("push", "-qu", "origin", "main");
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+
+    let ghOutcome:
+      | { ok: true; stdout: string }
+      | { ok: false; error: Error & Record<string, unknown> } = {
+      ok: true,
+      stdout: JSON.stringify({
+        number: 17,
+        title: "Feature PR",
+        url: "https://github.com/example/repo/pull/17",
+        state: "OPEN",
+      }),
+    };
+    execProbes.ghStub = async (args) => {
+      if (args[0] === "pr" && args[1] === "create") {
+        return {
+          stdout: "https://github.com/example/repo/pull/18\n",
+          stderr: "",
+        };
+      }
+      if (!ghOutcome.ok) throw ghOutcome.error;
+      return { stdout: ghOutcome.stdout, stderr: "" };
+    };
+
+    // On default branch (main): short-circuits with 0 gh calls.
+    execProbes.ghCalls = [];
+    execProbes.active = true;
+    const onDefault = await send("project.git");
+    execProbes.active = false;
+    expect(onDefault).toMatchObject({
+      branch: "main",
+      remote: true,
+      defaultBranch: "main",
+      pr: null,
+    });
+    expect(execProbes.ghCalls).toHaveLength(0);
+
+    // Create linked worktree on a feature branch.
+    const tree = await createHostWorktree(
+      directory,
+      "feat/mobile-cache",
+      "HEAD",
+      false,
+    );
+    cleanups.push(() => rmSync(tree.path, { recursive: true, force: true }));
+    writeFileSync(join(tree.path, "wt-untracked.ts"), "untracked-content\n");
+
+    // Cold poll on linked worktree: 1 gh call.
+    execProbes.gitCalls = [];
+    execProbes.ghCalls = [];
+    execProbes.readFiles = [];
+    execProbes.active = true;
+    const first = await send("project.git", { worktreePath: tree.path });
+    expect(first).toMatchObject({
+      branch: "feat/mobile-cache",
+      files: 1,
+      remote: true,
+      defaultBranch: "main",
+      pr: { number: 17, url: "https://github.com/example/repo/pull/17" },
+    });
+    expect(execProbes.ghCalls).toHaveLength(1);
+
+    // A warm PR lookup still checks ownership. Count status queries separately.
+    execProbes.gitCalls = [];
+    execProbes.ghCalls = [];
+    execProbes.readFiles = [];
+    const warm = await send("project.git", { worktreePath: tree.path });
+    execProbes.active = false;
+    expect(warm.pr).toEqual({
+      number: 17,
+      url: "https://github.com/example/repo/pull/17",
+    });
+    expect(execProbes.ghCalls).toHaveLength(0);
+    expect(
+      execProbes.gitCalls.filter(
+        (args) => args[0] === "worktree" && args[1] === "list",
+      ),
+    ).toHaveLength(1);
+    expect(
+      execProbes.gitCalls.filter((args) => args.includes("--git-common-dir")),
+    ).toHaveLength(1);
+    expect(
+      execProbes.gitCalls.filter(
+        (args) => args[0] !== "worktree" && !args.includes("--git-common-dir"),
+      ).length,
+    ).toBeLessThanOrEqual(4);
+    expect(
+      execProbes.readFiles.filter((file) => file.endsWith("wt-untracked.ts")),
+    ).toHaveLength(0);
+
+    // Simulate gh timeout failure after invalidation -> enters backoff and skips gh on subsequent polls.
+    invalidateHostPrCache(tree.path);
+    ghOutcome = {
+      ok: false,
+      error: Object.assign(new Error("Command timed out"), {
+        killed: true,
+        signal: "SIGTERM",
+      }),
+    };
+    execProbes.ghCalls = [];
+    execProbes.active = true;
+    expect(
+      (await send("project.git", { worktreePath: tree.path })).pr,
+    ).toBeNull();
+    expect(execProbes.ghCalls).toHaveLength(1);
+    expect(
+      (await send("project.git", { worktreePath: tree.path })).pr,
+    ).toBeNull();
+    expect(execProbes.ghCalls).toHaveLength(1);
+
+    // runGitAction("sync") clears PR cache and backoff immediately.
+    const runAction = async (params: object, id: string) => {
+      for (;;) {
+        const reply = await send("project.gitAction", params, id);
+        if (!reply?.pending) return reply;
+      }
+    };
+    ghOutcome = {
+      ok: true,
+      stdout: JSON.stringify({
+        number: 18,
+        title: "Synced PR",
+        url: "https://github.com/example/repo/pull/18",
+        state: "OPEN",
+      }),
+    };
+    await runAction(
+      {
+        action: "sync",
+        worktreePath: tree.path,
+      },
+      "sync-1",
+    );
+    execProbes.ghCalls = [];
+    const afterSync = await send("project.git", { worktreePath: tree.path });
+    expect(afterSync.pr).toEqual({
+      number: 18,
+      url: "https://github.com/example/repo/pull/18",
+    });
+    expect(execProbes.ghCalls).toHaveLength(1);
+
+    // runGitAction("pr") invalidates PR cache immediately.
+    ghOutcome = {
+      ok: true,
+      stdout: JSON.stringify({
+        number: 19,
+        title: "Created PR",
+        url: "https://github.com/example/repo/pull/19",
+        state: "OPEN",
+      }),
+    };
+    const prAction = await runAction(
+      {
+        action: "pr",
+        worktreePath: tree.path,
+      },
+      "pr-1",
+    );
+    expect(prAction).toEqual({
+      url: "https://github.com/example/repo/pull/18",
+    });
+    execProbes.ghCalls = [];
+    const afterPr = await send("project.git", { worktreePath: tree.path });
+    execProbes.active = false;
+    expect(afterPr.pr).toEqual({
+      number: 19,
+      url: "https://github.com/example/repo/pull/19",
+    });
+    expect(execProbes.ghCalls).toHaveLength(1);
   });
 });
 
@@ -1640,5 +2087,426 @@ describe("mobile addresses", () => {
     });
     expect(() => parseAddress("http://box")).toThrow();
     expect(() => parseAddress("box:0")).toThrow("Invalid address");
+  });
+});
+
+describe("shared session view cache for mobile watches", () => {
+  it("bounds recovery reads, preserves older pages and names the same revision as the watch and catalog", async () => {
+    const { store, mobile, session } = await setup();
+    const { peer } = await pair(mobile);
+    const current = store.session(session);
+    const blocks = Array.from({ length: 120 }, (_, i) => [
+      {
+        id: `u-${i}`,
+        role: "user",
+        text: `Question ${i}`,
+        startedAt: 1000 * (1 + i),
+      } as Block,
+      {
+        id: `a-${i}`,
+        role: "assistant",
+        text: `Answer ${i} ${"a".repeat(2048)}`,
+      } as Block,
+    ]).flat();
+    const saved = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        runId: "active-run",
+        status: "running",
+        updatedAt: Date.now(),
+        session: { ...current.session, busy: true, blocks },
+      },
+      { type: "seed" },
+    );
+    const read = (tail?: number) =>
+      mobile.request(
+        peer,
+        call("conversation.read", {
+          conversationId: session,
+          ...(tail !== undefined && { tail }),
+        }),
+      ) as Promise<{ messages: object[]; turns: { id: string }[] }>;
+    const legacy = await read();
+    const latest = await read(3);
+    expect(legacy.messages).toHaveLength(200);
+    expect(legacy.turns).toHaveLength(30);
+    expect(latest).toMatchObject({
+      revision: saved.revision,
+      updatedAt: saved.updatedAt,
+      messages: [],
+      older: true,
+      busy: true,
+      runId: "active-run",
+      approvals: [],
+      question: null,
+    });
+    expect(latest.turns).toEqual(legacy.turns.slice(-3));
+    expect((await read(0)).turns).toHaveLength(1);
+    expect((await read(300)).turns).toEqual(legacy.turns);
+    expect(JSON.stringify(latest).length).toBeLessThan(
+      JSON.stringify(legacy).length / 5,
+    );
+    expect(
+      await mobile.request(
+        peer,
+        call("conversation.older", {
+          conversationId: session,
+          before: latest.turns[0].id,
+          limit: 4,
+        }),
+      ),
+    ).toMatchObject({ turns: legacy.turns.slice(-7, -3), older: true });
+    expect(await mobile.request(peer, call("workspace.list"))).toMatchObject({
+      sessions: [
+        expect.objectContaining({
+          id: session,
+          revision: saved.revision,
+          updatedAt: saved.updatedAt,
+        }),
+      ],
+    });
+    const watch = mobile.watch(peer, {
+      ...call("conversation.watch", { conversationId: session, tail: 3 }),
+      watch: true,
+    });
+    const first = await mobile.next(watch, 0);
+    expect(first.frames[0]).toMatchObject({
+      revision: saved.revision,
+      updatedAt: saved.updatedAt,
+      turns: latest.turns,
+    });
+    expect((await mobile.next(watch, 0)).frames).toEqual([]);
+    mobile.closeWatch(watch);
+  });
+
+  it("shares view computation across concurrent watches and reclaims cache on close, revoke, and expire", async () => {
+    const { store, mobile, session, directory } = await setup();
+    const { enrolled, peer } = await pair(mobile);
+
+    const history: Block[] = [];
+    const baseAt = Date.UTC(2026, 9, 13, 9);
+    for (let i = 0; i < 50; i++) {
+      history.push(
+        {
+          id: `u-${i}`,
+          role: "user",
+          text: `Prompt ${i}`,
+          startedAt: baseAt + i * 60_000,
+          durationMs: 5_000,
+        } as Block,
+        {
+          id: `t-${i}`,
+          role: "tool",
+          text: `Read src/f${i}.ts`,
+          tool: {
+            kind: "read",
+            title: `Read src/f${i}.ts`,
+            status: "completed",
+          },
+        } as Block,
+        {
+          id: `a-${i}`,
+          role: "assistant",
+          text: `Answer ${i}`,
+        } as Block,
+      );
+    }
+
+    const activeUser = {
+      id: "u-live",
+      role: "user",
+      text: "Stream live output",
+      startedAt: baseAt + 51 * 60_000,
+    } as Block;
+    const liveReply = {
+      id: "a-live",
+      role: "assistant",
+      text: "Initial stable content ".repeat(100),
+      streaming: true,
+    } as Block;
+
+    let current = store.session(session);
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        runId: "run-1",
+        status: "running",
+        updatedAt: Date.now(),
+        session: {
+          ...current.session,
+          cwd: directory,
+          busy: true,
+          blocks: [...history, activeUser, liveReply],
+        },
+      },
+      { type: "seed" },
+    );
+
+    const w1 = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: {
+        conversationId: session,
+        from: "u-0",
+        tail: 60,
+        incremental: true,
+      },
+    });
+    const w2 = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: {
+        conversationId: session,
+        from: "u-0",
+        tail: 60,
+        incremental: true,
+      },
+    });
+    const w3 = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: {
+        conversationId: session,
+        from: "u-0",
+        tail: 60,
+        incremental: false,
+      },
+    });
+    const w4 = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: { conversationId: session, tail: 5, incremental: true },
+    });
+
+    // Initial frames
+    for (const id of [w1, w2, w3, w4]) {
+      const initial = await mobile.next(id, 0);
+      expect(initial.frames).toHaveLength(1);
+    }
+
+    const sessionViews = (
+      mobile as unknown as {
+        sessionViews: Map<
+          string,
+          {
+            transcript: {
+              turnCache: { turnItems: (...args: unknown[]) => unknown };
+            };
+          }
+        >;
+      }
+    ).sessionViews;
+    expect(sessionViews.has(session)).toBe(true);
+
+    const pendingSpy = vi.spyOn(store, "pendingApprovalBlocks");
+    const turnItemsSpy = vi.spyOn(
+      sessionViews.get(session)!.transcript.turnCache,
+      "turnItems",
+    );
+
+    // Streaming delta: all 4 watches wake on the same revision
+    const nextBlocks = current.session.blocks.slice();
+    nextBlocks[nextBlocks.length - 1] = {
+      ...liveReply,
+      text: `${liveReply.text} +delta`,
+    };
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: Date.now(),
+        session: { ...current.session, blocks: nextBlocks },
+      },
+      { type: "delta" },
+      { incremental: true },
+    );
+
+    const [f1, f2, f3, f4] = await Promise.all([
+      mobile.next(w1, 0),
+      mobile.next(w2, 0),
+      mobile.next(w3, 0),
+      mobile.next(w4, 0),
+    ]);
+
+    // Same revision computed approvals and active turn items only once across all 4 watches
+    expect(pendingSpy).toHaveBeenCalledTimes(1);
+    expect(turnItemsSpy).toHaveBeenCalledTimes(1);
+
+    // Incremental watches with same window get identical patch frames
+    expect(f1.frames[0]).toEqual(f2.frames[0]);
+    expect(f1.frames[0]).toMatchObject({
+      turns: [],
+      patches: [
+        {
+          id: "u-live",
+          edits: [
+            expect.objectContaining({
+              append: " +delta",
+            }),
+          ],
+        },
+      ],
+    });
+    // Non-incremental watch receives full active turn snapshot
+    expect(f3.frames[0]).toMatchObject({
+      turns: [expect.objectContaining({ id: "u-live" })],
+    });
+    expect(f3.frames[0]).not.toHaveProperty("patches");
+    // Smaller tail watch also receives the active patch
+    expect(f4.frames[0]).toMatchObject({
+      turns: [],
+      patches: [expect.objectContaining({ id: "u-live" })],
+    });
+
+    // Approval added -> pendingApprovalBlocks reflects it without full scan
+    const approvalBlock = {
+      id: "tool-approve",
+      role: "tool",
+      text: "Run rm",
+      tool: { kind: "bash", title: "Run rm", status: "running" },
+      approval: {
+        requestId: 7,
+        request: approvalRequest("Run rm", { detail: "rm -rf /tmp/x" }),
+      },
+    } as Block;
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: Date.now(),
+        session: {
+          ...current.session,
+          blocks: [...current.session.blocks, approvalBlock],
+        },
+      },
+      { type: "approval" },
+      { incremental: true },
+    );
+    const approvalFrame = (await mobile.next(w1, 0)).frames[0] as {
+      approvals?: unknown[];
+    };
+    expect(approvalFrame.approvals).toHaveLength(1);
+
+    // Question asked -> cleared -> turn settled
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: Date.now(),
+        session: {
+          ...current.session,
+          pendingQuestion: {
+            requestId: 9,
+            questions: [
+              {
+                id: "q1",
+                prompt: "Proceed?",
+                multiSelect: false,
+                allowCustom: false,
+                options: [{ id: "yes", label: "Yes" }],
+              },
+            ],
+          },
+          blocks: current.session.blocks.map((b) =>
+            b.id === "tool-approve"
+              ? { ...b, approval: { ...b.approval!, decided: "allow" } }
+              : b,
+          ),
+        },
+      },
+      { type: "question" },
+      { incremental: true },
+    );
+    const questionFrame = (await mobile.next(w1, 0)).frames[0] as {
+      approvals?: unknown[];
+      question?: { requestId: number } | null;
+    };
+    expect(questionFrame.approvals).toEqual([]);
+    expect(questionFrame.question?.requestId).toBe(9);
+
+    // Turn settles (busy -> false, pendingQuestion -> undefined)
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        status: "idle",
+        runId: null,
+        updatedAt: Date.now(),
+        session: {
+          ...current.session,
+          busy: false,
+          pendingQuestion: undefined,
+          blocks: current.session.blocks.map((b) =>
+            b.id === "u-live"
+              ? { ...b, durationMs: 9_000 }
+              : b.id === "a-live"
+                ? { ...b, streaming: false }
+                : b,
+          ),
+        },
+      },
+      { type: "settled" },
+      { incremental: true },
+    );
+    const settledFrame = (await mobile.next(w1, 0)).frames[0] as {
+      busy?: boolean;
+      question?: null;
+    };
+    expect(settledFrame.busy).toBe(false);
+    expect(settledFrame.question).toBeNull();
+
+    // Paging older turns works seamlessly with active session view cache
+    const olderPage = (await mobile.request(
+      peer,
+      call("conversation.older", {
+        conversationId: session,
+        before: "u-10",
+        limit: 5,
+      }),
+    )) as { turns: { id: string }[]; older: boolean };
+    expect(olderPage.turns.map((t) => t.id)).toEqual([
+      "u-5",
+      "u-6",
+      "u-7",
+      "u-8",
+      "u-9",
+    ]);
+    expect(olderPage.older).toBe(true);
+
+    // Closing 3 of 4 watches retains cache; closing the last reclaims it
+    mobile.closeWatch(w1);
+    mobile.closeWatch(w2);
+    mobile.closeWatch(w3);
+    expect(sessionViews.has(session)).toBe(true);
+    mobile.closeWatch(w4);
+    expect(sessionViews.has(session)).toBe(false);
+
+    // Expire reclaims cache for idle watches
+    const wIdle = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: { conversationId: session, tail: 3, incremental: true },
+    });
+    await mobile.next(wIdle, 0);
+    expect(sessionViews.has(session)).toBe(true);
+    const watches = (
+      mobile as unknown as { watches: Map<string, { polled: number }> }
+    ).watches;
+    watches.get(wIdle)!.polled = Date.now() - 120_000;
+    (mobile as unknown as { expire: () => void }).expire();
+    expect(sessionViews.has(session)).toBe(false);
+
+    // Revoke (endWatches) reclaims cache
+    const wRevoke = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: { conversationId: session, tail: 3, incremental: true },
+    });
+    await mobile.next(wRevoke, 0);
+    expect(sessionViews.has(session)).toBe(true);
+    mobile.revoke(enrolled.deviceId);
+    expect(sessionViews.has(session)).toBe(false);
   });
 });

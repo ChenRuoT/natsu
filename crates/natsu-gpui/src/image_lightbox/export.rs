@@ -14,6 +14,7 @@ pub(super) struct Job {
     pub first_number: usize,
     /// The original is a photo, which a PNG would make several times larger.
     pub photo: bool,
+    pub pdf_page: Option<u32>,
     /// The attachments the result is sent with, and shares their limits.
     pub beside: Vec<PathBuf>,
     pub output_dir: PathBuf,
@@ -57,6 +58,7 @@ impl Job {
             image,
             self.first_number + self.regions.len() - 1,
             self.photo,
+            self.pdf_page,
             MAX_EMBED_BYTES.saturating_sub(used),
             &self.output_dir,
         )?;

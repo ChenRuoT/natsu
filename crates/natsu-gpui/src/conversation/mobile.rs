@@ -203,7 +203,8 @@ impl Conversation {
         let composer_busy = self.attaching
             || !self.input.read(cx).content.is_empty()
             || !self.attachments.is_empty();
-        if self.busy
+        if self.terminal_owned()
+            || self.busy
             || self.stopping
             || self.preparing_worktree
             || composer_busy
@@ -337,6 +338,29 @@ impl Conversation {
             }
         }
         Ok(())
+    }
+
+    /// How a plain follow-up from the phone would be handled on this turn.
+    /// Steering is an attempt. The durable queue holds it until the agent is ready.
+    pub(crate) fn mobile_follow_up(&self, cx: &gpui::App) -> Option<&'static str> {
+        if !self.responding() {
+            return None;
+        }
+        let mono = self.settings.mono.is_some();
+        let switching = self.settings.pending_provider_switch.is_some();
+        if mono && switching {
+            return Some("switch");
+        }
+        let steer = if mono {
+            Kind::from_id(&self.summary.provider).can_steer()
+        } else {
+            !self.follow_ups.state.paused && self.steers_follow_up(false, cx)
+        };
+        Some(if steer && !self.stopping && !switching {
+            "steer"
+        } else {
+            "queue"
+        })
     }
 
     /// Names the running turn, so a phone's Stop can't end the next one.

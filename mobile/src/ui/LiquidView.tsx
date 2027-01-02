@@ -16,6 +16,7 @@ import {
   Platform,
   StyleSheet,
   type View,
+  type ViewProps,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -133,13 +134,16 @@ export function LiquidView({
   children,
   onPress,
   onPressIn,
+  triggerRef,
   accessibilityLabel,
+  accessibilityLiveRegion,
   pressedScale = 1.05,
   haptics = true,
   borderRadius = 999,
   row = true,
   tintColor,
   disabled = false,
+  busy,
   style,
   innerStyle,
   fill = false,
@@ -148,7 +152,9 @@ export function LiquidView({
   onPress?: () => void;
   /** Fires on touch down, e.g. to keep the keyboard open by refocusing an input. */
   onPressIn?: () => void;
+  triggerRef?: RefObject<View | null>;
   accessibilityLabel?: string;
+  accessibilityLiveRegion?: ViewProps["accessibilityLiveRegion"];
   /** Scale while pressed. */
   pressedScale?: number;
   haptics?: boolean;
@@ -158,6 +164,7 @@ export function LiquidView({
   /** Glass tint, or the solid fill of the fallback surface. */
   tintColor?: string;
   disabled?: boolean;
+  busy?: boolean;
   /** Outer, animated container. */
   style?: StyleProp<ViewStyle>;
   /** The glass surface itself: padding, size, alignment. */
@@ -223,14 +230,23 @@ export function LiquidView({
   );
 
   if (!onPress) {
-    return <Animated.View style={style}>{content}</Animated.View>;
+    return (
+      <Animated.View
+        accessibilityLiveRegion={accessibilityLiveRegion}
+        style={style}
+      >
+        {content}
+      </Animated.View>
+    );
   }
 
   return (
     <Pressable
+      ref={triggerRef}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
+      accessibilityLiveRegion={accessibilityLiveRegion}
+      accessibilityState={busy === undefined ? { disabled } : { disabled, busy }}
       disabled={disabled}
       hitSlop={4}
       onPressIn={() => {

@@ -305,7 +305,7 @@ pub fn snippet(text: &str, query: &str) -> String {
         if end < compact.len() { "…" } else { "" }
     )
 }
-fn searchable_text<'a>(role: &str, text: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+pub(crate) fn searchable_text<'a>(role: &str, text: &'a str) -> Option<std::borrow::Cow<'a, str>> {
     use std::borrow::Cow;
     match role {
         "tool" => Some(
@@ -322,41 +322,55 @@ fn searchable_text<'a>(role: &str, text: &'a str) -> Option<std::borrow::Cow<'a,
     }
 }
 
+/// Precompiled case-insensitive literal matcher for in-chat message search.
+pub struct MessageMatcher {
+    pattern: regex::Regex,
+}
+
+impl MessageMatcher {
+    pub fn new(query: &str) -> Option<Self> {
+        let pattern = literal_pattern(query, false)?;
+        Some(Self { pattern })
+    }
+
+    /// Search the same public message text as global search, without building
+    /// snippets or recompiling the pattern.
+    ///
+    /// Callers passing a tail slice must start it on a message boundary so
+    /// multi-row messages are not split across slices.
+    pub fn matching_rows(&self, rows: &[Row]) -> Vec<usize> {
+        let mut hits = Vec::new();
+        let mut start = 0;
+        while start < rows.len() {
+            let mut end = start + 1;
+            while end < rows.len() && !rows[end].first {
+                end += 1;
+            }
+            let joined;
+            let text = if end == start + 1 {
+                rows[start].text.as_str()
+            } else {
+                joined = rows[start..end]
+                    .iter()
+                    .map(|row| row.text.as_str())
+                    .collect::<String>();
+                &joined
+            };
+            if searchable_text(&rows[start].role, text).is_some_and(|s| self.pattern.is_match(&s)) {
+                hits.push(start);
+            }
+            start = end;
+        }
+        hits
+    }
+}
+
 /// Search the same public message text as global search, without building
 /// snippets or a new pattern for every hit in a long conversation.
 pub fn matching_message_rows(rows: &[Row], query: &str) -> Vec<usize> {
-    if query.is_empty() {
-        return vec![];
-    }
-    let Ok(pattern) = regex::RegexBuilder::new(&regex::escape(query))
-        .case_insensitive(true)
-        .build()
-    else {
-        return vec![];
-    };
-    let mut hits = Vec::new();
-    let mut start = 0;
-    while start < rows.len() {
-        let mut end = start + 1;
-        while end < rows.len() && !rows[end].first {
-            end += 1;
-        }
-        let joined;
-        let text = if end == start + 1 {
-            rows[start].text.as_str()
-        } else {
-            joined = rows[start..end]
-                .iter()
-                .map(|row| row.text.as_str())
-                .collect::<String>();
-            &joined
-        };
-        if searchable_text(&rows[start].role, text).is_some_and(|s| pattern.is_match(&s)) {
-            hits.push(start);
-        }
-        start = end;
-    }
-    hits
+    MessageMatcher::new(query)
+        .map(|matcher| matcher.matching_rows(rows))
+        .unwrap_or_default()
 }
 
 pub fn message_hit(

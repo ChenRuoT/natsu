@@ -1,33 +1,68 @@
-import { act, type ReactNode } from "react";
+import { act, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesView } from "@/features/changes/ChangesView";
 import { DiffScreen } from "@/features/changes/DiffScreen";
 import { sameChanges, useProjectChanges, type Changes } from "@/features/connection/useProjectChanges";
+import type { GitStatus } from "@/features/connection/useProjectGit";
 import type { ChangedFile, FileDiffResponse } from "@/features/workspace/types";
 
-const mocks = vi.hoisted(() => ({
-  command: vi.fn(),
-  push: vi.fn(),
-  back: vi.fn(),
-  codeViewProps: null as null | { rows: unknown[]; palette?: string[]; resetKey: string },
-}));
+const mocks = vi.hoisted(() => {
+  let gitStatus: GitStatus | null = null;
+  const gitListeners = new Set<() => void>();
+  return {
+    command: vi.fn(),
+    push: vi.fn(),
+    back: vi.fn(),
+    gitRun: vi.fn(async () => ({})),
+    gitReload: vi.fn(),
+    measureBar: undefined as undefined | ((event: {nativeEvent: {layout: {height: number}}}) => void),
+    padding: 0,
+    mask: 0,
+    fileIconRenders: new Map<string, number>(),
+    flatListProps: null as null | {
+      data: unknown[];
+      initialNumToRender?: number;
+      keyExtractor?: (item: unknown, index: number) => string;
+    },
+    codeViewProps: null as null | { rows: unknown[]; palette?: string[]; resetKey: string },
+    getGitStatus: () => gitStatus,
+    subscribeGitStatus: (listener: () => void) => {
+      gitListeners.add(listener);
+      return () => gitListeners.delete(listener);
+    },
+    setGitStatus: (next: GitStatus | null) => {
+      gitStatus = next;
+      for (const listener of gitListeners) listener();
+    },
+  };
+});
 
 vi.mock("expo-sqlite/kv-store", () => ({
   default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({ command: mocks.command }),
+  useConnectionState: () => ({}),
+  useConnectionActions: () => ({ command: mocks.command }),
 }));
 vi.mock("@/features/connection/useProjectGit", () => ({
-  useProjectGit: () => ({ status: null, error: null, reload: vi.fn(), run: vi.fn() }),
+  useProjectGit: () => {
+    const status = useSyncExternalStore(mocks.subscribeGitStatus, mocks.getGitStatus);
+    return { status, error: null, reload: mocks.gitReload, run: mocks.gitRun };
+  },
 }));
 vi.mock("@/features/sessions/SessionScreen", () => ({
   PageBottomBlur: () => null,
   useSessionLayout: () => ({ pageTop: 0, bareBottom: 0, dockBottom: 0 }),
 }));
-vi.mock("@/features/files/FileTypeIcon", () => ({ FileTypeIcon: () => null }));
+vi.mock("@/features/files/FileTypeIcon", () => ({
+  FileTypeIcon: ({ name }: { name: string }) => {
+    mocks.fileIconRenders.set(name, (mocks.fileIconRenders.get(name) ?? 0) + 1);
+    return null;
+  },
+}));
 vi.mock("@/features/files/CodeView", () => ({
   CodeView: (props: { rows: unknown[]; palette?: string[]; resetKey: string }) => {
     mocks.codeViewProps = props;
@@ -45,11 +80,34 @@ vi.mock("@/features/files/codeScreen", () => ({
   HeaderButton: () => null,
   useWrapPreference: () => [false, vi.fn()],
 }));
-vi.mock("@/features/changes/CommitSheet", () => ({ CommitSheet: () => null }));
-vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: () => null }));
+vi.mock("@/features/changes/CommitSheet", () => ({
+  CommitSheet: ({ isPresented }: { isPresented: boolean }) => (
+    <div data-commit-sheet={isPresented ? "open" : "closed"} />
+  ),
+}));
+vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: ({ height }: { height: number }) => { mocks.mask = height; return null; } }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
 vi.mock("@/ui/LiquidView", () => ({
-  LiquidView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  LiquidView: ({
+    children,
+    onPress,
+    accessibilityLabel,
+    disabled,
+  }: {
+    children?: ReactNode;
+    onPress?: () => void;
+    accessibilityLabel?: string;
+    disabled?: boolean;
+  }) => (
+    <button
+      data-liquid-bar="true"
+      aria-label={accessibilityLabel}
+      disabled={disabled}
+      onClick={onPress}
+    >
+      {children}
+    </button>
+  ),
 }));
 vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -72,32 +130,75 @@ vi.mock("react-native", () => ({
   },
   ActivityIndicator: () => <div data-loading="true" />,
   Alert: { alert: vi.fn() },
+  FlatList: ({
+    contentContainerStyle,
+    data,
+    renderItem,
+    keyExtractor,
+    initialNumToRender = 10,
+  }: {
+    contentContainerStyle: {paddingBottom: number}[];
+    data: unknown[];
+    renderItem: (info: { item: unknown; index: number }) => ReactNode;
+    keyExtractor?: (item: unknown, index: number) => string;
+    initialNumToRender?: number;
+  }) => {
+    mocks.padding = contentContainerStyle[1].paddingBottom;
+    mocks.flatListProps = { data, initialNumToRender, keyExtractor };
+    const visible = data.slice(0, initialNumToRender);
+    return (
+      <div data-flatlist="true">
+        {visible.map((item, index) => (
+          <div key={keyExtractor ? keyExtractor(item, index) : String(index)}>
+            {renderItem({ item, index })}
+          </div>
+        ))}
+      </div>
+    );
+  },
   Pressable: ({
     children,
     onPress,
     disabled,
     accessibilityRole,
     accessibilityLabel,
+    accessibilityState,
   }: {
     children?: ReactNode;
     onPress?: () => void;
     disabled?: boolean;
     accessibilityRole?: string;
     accessibilityLabel?: string;
-  }) => (
+    accessibilityState?: { expanded?: boolean };
+  }) => accessibilityRole === "checkbox" ? (
+    <span data-role={accessibilityRole} aria-label={accessibilityLabel}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!disabled) onPress?.();
+      }}>{children}</span>
+  ) : accessibilityState?.expanded !== undefined ? (
+    <div data-role={accessibilityRole} aria-expanded={accessibilityState.expanded}
+      onClick={disabled ? undefined : onPress}>{children}</div>
+  ) : (
     <button
       data-role={accessibilityRole}
       aria-label={accessibilityLabel}
       disabled={disabled}
-      onClick={onPress}
+      onClick={(event) => {
+        event.stopPropagation();
+        onPress?.();
+      }}
     >
       {children}
     </button>
   ),
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  StyleSheet: { create: (styles: unknown) => styles },
+  StyleSheet: { hairlineWidth: 1, create: (styles: unknown) => styles },
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
-  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  View: ({ children, onLayout }: { children?: ReactNode; onLayout?: typeof mocks.measureBar }) => {
+    if (onLayout) mocks.measureBar = onLayout;
+    return <div>{children}</div>;
+  },
   useColorScheme: () => "light",
 }));
 
@@ -217,6 +318,11 @@ describe("sameChanges & useProjectChanges", () => {
 describe("ChangesView", () => {
   beforeEach(() => {
     mocks.push.mockReset();
+    mocks.gitRun.mockReset().mockResolvedValue({});
+    mocks.gitReload.mockReset();
+    mocks.fileIconRenders.clear();
+    mocks.flatListProps = null;
+    mocks.setGitStatus(null);
   });
 
   it("enables openable files via hasDiff/lines fallback, disables deleted files, and routes with file identifiers", async () => {
@@ -292,6 +398,226 @@ describe("ChangesView", () => {
         staged: "1",
       }),
     });
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("keeps the final file above the floating action and its fade as text scales", async () => {
+    const root = createRoot(document.createElement("div"));
+    const files: ChangedFile[] = [{
+      relative: "file.ts", status: "modified", additions: 1, deletions: 0, staged: false, unstaged: true,
+    }];
+    try {
+      await act(async () => root.render(<ChangesView projectId="p" active files={files} onChanged={vi.fn()} />));
+      expect([mocks.padding, mocks.mask]).toEqual([66, 66]);
+      act(() => mocks.measureBar!({ nativeEvent: { layout: { height: 85.5 } } }));
+      expect([mocks.padding, mocks.mask]).toEqual([102, 102]);
+      act(() => mocks.measureBar!({ nativeEvent: { layout: { height: 50 } } }));
+      expect([mocks.padding, mocks.mask]).toEqual([66, 66]);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("virtualizes 500+ files via FlatList so initial mount only renders the initial viewport window", async () => {
+    const files: ChangedFile[] = Array.from({ length: 520 }, (_, i) => ({
+      relative: `src/file-${i}.ts`,
+      status: "modified",
+      additions: 1,
+      deletions: 0,
+      staged: i < 20,
+      unstaged: i >= 20,
+      hasDiff: true,
+    }));
+
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <ChangesView projectId="proj-big" active files={files} onChanged={vi.fn()} />,
+      );
+    });
+
+    expect(host.querySelector('[data-flatlist="true"]')).not.toBeNull();
+    // 2 section headers + 520 files = 522 flat rows total in data.
+    expect(mocks.flatListProps?.data).toHaveLength(522);
+    // Only initialNumToRender rows (header + first 15 files) should mount initially.
+    const mountedFileCheckboxes = host.querySelectorAll('[data-role="checkbox"]');
+    expect(mountedFileCheckboxes.length).toBeLessThan(25);
+    expect(mountedFileCheckboxes.length).toBeGreaterThan(0);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("avoids O(N) FileChange re-renders on single-file stage toggle and git status updates", async () => {
+    const files: ChangedFile[] = Array.from({ length: 10 }, (_, i) => ({
+      relative: `src/item-${i}.ts`,
+      status: "modified",
+      additions: i + 1,
+      deletions: 0,
+      staged: false,
+      unstaged: true,
+      hasDiff: true,
+    }));
+    const onChanged = vi.fn();
+
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <ChangesView projectId="proj-memo" active files={files} onChanged={onChanged} />,
+      );
+    });
+
+    // Each visible file rendered once on initial mount.
+    for (let i = 0; i < 10; i++) {
+      expect(mocks.fileIconRenders.get(`item-${i}.ts`)).toBe(1);
+    }
+
+    // Git status update (ahead count / PR metadata) should NOT re-render any FileChange row.
+    await act(async () => {
+      mocks.setGitStatus({
+        branch: "main",
+        files: 10,
+        remote: true,
+        upstream: true,
+        defaultBranch: "main",
+        ahead: 3,
+        behind: 0,
+        aheadOfDefault: 3,
+        canGenerate: true,
+        pr: { number: 99, url: "https://github.com/ChenRuoT/natsu/pull/99" },
+      });
+    });
+    for (let i = 0; i < 10; i++) {
+      expect(mocks.fileIconRenders.get(`item-${i}.ts`)).toBe(1);
+    }
+
+    // Toggle a single middle file (item-5.ts): untouched rows keep render count = 1.
+    const targetCheckbox = host.querySelector(
+      '[data-role="checkbox"][aria-label*="item-5.ts"]',
+    ) as HTMLElement | null;
+    expect(targetCheckbox).not.toBeNull();
+    await act(async () => {
+      targetCheckbox?.click();
+    });
+
+    expect(mocks.gitRun).toHaveBeenCalledWith({
+      action: "stage",
+      paths: ["src/item-5.ts"],
+    });
+    expect(onChanged).toHaveBeenCalled();
+
+    // Untouched rows (not first/last boundary affected) did not re-render.
+    for (const idx of [0, 1, 2, 3, 4, 6, 7, 8, 9]) {
+      expect(mocks.fileIconRenders.get(`item-${idx}.ts`)).toBe(1);
+    }
+    // Toggled file moved to Staged section (initial mount + optimistic mark + settled mark).
+    expect(mocks.fileIconRenders.get("item-5.ts")).toBe(3);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("supports section collapse/expand, stage all/unstage all, empty/error states, and opening CommitSheet", async () => {
+    const files: ChangedFile[] = [
+      {
+        relative: "src/alpha.ts",
+        status: "added",
+        additions: 4,
+        deletions: 0,
+        staged: true,
+        unstaged: false,
+        hasDiff: true,
+      },
+      {
+        relative: "src/beta.ts",
+        status: "modified",
+        additions: 2,
+        deletions: 1,
+        staged: false,
+        unstaged: true,
+        hasDiff: true,
+      },
+    ];
+    const onChanged = vi.fn();
+
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <ChangesView projectId="proj-interact" active files={files} onChanged={onChanged} />,
+      );
+    });
+
+    // Collapse the Staged section -> alpha.ts is hidden while beta.ts stays visible.
+    const buttons = () => Array.from(host.querySelectorAll('[data-role="button"]'));
+    const stagedHeader = buttons().find((b) => b.textContent?.includes("Staged Changes")) as
+      | HTMLElement
+      | undefined;
+    expect(host.textContent).toContain("alpha.ts");
+    await act(async () => {
+      stagedHeader?.click();
+    });
+    expect(host.textContent).not.toContain("alpha.ts");
+    expect(host.textContent).toContain("beta.ts");
+
+    // Expand Staged section again -> alpha.ts reappears.
+    await act(async () => {
+      const header = buttons().find((b) => b.textContent?.includes("Staged Changes")) as
+        | HTMLElement
+        | undefined;
+      header?.click();
+    });
+    expect(host.textContent).toContain("alpha.ts");
+
+    // Click bottom commit bar -> opens CommitSheet.
+    expect(host.querySelector('[data-commit-sheet="closed"]')).not.toBeNull();
+    const commitBar = host.querySelector('button[data-liquid-bar="true"]') as
+      | HTMLButtonElement
+      | null;
+    await act(async () => {
+      commitBar?.click();
+    });
+    expect(host.querySelector('[data-commit-sheet="open"]')).not.toBeNull();
+
+    // Click Stage All on Changes section header -> calls git.run({ action: "stageAll" }).
+    const stageAllBtn = host.querySelector(
+      'button[data-role="button"][aria-label="Stage All"]',
+    ) as HTMLButtonElement | null;
+    await act(async () => {
+      stageAllBtn?.click();
+    });
+    expect(mocks.gitRun).toHaveBeenCalledWith({ action: "stageAll" });
+
+    // Click Unstage All on Staged section header -> calls git.run({ action: "unstageAll" }).
+    const unstageAllBtn = host.querySelector(
+      'button[data-role="button"][aria-label="Unstage All"]',
+    ) as HTMLButtonElement | null;
+    await act(async () => {
+      unstageAllBtn?.click();
+    });
+    expect(mocks.gitRun).toHaveBeenCalledWith({ action: "unstageAll" });
+
+    // Render empty + error state.
+    await act(async () => {
+      root.render(
+        <ChangesView
+          projectId="proj-interact"
+          active
+          files={[]}
+          error="Desktop offline"
+          onChanged={onChanged}
+        />,
+      );
+    });
+    expect(host.textContent).toContain("Desktop offline");
+    expect(host.querySelectorAll('[data-role="checkbox"]')).toHaveLength(0);
 
     await act(async () => {
       root.unmount();

@@ -16,19 +16,24 @@ import {
   type ReactNode,
 } from "react";
 import { AppState } from "react-native";
-import Storage from "expo-sqlite/kv-store";
+import { ComposerDraftContext, ComposerDrafts } from "@/features/sessions/composerDrafts";
+import { MAX_CONVERSATIONS, TAIL, turnCache } from "./turnCache";
+import { conversationHint, watchRecovery, type RepairResult, type SyncState } from "./watchRecovery";
 import {
-  useConnection,
+  useCatalog,
+  useConnectionActions,
+  useConnectionState,
   type Conversation,
 } from "@/features/connection/ConnectionProvider";
-import { replyLost } from "@/features/connection/linkErrors";
+import { LinkError, replyLost } from "@/features/connection/linkErrors";
 import {
   commandIdFor,
   forgetCommandId,
   receiptScope,
+  resolveChoices,
   settleReceipt,
 } from "@/features/connection/receipts";
-import { selectedWorkspace } from "@/features/connection/selection";
+import { includesSession, MONOS_ENABLED } from "@/features/connection/selection";
 import type { ModelCatalog, ModelChoice } from "@/features/models/types";
 import { toWire, type Attachment } from "@/features/sessions/attachments";
 import { t as tNow } from "@/i18n/i18n";
@@ -58,19 +63,30 @@ type MonoField = "name" | "mascot" | "color" | "projectIds" | "subsessions";
 type MonoEdits = Record<string, Partial<Record<MonoField, { value: unknown; from: unknown }>>>;
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-type Workspace = {
+type WorkspaceProjects = {
   projects: Project[];
+  /** Every project on the desktop, chosen for this phone or not, as a Mono can work in any. */
+  allProjects: Project[];
+};
+type WorkspaceMonos = {
   monos: Mono[];
+};
+type WorkspaceSessions = {
   sessions: SessionSummary[];
-  watch: (id: string | null) => void;
+  /** A session as the phone last changed it, or null once deleted here. */
+  edited: (session: SessionSummary) => SessionSummary | null;
+};
+type WorkspaceActions = {
+  watch: (id: string) => () => void;
+  clearMono: (method: "mono.reset" | "mono.delete", monoId: string) => Promise<void>;
   startSession: (
     projectId: string,
     text: string,
     choice?: StartChoice,
     attachments?: Attachment[],
   ) => Promise<string>;
-  sendMessage: (conversationId: string, text: string, attachments?: Attachment[]) => Promise<void>;
-  stop: (conversationId: string) => Promise<void>;
+  sendMessage: (conversationId: string, text: string, attachments?: Attachment[], prompt?: string) => Promise<void>;
+  stop: (conversationId: string, visibleRun?: string) => Promise<void>;
   recoverUsage: (conversationId: string, state: UsageLimitState, automatic?: boolean) => Promise<void>;
   /** Answers, or skips, the question an agent waits on, as the desktop's card does. */
   answerQuestion: (
@@ -103,8 +119,6 @@ type Workspace = {
   configureSession: (conversationId: string, choice: Partial<ModelChoice>) => Promise<void>;
   /** Renames a session as the desktop sidebar does; the new title shows at once. */
   renameSession: (session: SessionSummary, title: string) => Promise<void>;
-  /** Every project on the desktop, chosen for this phone or not, as a Mono can work in any. */
-  allProjects: Project[];
   /**
    * Changes a Mono's look or projects. Shown at once, as the desktop's catalog
    * will have it; undone if the desktop refuses.
@@ -115,25 +129,28 @@ type Workspace = {
   deleteSession: (conversationId: string) => Promise<void>;
   /** Archives a session on the desktop; like a delete, it leaves every list at once. */
   archiveSession: (conversationId: string) => Promise<void>;
-  /** A session as the phone last changed it, or null once deleted here. */
-  edited: (session: SessionSummary) => SessionSummary | null;
   nativeTranscriptStatus: (id: string, status: NativeTranscriptStatus) => void;
 };
+type Workspace = WorkspaceProjects & WorkspaceMonos & WorkspaceSessions & WorkspaceActions;
 /** The open conversations' turns as they stream in; changes with every frame. */
 type Live = {
+  retainWindow: (id: string) => (() => void) | undefined;
   messages: Record<string, Message[]>;
   turns: Record<string, Turn[]>;
   pending: Record<string, PendingSend>;
   /** Turns paged in before the ones the watch carries. */
   history: Record<string, History>;
-  /** Whether the watch's window starts after the conversation's first turn. */
-  windowOlder: Record<string, boolean>;
+  /** A cache hint reserves the paging row but cannot supply a live anchor. */
+  windowOlder: Record<string, boolean | "cached">;
 };
 /** Whether each conversation works, and why one could not be read. Changes
  *  far less often than the turns, so the screen around a transcript reads
  *  this and leaves the streaming to the transcript. */
 type Status = {
+  sync: { id: string; state: SyncState } | null;
+  retry: () => void;
   busy: Record<string, boolean>;
+  runs: Record<string, { id: string; followUp?: Conversation["followUp"]; stopping: boolean }>;
   errors: Record<string, string>;
   /** What each conversation's agent waits on the user to answer. */
   questions: Record<string, DisplayedQuestionPrompt>;
@@ -148,8 +165,6 @@ export type SessionListFilters = { since: number; hiddenHarnesses: string[] };
 export const SESSION_PAGE = 30;
 /** Earlier turns of a conversation, and whether there are earlier still. */
 type History = { turns: Turn[]; older: boolean };
-/** Turns a conversation opens on; older ones page in as the reader scrolls up. */
-const TAIL = 3;
 const OLDER_PAGE = 20;
 /** An accepted new session may precede its desktop routing catalog by one poll. */
 const STARTUP_GRACE_MS = 5_000;
@@ -172,51 +187,41 @@ export type NativeTranscriptStatus = {
   questionGeneration?: number;
 };
 const NO_APPROVALS: ApprovalPrompt[] = [];
-const WorkspaceContext = createContext<Workspace | null>(null);
+const WorkspaceActionsContext = createContext<WorkspaceActions | null>(null);
+const WorkspaceProjectsContext = createContext<WorkspaceProjects | null>(null);
+const WorkspaceMonosContext = createContext<WorkspaceMonos | null>(null);
+const WorkspaceSessionsContext = createContext<WorkspaceSessions | null>(null);
 const LiveContext = createContext<Live | null>(null);
 const StatusContext = createContext<Status | null>(null);
 
-/** Conversations whose latest turns are kept on the phone, so one opened
- *  again after a restart shows at once while its watch reopens. */
-const CACHED_CONVERSATIONS = 12;
-const cacheKey = (desktop: string, id: string) =>
-  `natsu.mobile.${desktop}.turns.${id}`;
-const cacheIndexKey = (desktop: string) => `natsu.mobile.${desktop}.turns`;
-
-async function readCachedTurns(desktop: string, id: string): Promise<Turn[] | null> {
-  try {
-    const saved = await Storage.getItem(cacheKey(desktop, id));
-    const turns = saved ? JSON.parse(saved) : null;
-    return Array.isArray(turns) ? turns : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Keeps a conversation's latest turns, the most recent conversations only. */
-async function writeCachedTurns(desktop: string, id: string, turns: Turn[]) {
-  // Its own local echo is not the desktop's.
-  const kept = turns.filter((turn) => !turn.id.startsWith("pending:")).slice(-TAIL);
-  if (kept.length === 0) return;
-  try {
-    const saved = await Storage.getItem(cacheIndexKey(desktop));
-    const index: string[] = saved ? JSON.parse(saved) : [];
-    const next = [id, ...index.filter((other) => other !== id)];
-    await Promise.all([
-      Storage.setItem(cacheKey(desktop, id), JSON.stringify(kept)),
-      Storage.setItem(cacheIndexKey(desktop), JSON.stringify(next.slice(0, CACHED_CONVERSATIONS))),
-      ...next.slice(CACHED_CONVERSATIONS).map((old) => Storage.removeItem(cacheKey(desktop, old))),
-    ]);
-  } catch {
-    // A cache only; the watch brings the turns either way.
-  }
-}
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const connection = useConnection();
-  const current = useRef(connection);
+  const [drafts] = useState(() => new ComposerDrafts());
+  useLayoutEffect(() => () => drafts.dispose(), [drafts]);
+  const connectionState = useConnectionState();
+  const connectionActions = useConnectionActions();
+  const catalog = useCatalog();
+  const current = useRef({
+    pairing: connectionState.pairing,
+    connected: connectionState.connected,
+    catalog,
+    command: connectionActions.command,
+    isCurrent: connectionActions.isCurrent,
+  });
   useLayoutEffect(() => {
-    current.current = connection;
-  }, [connection]);
+    current.current = {
+      pairing: connectionState.pairing,
+      connected: connectionState.connected,
+      catalog,
+      command: connectionActions.command,
+      isCurrent: connectionActions.isCurrent,
+    };
+  }, [
+    connectionState.pairing,
+    connectionState.connected,
+    catalog,
+    connectionActions.command,
+    connectionActions.isCurrent,
+  ]);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
   const [turns, setTurns] = useState<Record<string, Turn[]>>({});
   const turnsRef = useRef(turns);
@@ -281,6 +286,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
   // The turn each open conversation shows at work, as its computer names it.
   const runIds = useRef(new Map<string, string | null>());
+  const [runs, setRuns] = useState<Status["runs"]>({});
+  const showRun = useCallback((id: string, frame: Pick<WatchFrame, "runId" | "followUp" | "busy">) => {
+    if (frame.runId === undefined && frame.followUp === undefined && frame.busy !== false) return;
+    const runId = frame.busy === false ? null : frame.runId === undefined ? runIds.current.get(id) : frame.runId;
+    // An older peer can report idle without ever supporting named runs.
+    // Keep that separate from an explicit null on a capable peer.
+    if (runId !== undefined && (frame.runId !== undefined || runIds.current.has(id)))
+      runIds.current.set(id, runId);
+    setRuns(previous => {
+      if (!runId) return withoutKey(previous, id);
+      const old = previous[id]?.id === runId ? previous[id] : undefined;
+      const followUp = frame.followUp === undefined ? old?.followUp : frame.followUp;
+      if (old && old.followUp === followUp) return previous;
+      return withValue(previous, id, { id: runId, followUp, stopping: old?.stopping ?? false });
+    });
+  }, []);
   const [pending, setPending] = useState<Record<string, PendingSend>>({});
   const pendingRef = useRef(pending);
   useLayoutEffect(() => {
@@ -294,7 +315,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     historyRef.current = history;
   }, [history]);
-  const [windowOlder, setWindowOlder] = useState<Record<string, boolean>>({});
+  const [windowOlder, setWindowOlder] = useState<Live["windowOlder"]>({});
   const [remembered, setRemembered] = useState<Record<string, SessionSummary>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Renames and deletes made here, until the desktop's catalog catches up. A
@@ -302,80 +323,244 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [renamed, setRenamed] = useState<Record<string, { title: string; from: string }>>({});
   const [monoEdits, setMonoEdits] = useState<MonoEdits>({});
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
-  const [watching, watch] = useState<string | null>(null);
+  // Each mounted route owns its registration. A sheet can leave its parent
+  // mounted, and a late cleanup must only release that sheet's own watch.
+  const [viewers, setViewers] = useState<{ id: string }[]>([]);
+  const watch = useCallback((id: string) => {
+    const viewer = { id };
+    setViewers((all) => [...all, viewer]);
+    return () => setViewers((all) => all.filter((entry) => entry !== viewer));
+  }, []);
+  const watching = viewers.at(-1)?.id ?? null;
   const watchingRef = useRef(watching);
   useLayoutEffect(() => {
     watchingRef.current = watching;
   }, [watching]);
-  // Conversations showing turns from the disk cache, until the desktop's arrive.
-  // They may be long out of date, so a watch opens on the latest turns rather
-  // than carrying on from them.
-  const cachedOnly = useRef(new Set<string>());
-  const desktop = connection.pairing?.desktop.fingerprint;
-  const read = useCallback(async (id: string) => {
+  const desktop = connectionState.pairing?.desktop.fingerprint;
+  const cache = useMemo(() => desktop ? turnCache(desktop) : null, [desktop]);
+  // Invalidate pending work synchronously, before the next effect runs.
+  const versions = useRef(new Map<string, number>());
+  const snapshots = useRef(new Map<string, number>());
+  // A route can lose focus to a sheet while its transcript is still mounted.
+  // Only its last unmount releases history. Otherwise reopening a long chat
+  // asks FlatList to measure a last row outside the initial render window.
+  const readers = useRef(new Map<string, number>());
+  const inactive = useRef(new Set<string>());
+  const loadingOlder = useRef(new Map<string, object>());
+  const retainWindow = useCallback((id: string) => {
+    if (hasNativeTranscript) return;
+    const open = readers.current;
+    const recent = inactive.current;
+    const requests = loadingOlder.current;
+    open.set(id, (open.get(id) ?? 0) + 1);
+    recent.delete(id);
+    return () => {
+      const remaining = (open.get(id) ?? 1) - 1;
+      if (remaining) {
+        open.set(id, remaining);
+        return;
+      }
+      open.delete(id);
+      requests.delete(id);
+      const page = turnsRef.current[id];
+      const earlier = historyRef.current[id];
+      setHistory((previous) => withoutKey(previous, id));
+      setMessages((previous) => withoutKey(previous, id));
+      if (!page) return;
+      recent.add(id);
+      const evict = recent.size > MAX_CONVERSATIONS ? recent.values().next().value : undefined;
+      if (evict !== undefined) {
+        recent.delete(evict);
+        snapshots.current.set(evict, (snapshots.current.get(evict) ?? 0) + 1);
+      }
+      const trim = page.length > TAIL;
+      if (trim || evict !== undefined) {
+        let next = turnsRef.current;
+        if (trim) next = { ...next, [id]: page.slice(-TAIL) };
+        if (evict !== undefined) next = withoutKey(next, evict);
+        turnsRef.current = next;
+        setTurns(next);
+      }
+      setWindowOlder((previous) => {
+        const kept = evict === undefined ? previous : withoutKey(previous, evict);
+        return trim || earlier?.turns.length || earlier?.older ? withValue(kept, id, true) : kept;
+      });
+    };
+  }, []);
+  const [reset, setReset] = useState<Record<string, number>>({});
+  const generation = watching ? reset[watching] : undefined;
+  const clearConversation = useCallback((id: string) => {
+    const version = (versions.current.get(id) ?? 0) + 1;
+    versions.current.set(id, version);
+    drafts.clear(id);
+    resolveChoices(receiptScope(current.current.pairing?.desktop.fingerprint ?? "", id));
+    inactive.current.delete(id);
+    loadingOlder.current.delete(id);
+    setReset((previous) => withValue(previous, id, version));
+    runIds.current.delete(id);
+    setRuns(previous => withoutKey(previous, id));
+    starting.current.delete(id);
+    setHistory((previous) => withoutKey(previous, id));
+    setWindowOlder((previous) => withoutKey(previous, id));
+    setPending((previous) => withoutKey(previous, id));
+    setErrors((previous) => withoutKey(previous, id));
+    setMessages((previous) => withoutKey(previous, id));
+    setBusy((previous) => withoutKey(previous, id));
+    showApprovals(id, []);
+    showQuestion(id, null);
+    showUsageLimit(id, null);
+    turnsRef.current = withoutKey(turnsRef.current, id);
+    setTurns((previous) => withoutKey(previous, id));
+    void cache?.save(id, []);
+  }, [cache, drafts, showApprovals, showQuestion, showUsageLimit]);
+  // Backgrounding can start and finish during the same native next() wait.
+  // End the old stream explicitly so returning always gets a fresh snapshot.
+  const [foreground, setForeground] = useState(() => AppState.currentState === "active");
+  useEffect(() => {
+    if (hasNativeTranscript) return;
+    const subscription = AppState.addEventListener("change", (state) => setForeground(state === "active"));
+    return () => subscription.remove();
+  }, []);
+  const [sync, setSync] = useState<Status["sync"]>(null);
+  const recovery = useRef<ReturnType<typeof watchRecovery> | null>(null);
+  const retry = useCallback(() => recovery.current?.retry(), []);
+  // A compact read can move the live window forward while a reader has
+  // older pages open. Keep a contiguous prefix only if it still joins.
+  const reconcileHistory = useCallback((id: string, received: Turn[], older?: boolean) => {
+    const previous = turnsRef.current[id];
+    const overlap = previous?.findIndex((turn) => turn.id === received[0]?.id) ?? -1;
+    if (overlap < 0 || older === false) {
+      setHistory((history) => withoutKey(history, id));
+    } else if (previous && overlap > 0) {
+      setHistory((history) => history[id] ? {
+        ...history,
+        [id]: { ...history[id], turns: withHistory(history[id].turns, previous.slice(0, overlap)) },
+      } : history);
+    }
+  }, []);
+  const read = useCallback(async (
+    id: string, valid: () => boolean = () => true,
+  ): Promise<RepairResult> => {
     const paired = current.current.pairing;
+    const version = versions.current.get(id);
+    const snapshot = snapshots.current.get(id);
+    const relevant = () => current.current.pairing === paired && versions.current.get(id) === version
+      && snapshot === snapshots.current.get(id) && valid();
     try {
       const result = await current.current.command<Conversation>(
         "conversation.read",
-        { conversationId: id },
+        { conversationId: id, tail: TAIL },
       );
-      if (current.current.pairing !== paired) return;
-      cachedOnly.current.delete(id);
-      const received = result.turns ?? turnsFromMessages(result.messages);
+      if (!relevant()) return "superseded";
+      // Responses must still belong to this exact viewer and window.
+      if (result.id && result.id !== id) throw new Error(tNow("workspace.connectionProvider.invalidWorkspace"));
+      // Pre-compact GPUI and Host builds return up to 30 turns regardless of
+      // tail. On a silent cold open that puts the last row beyond Android's
+      // initial render window. Only trim peers that can page those turns back.
+      const turns = result.turns ?? turnsFromMessages(result.messages);
+      const trimmed = !hasNativeTranscript && Array.isArray(result.turns) &&
+        typeof result.older === "boolean" && turns.length > TAIL;
+      const received = trimmed ? turns.slice(-TAIL) : turns;
+      const older = trimmed || result.older;
+      if (watchingRef.current === id && recovery.current &&
+          !recovery.current.acceptRead(received, result.busy, result)) return "retry";
+      snapshots.current.set(id, (snapshot ?? 0) + 1);
+      reconcileHistory(id, received, older);
       setMessages((previous) => ({ ...previous, [id]: result.messages }));
-      setTurns((previous) => ({
-        ...previous,
-        [id]: keepUnchanged(previous[id], received),
-      }));
+      const next = keepUnchanged(turnsRef.current[id], received);
+      turnsRef.current = { ...turnsRef.current, [id]: next };
+      setTurns((previous) => ({ ...previous, [id]: next }));
+      if (!result.busy || !next.length) void cache?.save(id, next, older);
       setPending((previous) => withoutConfirmedPending(previous, id, received));
       if (countUserItems(received) > 0) starting.current.delete(id);
       setBusy((previous) => withValue(previous, id, result.busy));
       showQuestion(id, result.question);
       showApprovals(id, result.approvals);
-      if (result.runId !== undefined) runIds.current.set(id, result.runId);
+      showRun(id, result);
       showUsageLimit(id, result.usageLimit);
-      // A read carries the whole conversation.
-      setWindowOlder((previous) => withValue(previous, id, false));
+      setWindowOlder((previous) => withValue(previous, id, !!older));
       setErrors((previous) => withoutKey(previous, id));
+      return "received";
     } catch (reason) {
+      if (!relevant()) return "superseded";
       const message = reason instanceof Error ? reason.message : String(reason);
-      if (current.current.pairing === paired && !startupCatalogError(starting.current, id, message))
+      if (!startupCatalogError(starting.current, id, message))
         setErrors((previous) => withValue(previous, id, message));
+      return reason instanceof LinkError && !replyLost(reason) ? "refused" : "retry";
     }
-  }, [showApprovals, showQuestion, showUsageLimit]);
-  // The open conversation streams from the desktop: one watch, whose frames
-  // land as the desktop sends them. A desktop that cannot watch, or a dropped
-  // link, falls back to reading once a second until a watch opens again.
+  }, [cache, reconcileHistory, showApprovals, showQuestion, showRun, showUsageLimit]);
+  // A native next() can be silent for a full heartbeat. Its deadline must
+  // not gate a cold open, foreground recovery or a newer catalog entry.
   useEffect(() => {
-    if (!watching || !desktop || hasNativeTranscript) return;
+    if (!watching || !cache || !foreground || hasNativeTranscript) return;
     const id = watching;
     let disposed = false;
     let watchId: number | null = null;
-    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let epoch = 0;
+    let reopen: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
     // What the watch has built so far: frames are changes against it.
     let known: Turn[] = [];
-    // The turn a reopened watch was asked to carry on from. If it opens
-    // elsewhere, the history paged in before may no longer join up with it.
-    let from: string | null = null;
-    // Timing for the first frame, to see where opening a conversation spends.
+    const valid = () => !disposed && versions.current.get(id) === generation;
+    let firstSnapshot = true;
+    let knownOlder: boolean | undefined;
+    // "known" may be a rejected patch baseline, while the displayed
+    // window can already have been trimmed by its last reader. Flush the
+    // last accepted stream page unless an independent read replaced it.
+    let unsaved: { turns: Turn[]; snapshot: number } | undefined;
+    const accepted = snapshots.current;
+    const flush = () => {
+      if (unsaved && accepted.get(id) === unsaved.snapshot)
+        void cache.save(id, unsaved.turns, knownOlder);
+      unsaved = undefined;
+    };
+    let streaming = false;
     const opened = Date.now();
-    let firstFrame = true;
+    let confirmed = false;
     const apply = (frames: WatchFrame[]) => {
       const applied = applyFrames(known, frames);
       if (!applied) return false;
-      if (__DEV__ && firstFrame) {
-        firstFrame = false;
-        console.log(`[mobile] ${id}: first frame after ${Date.now() - opened}ms`);
-      }
-      if (from && applied.turns.length > 0) {
-        if (applied.turns[0].id !== from)
-          setHistory((previous) => withoutKey(previous, id));
-        from = null;
-      }
-      cachedOnly.current.delete(id);
-      if (applied.turns !== known) {
+      const latest = frames.findLast((frame) => frame.order && !frame.error);
+      if (latest) {
+        if (!monitor.snapshot(applied.turns, applied.busy ?? streaming, latest)) {
+          // Keep the discarded baseline private so the next patch can be
+          // decoded, but don't publish old text or control state.
+          known = applied.turns;
+          return true;
+        }
+        const snapshot = (accepted.get(id) ?? 0) + 1;
+        accepted.set(id, snapshot);
+        // Omitted on patches. A new stream from an older peer may not
+        // support paging at all, so its first snapshot replaces any hint.
+        if (firstSnapshot || applied.older !== undefined || !applied.turns.length) {
+          knownOlder = applied.turns.length ? applied.older : false;
+          const older = !!knownOlder;
+          setWindowOlder((previous) => withValue(previous, id, older));
+        }
+        if (firstSnapshot || !applied.turns.length) {
+          reconcileHistory(id, applied.turns, applied.older);
+          firstSnapshot = false;
+        }
+        if (applied.busy !== undefined) streaming = applied.busy;
+        if (applied.turns !== turnsRef.current[id]) {
+          turnsRef.current = { ...turnsRef.current, [id]: applied.turns };
+          setTurns((previous) => ({ ...previous, [id]: applied.turns }));
+        }
+        unsaved = streaming && applied.turns.length ? { turns: applied.turns, snapshot } : undefined;
+        if (!unsaved) void cache.save(id, applied.turns, knownOlder);
         known = applied.turns;
-        setTurns((previous) => ({ ...previous, [id]: applied.turns }));
+        failures = 0;
+      } else {
+        // A control-only frame has no anchor to validate a disk preview.
+        if (!firstSnapshot && applied.older !== undefined) {
+          const older = applied.older;
+          knownOlder = older;
+          setWindowOlder((previous) => withValue(previous, id, older));
+        }
+        if (applied.busy !== undefined) {
+          streaming = applied.busy;
+          if (!streaming) flush();
+        }
       }
       setPending((previous) => withoutConfirmedPending(previous, id, applied.turns));
       if (countUserItems(applied.turns) > 0) starting.current.delete(id);
@@ -383,91 +568,113 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (applied.usageLimit !== undefined) showUsageLimit(id, applied.usageLimit);
       for (const question of applied.questions) showQuestion(id, question);
       if (applied.approvals) showApprovals(id, applied.approvals);
-      if (applied.runId !== undefined) runIds.current.set(id, applied.runId);
-      if (applied.older !== undefined)
-        setWindowOlder((previous) => withValue(previous, id, applied.older!));
+      showRun(id, applied);
       const error = applied.error && !startupCatalogError(starting.current, id, applied.error)
         ? applied.error
         : undefined;
+      if (error) monitor.failed();
       setErrors((previous) =>
         error ? withValue(previous, id, error) : withoutKey(previous, id),
       );
       return true;
     };
-    // What it said when it was last open is not the turn at work now.
     runIds.current.delete(id);
-    const run = async () => {
-      // Opened before, on an earlier run of the app: show its last turns
-      // while the watch opens.
-      if (!turnsRef.current[id]) {
-        const cached = await readCachedTurns(desktop, id);
-        if (disposed) return;
-        if (cached && !turnsRef.current[id]) {
-          cachedOnly.current.add(id);
-          turnsRef.current = { ...turnsRef.current, [id]: cached };
-          setTurns((previous) => (previous[id] ? previous : { ...previous, [id]: cached }));
-        }
-      }
-      while (!disposed) {
-        const pairing = current.current.pairing;
-        if (AppState.currentState !== "active" || !pairing) {
-          await pause(500);
-          continue;
-        }
-        try {
-          // Open on the latest turns, or on from the first one already here so
-          // the history paged in before still joins up.
-          known = turnsRef.current[id] ?? [];
-          // Carry on from the first turn already here, so a conversation opened
-          // before comes back as it was rather than cut to the latest turns.
-          from = cachedOnly.current.has(id) ? null : (known[0]?.id ?? null);
-          watchId = await openWatch(pairing, "conversation.watch", {
-            conversationId: id,
-            tail: TAIL,
-            incremental: true,
-            ...(from ? { from } : {}),
-          });
-          if (disposed) break;
-          if (__DEV__) console.log(`[mobile] ${id}: watch open after ${Date.now() - opened}ms`);
-          // The first frame brings every turn; keep the ones that did not change.
-          known = turnsRef.current[id] ?? [];
-          while (!disposed && AppState.currentState === "active") {
-            const frames = await nextUpdates<WatchFrame>(watchId, 10_000);
-            if (disposed || current.current.pairing !== pairing) break;
-            if (frames.length && !apply(frames)) break;
-          }
-        } catch {
-          if (disposed) break;
-          await read(id);
-          await pause((starting.current.get(id) ?? 0) > Date.now() ? 200 : 1000);
-        }
-        if (watchId !== null) void closeWatch(watchId);
-        watchId = null;
-      }
-    };
-    void run();
-    // Kept for next time once the reader leaves it, or the app goes to the background.
-    const save = () => {
-      const turns = turnsRef.current[id];
-      if (turns) void writeCachedTurns(desktop, id, turns);
-    };
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "background") save();
-    });
-    return () => {
-      disposed = true;
-      subscription.remove();
-      save();
+    if (!turnsRef.current[id]) {
+      // A slow cold cache must neither hold up the watch nor overwrite it.
+      void cache.read(id).then((cached) => {
+        if (!cached || !valid() || turnsRef.current[id]) return;
+        turnsRef.current = { ...turnsRef.current, [id]: cached.turns };
+        setTurns((previous) => previous[id] ? previous : { ...previous, [id]: cached.turns });
+        if (cached.older)
+          setWindowOlder((previous) => withValue(previous, id, "cached" as const));
+      });
+    }
+    const close = () => {
       if (watchId !== null) void closeWatch(watchId);
+      watchId = null;
     };
-  }, [watching, desktop, read, showApprovals, showQuestion, showUsageLimit]);
+    const start = async () => {
+      const pairing = current.current.pairing;
+      if (!pairing || !valid()) return;
+      const own = ++epoch;
+      const active = () => valid() && own === epoch && current.current.pairing === pairing;
+      try {
+        // A previous first turn is a paging anchor, not a resume token.
+        const handle = await openWatch(pairing, "conversation.watch", {
+          conversationId: id, tail: TAIL, incremental: true,
+        });
+        if (!active()) {
+          void closeWatch(handle);
+          return;
+        }
+        watchId = handle;
+        known = turnsRef.current[id] ?? [];
+        firstSnapshot = true;
+        while (active()) {
+          const frames = await nextUpdates<WatchFrame>(handle, 10_000);
+          if (!active()) return;
+          if (frames.length && !apply(frames)) break;
+        }
+      } catch {
+        // A lost stream and a patch with no valid baseline both need a read.
+      }
+      if (!active()) return;
+      close();
+      failures++;
+      if ((starting.current.get(id) ?? 0) > Date.now()) {
+        // A newly accepted session may not have reached the routing catalog.
+        await read(id, active);
+        if (active()) reopen = setTimeout(() => void start(), 200);
+      } else monitor.retry("stream-ended");
+    };
+    const monitor = watchRecovery(
+      conversationHint(current.current.catalog, id),
+      (state) => {
+        if (!valid()) return;
+        if (state === "current" && !confirmed) {
+          confirmed = true;
+          if (__DEV__) console.log(`[mobile] first confirmed transcript after ${Date.now() - opened}ms`);
+        }
+        setSync({ id, state });
+      },
+      (relevant) => read(id, () => valid() && relevant()),
+      () => {
+        epoch++;
+        close();
+        clearTimeout(reopen);
+        // Old peers that only answer reads must not trigger a tight open loop.
+        const delay = failures ? Math.min(1_000 * 2 ** (failures - 1), 10_000) : 0;
+        reopen = setTimeout(() => void start(), delay);
+      },
+    );
+    recovery.current = monitor;
+    void start();
+    return () => {
+      if (valid()) flush();
+      disposed = true;
+      monitor.dispose();
+      recovery.current = null;
+      clearTimeout(reopen);
+      close();
+      setSync(null);
+    };
+  }, [watching, foreground, cache, generation, read, reconcileHistory, showApprovals, showQuestion, showRun, showUsageLimit]);
+  useEffect(() => {
+    recovery.current?.catalog(conversationHint(catalog, watching));
+  }, [catalog, watching]);
+  const offline = !!connectionState.error && !connectionState.connected;
+  const wasOffline = useRef(offline);
+  useEffect(() => {
+    if (wasOffline.current && connectionState.connected) recovery.current?.retry();
+    wasOffline.current = offline;
+  }, [offline, connectionState.connected]);
   // The native transcript keeps its own watch, and passes on only the fields
   // its build knows, which approvals are not. While the catalog says the open
   // conversation waits on the user, a second, small watch brings them.
   const waiting = !!watching && (
     watching.startsWith("mono:")
-      ? connection.catalog.monos.some((mono) => monoConversationId(mono.id) === watching && mono.status === "needs-you")
-      : connection.catalog.sessions.some((session) => session.id === watching && session.waiting === "approval")
+      ? catalog.monos.some((mono) => monoConversationId(mono.id) === watching && mono.status === "needs-you")
+      : catalog.sessions.some((session) => session.id === watching && session.waiting === "approval")
   );
   useEffect(() => {
     if (!watching || !desktop || !hasNativeTranscript || !waiting) return;
@@ -525,11 +732,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       mounted.current = false;
     };
   }, []);
-  const { command, refresh } = connection;
-  const mutate = useCallback(<T,>(method: string, params: Record<string, unknown>, settle = true): Promise<T> => {
+  const { command, refresh } = connectionActions;
+  const mutate = useCallback(<T,>(method: string, params: Record<string, unknown>, settle = true, prompt?: string): Promise<T> => {
     const pairing = current.current.pairing;
+    const delivery = method === "conversation.send" || method === "session.start";
+    if (delivery && (!mounted.current || !pairing || !current.current.isCurrent(pairing)))
+      return Promise.reject(new Error(tNow("workspace.connectionProvider.connectFirst")));
     const computer = pairing?.desktop.fingerprint ?? "";
-    const signature = JSON.stringify([computer, method, params]);
+    // Identical labels on two different prompts are separate operations.
+    const signature = JSON.stringify([computer, method, params, prompt]);
     const running = inFlight.current.get(signature);
     if (running) return running as Promise<T>;
     const run = async () => {
@@ -544,7 +755,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         // It may have run. Find out from that computer; never send it again.
         const scope = receiptScope(computer, String(params.conversationId ?? params.projectId ?? ""));
         try {
-          result = await settleReceipt<T>(pairing, id, scope, () => mounted.current);
+          result = await settleReceipt<T>(pairing, id, scope, () => mounted.current, prompt, delivery);
         } catch (unsettled) {
           // A later Stop is for a later turn, not a retry of this one.
           if (method === "session.cancel") forgetCommandId(signature);
@@ -589,12 +800,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
   // The message shows at once, as its own turn, until the desktop's transcript
   // has one more user message than when it was sent.
-  const sendMessage = useCallback(async (conversationId: string, text: string, attachments: Attachment[] = []) => {
+  const sendMessage = useCallback(async (conversationId: string, text: string, attachments: Attachment[] = [], prompt?: string) => {
+    const owner = current.current.pairing;
+    const version = versions.current.get(conversationId);
     const at = Date.now();
     const id = `pending:${at}`;
     const userCount = hasNativeTranscript
       ? (nativeUserCounts.current[conversationId] ?? 0)
       : countUserItems(turnsRef.current[conversationId]);
+    const afterUserId = hasNativeTranscript
+      ? nativeLastUsers.current[conversationId]
+      : lastUser(turnsRef.current[conversationId])?.id;
     setPending((previous) => ({
       ...previous,
       [conversationId]: {
@@ -610,8 +826,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ],
         },
         userCount,
-        ...(hasNativeTranscript && nativeLastUsers.current[conversationId]
-          ? { afterUserId: nativeLastUsers.current[conversationId]! } : {}),
+        ...(afterUserId ? { afterUserId } : {}),
       },
     }));
     try {
@@ -619,20 +834,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         conversationId,
         text,
         ...(attachments.length ? { attachments: toWire(attachments) } : {}),
-      });
+      }, true, prompt);
     } catch (reason) {
-      setPending((previous) => withoutKey(previous, conversationId));
+      setPending((previous) => previous[conversationId]?.turn.id === id
+        ? withoutKey(previous, conversationId)
+        : previous);
       throw reason;
     }
-    if (hasNativeTranscript) return; // The native watch retires the local echo.
+    // A late receipt belongs to its original computer and conversation. The
+    // connection's command callback may already point at a different peer.
+    if (hasNativeTranscript || !mounted.current || !owner || !current.current.isCurrent(owner) ||
+        versions.current.get(conversationId) !== version) return;
+    // Retire only a confirmed echo. A failed read is not confirmation,
+    // and the bounded tail can still have the same number of user items.
     await read(conversationId);
-    // The read has the message; the watch may have brought it already.
-    setPending((previous) =>
-      previous[conversationId]?.turn.id === id ? withoutKey(previous, conversationId) : previous,
-    );
   }, [mutate, read]);
   // Pages in the turns before the earliest one here.
-  const loadingOlder = useRef(new Set<string>());
   const loadOlder = useCallback(
     async (conversationId: string) => {
       if (loadingOlder.current.has(conversationId)) return;
@@ -640,13 +857,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         historyRef.current[conversationId]?.turns[0] ?? turnsRef.current[conversationId]?.[0]
       )?.id;
       if (!before) return;
-      loadingOlder.current.add(conversationId);
+      const version = versions.current.get(conversationId);
+      const request = {};
+      loadingOlder.current.set(conversationId, request);
       try {
         const page = await command<History>("conversation.older", {
           conversationId,
           before,
           limit: OLDER_PAGE,
         });
+        const currentBefore = (historyRef.current[conversationId]?.turns[0] ?? turnsRef.current[conversationId]?.[0])?.id;
+        if (loadingOlder.current.get(conversationId) !== request ||
+            versions.current.get(conversationId) !== version || currentBefore !== before) return;
         setHistory((previous) => ({
           ...previous,
           [conversationId]: {
@@ -655,7 +877,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           },
         }));
       } finally {
-        loadingOlder.current.delete(conversationId);
+        if (loadingOlder.current.get(conversationId) === request) loadingOlder.current.delete(conversationId);
       }
     },
     [command],
@@ -675,20 +897,48 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [mutate],
   );
   const stop = useCallback(
-    async (conversationId: string) => {
+    async (conversationId: string, visibleRun?: string) => {
+      if (visibleRun !== undefined) {
+        const owner = current.current.pairing;
+        const valid = () => mounted.current && !!owner && current.current.isCurrent(owner) &&
+          watchingRef.current === conversationId && runIds.current.get(conversationId) === visibleRun;
+        if (!visibleRun || !valid() || current.current.connected === false)
+          throw new Error(tNow("workspace.workspaceProvider.turnChanged"));
+        const mark = (stopping: boolean) => setRuns((previous) => {
+          const run = previous[conversationId];
+          return run?.id === visibleRun && run.stopping !== stopping
+            ? withValue(previous, conversationId, { ...run, stopping }) : previous;
+        });
+        mark(true);
+        try {
+          await mutate("session.cancel", { conversationId, runId: visibleRun });
+        } catch (reason) {
+          mark(false);
+          throw reason;
+        }
+        // Acceptance can precede cancellation. Only a current read or the
+        // watch ending this run releases its pending Stop state.
+        if (valid()) await read(conversationId, valid);
+        return;
+      }
       // The turn on screen, so a Stop that comes late can't end the next one.
       // Unknown for a session stopped from a list, or on an older computer:
       // that stops whichever turn is at work.
       let runId: string | null | undefined;
       if (watchingRef.current === conversationId) {
-        const shown = nativeLastUsers.current[conversationId];
+        const shown = hasNativeTranscript
+          ? nativeLastUsers.current[conversationId]
+          : lastUser(turnsRef.current[conversationId])?.id;
         const sent = pendingRef.current[conversationId];
-        if (!hasNativeTranscript) runId = runIds.current.get(conversationId);
-        else if (shown || sent) {
-          // The native transcript doesn't pass the turn on. Read it, and take
-          // it only while the latest message is still the one on screen, or
-          // one just sent from here that the transcript has yet to show.
-          const latest = await command<Conversation>("conversation.read", { conversationId });
+        if (!hasNativeTranscript && runIds.current.has(conversationId)) {
+          runId = runIds.current.get(conversationId);
+          if (runId === null) return;
+        } else if (shown || sent || (!hasNativeTranscript && turnsRef.current[conversationId]?.length)) {
+          // The native view and cached pages don't carry a run ID. Bind
+          // Stop to the last visible prompt or a just-sent local message.
+          const latest = await command<Conversation>("conversation.read", {
+            conversationId, ...(!hasNativeTranscript && { tail: TAIL }),
+          });
           if (latest.runId === null) return;
           const last = lastUser(latest.turns);
           const onScreen = !!last && (last.id === shown ||
@@ -755,7 +1005,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const renameSession = useCallback(
     async (session: SessionSummary, title: string) => {
       await mutate("session.rename", { conversationId: session.id, title });
-      setRenamed((previous) => ({ ...previous, [session.id]: { title, from: session.title } }));
+      const listed = current.current.catalog.sessions.find((row) => row.id === session.id);
+      setRenamed((previous) => {
+        // Two quick renames can precede the next poll. Keep the original
+        // baseline until the desktop reports the intermediate title.
+        const prior = previous[session.id];
+        const from = prior?.title === session.title && (!listed || listed.title === prior.from)
+          ? prior.from : session.title;
+        return { ...previous, [session.id]: { title, from } };
+      });
       void refresh();
     },
     [mutate, refresh],
@@ -773,10 +1031,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ...(change.addProject && !mono.projectIds.includes(change.addProject) ? [change.addProject] : []),
         ];
       const fields = Object.keys(next) as MonoField[];
+      const listed = current.current.catalog.monos.find((row) => row.id === mono.id);
       setMonoEdits((previous) => {
         const edits = { ...previous[mono.id] };
-        for (const field of fields)
-          edits[field] = { value: next[field], from: edits[field]?.from ?? mono[field] };
+        for (const field of fields) {
+          const prior = edits[field];
+          const from = prior && listed && sameValue(listed[field], prior.from)
+            ? prior.from : mono[field];
+          edits[field] = { value: next[field], from };
+        }
         return { ...previous, [mono.id]: edits };
       });
       try {
@@ -795,11 +1058,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     [command, refresh],
   );
+  const clearMono = useCallback(async (method: "mono.reset" | "mono.delete", monoId: string) => {
+    await command(method, { monoId });
+    clearConversation(monoConversationId(monoId));
+  }, [command, clearConversation]);
   const removeSession = useCallback(
     async (method: "session.delete" | "session.archive", conversationId: string) => {
       setDeleted((previous) => new Set(previous).add(conversationId));
       try {
         await mutate(method, { conversationId });
+        clearConversation(conversationId);
       } catch (reason) {
         setDeleted((previous) => {
           const next = new Set(previous);
@@ -810,7 +1078,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       void refresh();
     },
-    [mutate, refresh],
+    [mutate, refresh, clearConversation],
   );
   const deleteSession = useCallback(
     (conversationId: string) => removeSession("session.delete", conversationId),
@@ -831,20 +1099,58 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }),
     [command],
   );
-  const { catalog, selection } = connection;
+  const { selection } = connectionState;
+  const selectedProjectIds = useMemo(
+    () => new Set(selection?.projectIds ?? []),
+    [selection?.projectIds],
+  );
+  const selectedMonoIds = useMemo(
+    () => new Set(MONOS_ENABLED ? (selection?.monoIds ?? []) : []),
+    [selection?.monoIds],
+  );
+  const projects = useMemo(
+    () => catalog.projects.filter((project) => selectedProjectIds.has(project.id)),
+    [catalog.projects, selectedProjectIds],
+  );
+  const projectsSlice = useMemo<WorkspaceProjects>(
+    () => ({ projects, allProjects: catalog.projects }),
+    [projects, catalog.projects],
+  );
+  const monos = useMemo(
+    () =>
+      catalog.monos
+        .filter((mono) => selectedMonoIds.has(mono.id))
+        .map((mono) => {
+          const edits = monoEdits[mono.id];
+          if (!edits) return mono;
+          const shown = { ...mono };
+          for (const [field, edit] of Object.entries(edits) as [MonoField, { value: unknown; from: unknown }][])
+            if (sameValue(mono[field], edit.from)) Object.assign(shown, { [field]: edit.value });
+          return shown;
+        }),
+    [catalog.monos, selectedMonoIds, monoEdits],
+  );
+  const monosSlice = useMemo<WorkspaceMonos>(() => ({ monos }), [monos]);
+  const selectedSessions = useMemo(
+    () =>
+      catalog.sessions.filter(
+        (session) => includesSession(selectedProjectIds, selectedMonoIds, session),
+      ),
+    [catalog.sessions, selectedProjectIds, selectedMonoIds],
+  );
   // The sessions the workspace already lists, read as a session is opened.
   const listedRef = useRef<ReadonlySet<string>>(new Set());
   useLayoutEffect(() => {
-    listedRef.current = new Set([
-      ...selectedWorkspace(catalog, selection).sessions.map((session) => session.id),
-      ...Object.keys(remembered),
-    ]);
-  }, [catalog, selection, remembered]);
+    listedRef.current = new Set(selectedSessions.map((session) => session.id));
+  }, [selectedSessions]);
   // Only a session the workspace doesn't list yet (one paged in) changes it:
   // opening a listed one must not re-render every screen as it is pushed.
   const rememberSession = useCallback((session: SessionSummary) => {
     if (listedRef.current.has(session.id)) return;
-    setRemembered((previous) => ({ ...previous, [session.id]: session }));
+    setRemembered((previous) => {
+      const known = previous[session.id];
+      return known && sameValue(known, session) ? previous : { ...previous, [session.id]: session };
+    });
   }, []);
   const nativeTranscriptStatus = useCallback((id: string, status: NativeTranscriptStatus) => {
     nativeUserCounts.current[id] = status.userCount;
@@ -868,31 +1174,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
     }
   }, [showQuestion, showUsageLimit]);
-  const workspace = useMemo<Workspace>(() => {
-    const selected = selectedWorkspace(catalog, selection);
-    const known = new Set(selected.sessions.map((session) => session.id));
-    const edited = (session: SessionSummary) =>
-      deleted.has(session.id)
-        ? null
-        : renamed[session.id]?.from === session.title
-          ? { ...session, title: renamed[session.id].title }
-          : session;
-    return {
-      projects: selected.projects,
-      allProjects: catalog.projects,
-      monos: selected.monos.map((mono) => {
-        const edits = monoEdits[mono.id];
-        if (!edits) return mono;
-        const shown = { ...mono };
-        for (const [field, edit] of Object.entries(edits) as [MonoField, { value: unknown; from: unknown }][])
-          if (sameValue(mono[field], edit.from)) Object.assign(shown, { [field]: edit.value });
-        return shown;
-      }),
-      sessions: [
-        ...selected.sessions,
-        ...Object.values(remembered).filter((session) => !known.has(session.id)),
-      ].flatMap((session) => edited(session) ?? []),
+  const edited = useCallback(
+    (session: SessionSummary) => {
+      if (deleted.has(session.id)) return null;
+      const rename = renamed[session.id];
+      return rename && rename.from === session.title ? { ...session, title: rename.title } : session;
+    },
+    [deleted, renamed],
+  );
+  const sessions = useMemo(() => {
+    const known = new Set(selectedSessions.map((session) => session.id));
+    return [
+      ...selectedSessions,
+      ...Object.values(remembered).filter((session) =>
+        !known.has(session.id) && includesSession(selectedProjectIds, selectedMonoIds, session),
+      ),
+    ].flatMap((session) => edited(session) ?? []);
+  }, [selectedSessions, remembered, edited, selectedProjectIds, selectedMonoIds]);
+  const sessionsSlice = useMemo<WorkspaceSessions>(
+    () => ({ sessions, edited }),
+    [sessions, edited],
+  );
+  const actions = useMemo<WorkspaceActions>(
+    () => ({
       watch,
+      clearMono,
       startSession,
       sendMessage,
       stop,
@@ -909,55 +1215,89 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       editMono,
       deleteSession,
       archiveSession,
-      edited,
       nativeTranscriptStatus,
-    };
-  }, [
-    renamed,
-    monoEdits,
-    editMono,
-    deleted,
-    catalog,
-    selection,
-    remembered,
-    startSession,
-    sendMessage,
-    stop,
-    answerQuestion,
-    decideApproval,
-    keepQuestionOpen,
-    recoverUsage,
-    listSessions,
-    rememberSession,
-    loadOlder,
-    listModels,
-    configureSession,
-    renameSession,
-    deleteSession,
-    archiveSession,
-    nativeTranscriptStatus,
-  ]);
+    }),
+    [
+      watch,
+      clearMono,
+      startSession,
+      sendMessage,
+      stop,
+      answerQuestion,
+      decideApproval,
+      keepQuestionOpen,
+      recoverUsage,
+      listSessions,
+      rememberSession,
+      loadOlder,
+      listModels,
+      configureSession,
+      renameSession,
+      editMono,
+      deleteSession,
+      archiveSession,
+      nativeTranscriptStatus,
+    ],
+  );
   const live = useMemo<Live>(
-    () => ({ messages, turns, pending, history, windowOlder }),
-    [messages, turns, pending, history, windowOlder],
+    () => ({ messages, turns, pending, history, windowOlder, retainWindow }),
+    [messages, turns, pending, history, windowOlder, retainWindow],
   );
   const status = useMemo<Status>(
-    () => ({ busy, errors, questions, approvals, usageLimits }),
-    [busy, errors, questions, approvals, usageLimits],
+    () => ({ busy, runs, errors, questions, approvals, usageLimits, sync, retry }),
+    [busy, runs, errors, questions, approvals, usageLimits, sync, retry],
   );
   return (
-    <WorkspaceContext value={workspace}>
-      <StatusContext value={status}>
-        <LiveContext value={live}>{children}</LiveContext>
-      </StatusContext>
-    </WorkspaceContext>
+    <WorkspaceActionsContext value={actions}>
+      <WorkspaceProjectsContext value={projectsSlice}>
+        <WorkspaceMonosContext value={monosSlice}>
+          <WorkspaceSessionsContext value={sessionsSlice}>
+            <StatusContext value={status}>
+              <ComposerDraftContext value={drafts}>
+                <LiveContext value={live}>{children}</LiveContext>
+              </ComposerDraftContext>
+            </StatusContext>
+          </WorkspaceSessionsContext>
+        </WorkspaceMonosContext>
+      </WorkspaceProjectsContext>
+    </WorkspaceActionsContext>
   );
 }
-export function useWorkspace() {
-  const workspace = use(WorkspaceContext);
-  if (!workspace)
+export function useWorkspaceActions() {
+  const actions = use(WorkspaceActionsContext);
+  if (!actions)
+    throw new Error("useWorkspaceActions must be used inside WorkspaceProvider");
+  return actions;
+}
+export function useWorkspaceProjects() {
+  const projects = use(WorkspaceProjectsContext);
+  if (!projects)
+    throw new Error("useWorkspaceProjects must be used inside WorkspaceProvider");
+  return projects;
+}
+export function useWorkspaceMonos() {
+  const monos = use(WorkspaceMonosContext);
+  if (!monos)
+    throw new Error("useWorkspaceMonos must be used inside WorkspaceProvider");
+  return monos;
+}
+export function useWorkspaceSessions() {
+  const sessions = use(WorkspaceSessionsContext);
+  if (!sessions)
+    throw new Error("useWorkspaceSessions must be used inside WorkspaceProvider");
+  return sessions;
+}
+export function useWorkspace(): Workspace {
+  const actions = use(WorkspaceActionsContext);
+  const projects = use(WorkspaceProjectsContext);
+  const monos = use(WorkspaceMonosContext);
+  const sessions = use(WorkspaceSessionsContext);
+  if (!actions || !projects || !monos || !sessions)
     throw new Error("useWorkspace must be used inside WorkspaceProvider");
-  return workspace;
+  return useMemo(
+    () => ({ ...projects, ...monos, ...sessions, ...actions }),
+    [projects, monos, sessions, actions],
+  );
 }
 /** The open conversations as they stream in. Re-renders with every frame. */
 function useLive() {
@@ -972,16 +1312,18 @@ function useLive() {
  * The watch opens only once `watching`, say once a pushed screen is moving.
  */
 export function useConversation(id: string | null, watching = true) {
-  const { watch } = useWorkspace();
+  const { watch } = useWorkspaceActions();
   const status = use(StatusContext);
   if (!status) throw new Error("useConversation must be used inside WorkspaceProvider");
   useEffect(() => {
-    if (!watching) return;
-    watch(id);
-    return () => watch(null);
+    if (watching && id) return watch(id);
   }, [id, watch, watching]);
+  const sync = !id || hasNativeTranscript ? "current" : status.sync?.id === id ? status.sync.state : "checking";
   return {
+    sync,
+    retry: status.retry,
     busy: id ? !!status.busy[id] : false,
+    run: id && watching && sync === "current" && status.busy[id] ? status.runs[id] : undefined,
     error: id ? (status.errors[id] ?? null) : null,
     question: id ? (status.questions[id] ?? null) : null,
     approvals: id ? (status.approvals[id] ?? NO_APPROVALS) : NO_APPROVALS,
@@ -990,8 +1332,9 @@ export function useConversation(id: string | null, watching = true) {
 }
 /** A conversation's turns as they stream in. Re-renders with every frame. */
 export function useConversationTurns(id: string | null) {
-  const { loadOlder } = useWorkspace();
-  const { messages, turns, pending, history, windowOlder } = useLive();
+  const { loadOlder } = useWorkspaceActions();
+  const { messages, turns, pending, history, windowOlder, retainWindow } = useLive();
+  useEffect(() => id ? retainWindow(id) : undefined, [id, retainWindow]);
   const current = id ? turns[id] : undefined;
   const earlier = id ? history[id] : undefined;
   const sent = id ? pending[id] : undefined;
@@ -1000,18 +1343,21 @@ export function useConversationTurns(id: string | null) {
     () => withPending(withHistory(earlier?.turns, current ?? []), sent),
     [earlier, current, sent],
   );
-  const hasOlder = id ? (earlier ? earlier.older : !!windowOlder[id]) : false;
+  const hasOlder = id ? (earlier ? earlier.older : windowOlder[id] ?? false) : false;
   return {
     messages: id ? (messages[id] ?? []) : [],
     turns: id ? merged : [],
     hasOlder,
-    loadOlder: useCallback(() => (id ? loadOlder(id) : Promise.resolve()), [id, loadOlder]),
+    loadOlder: useCallback(
+      () => (id && hasOlder !== "cached" ? loadOlder(id) : Promise.resolve()),
+      [id, hasOlder, loadOlder],
+    ),
   };
 }
 /** Local sends only. Streamed turns are owned by the native view. */
 export function useNativeTranscript(id: string) {
   const { pending } = useLive();
-  const { nativeTranscriptStatus } = useWorkspace();
+  const { nativeTranscriptStatus } = useWorkspaceActions();
   return {
     pending: pending[id] ?? null,
     onStatus: useCallback((status: NativeTranscriptStatus) => nativeTranscriptStatus(id, status), [id, nativeTranscriptStatus]),
@@ -1045,8 +1391,14 @@ function withHistory(earlier: Turn[] | undefined, turns: Turn[]): Turn[] {
   return [...earlier.filter((turn) => !watched.has(turn.id)), ...turns];
 }
 
+function confirmsSend(turns: Turn[], send: PendingSend) {
+  if (!send.afterUserId) return countUserItems(turns) > send.userCount;
+  const latest = lastUser(turns);
+  return !!latest && latest.id !== send.afterUserId && latest.text === lastUser([send.turn])?.text;
+}
+
 function withPending(turns: Turn[], send: PendingSend | undefined): Turn[] {
-  return send && countUserItems(turns) <= send.userCount ? [...turns, send.turn] : turns;
+  return send && !confirmsSend(turns, send) ? [...turns, send.turn] : turns;
 }
 
 function withoutConfirmedPending(
@@ -1055,7 +1407,7 @@ function withoutConfirmedPending(
   turns: Turn[],
 ): Record<string, PendingSend> {
   const sent = pending[id];
-  return sent && countUserItems(turns) > sent.userCount ? withoutKey(pending, id) : pending;
+  return sent && confirmsSend(turns, sent) ? withoutKey(pending, id) : pending;
 }
 
 function startupCatalogError(starting: Map<string, number>, id: string, message: string) {

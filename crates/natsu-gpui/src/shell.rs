@@ -44,6 +44,7 @@ mod quick_open;
 mod rails;
 mod remote_projects;
 mod remote_sessions;
+mod reply_reads;
 mod search;
 mod session_filters;
 mod session_folders;
@@ -178,6 +179,8 @@ enum WorkspaceRegion {
     ProjectRail,
     Sidebar,
     Main,
+    EditorToolbar,
+    TitleBar,
     RightPanel,
     TerminalDock,
 }
@@ -597,6 +600,9 @@ pub(crate) struct Shell {
     orchestration_workers: HashMap<i64, i64>,
     /// Sessions an /operator thread started, by the session that started them.
     started_by: HashMap<i64, i64>,
+    /// Fork lineage metadata for forked child sessions.
+    forking: std::collections::HashSet<i64>,
+    fork_origins: HashMap<i64, natsu_core::agent::ForkOrigin>,
     /// The sidebar rails under orchestrators and /operator threads.
     rails: rails::Rails,
     usage_footer: Entity<UsageFooter>,
@@ -668,6 +674,7 @@ pub(crate) struct Shell {
     quick: crate::quick_composer::Controller,
     /// Chats whose turn ended out of view, and how.
     unseen_finished: HashMap<i64, Outcome>,
+    unread_replies: HashMap<i64, String>,
     archiving: HashSet<i64>,
     archive: archive::State,
     archive_shortcut_held: bool,
@@ -716,6 +723,7 @@ pub(crate) struct Shell {
     order: Vec<i64>,
     pub(crate) workspace: Workspace,
     focus: FocusHandle,
+    titlebar_focus: FocusHandle,
     project_rail_focus: FocusHandle,
     sidebar_focus: FocusHandle,
     main_focus: FocusHandle,
@@ -800,6 +808,12 @@ pub(crate) struct Shell {
     pending_review: Option<(i64, crate::review::ReviewTab)>,
     /// Settings > Worktrees was asked for from a chat.
     pending_worktree_settings: bool,
+    /// A chat asked to resume its provider CLI in the integrated terminal.
+    pending_continue_in_terminal: Option<i64>,
+    #[cfg(test)]
+    test_terminal_pid: Option<u32>,
+    #[cfg(test)]
+    test_terminal_handoff_resolver: Option<fn(Kind) -> Option<std::path::PathBuf>>,
     pending_composer_focus: Option<i64>,
     review_focused: bool,
     review_drag: bool,
@@ -1044,6 +1058,9 @@ impl Shell {
         let details_deferred = sidebar_metadata.details_deferred;
         let worktree_focus = workspace.worktree_focus.clone();
         let session_worktrees = sidebar_metadata.worktrees;
+        let unread_replies = locked(&store)
+            .and_then(|s| s.unread_replies())
+            .unwrap_or_default();
         let notification_state = notifications::State::new(&workspace, store.clone(), cx);
         let classic_session_search = classic_sidebar::session_search(cx);
         let classic_search_subscription =
@@ -1089,6 +1106,10 @@ impl Shell {
             orchestration_summaries: sidebar_metadata.orchestrations,
             orchestration_workers: sidebar_metadata.orchestration_workers,
             started_by: sidebar_metadata.started_by,
+            forking: Default::default(),
+            fork_origins: locked(&store)
+                .and_then(|s| s.fork_origins())
+                .unwrap_or_default(),
             rails: Default::default(),
             usage_footer,
             keep_awake,
@@ -1144,7 +1165,11 @@ impl Shell {
             notification_state,
             github_star: Default::default(),
             quick: Default::default(),
-            unseen_finished: HashMap::new(),
+            unseen_finished: unread_replies
+                .keys()
+                .map(|&id| (id, Outcome::Done))
+                .collect(),
+            unread_replies,
             archiving: HashSet::new(),
             archive: archive::State::default(),
             archive_shortcut_held: false,
@@ -1189,6 +1214,7 @@ impl Shell {
             order: Vec::new(),
             workspace,
             focus: cx.focus_handle(),
+            titlebar_focus: cx.focus_handle(),
             project_rail_focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
             main_focus: cx.focus_handle(),
@@ -1253,6 +1279,11 @@ impl Shell {
             review_slide: None,
             pending_review: None,
             pending_worktree_settings: false,
+            pending_continue_in_terminal: None,
+            #[cfg(test)]
+            test_terminal_pid: None,
+            #[cfg(test)]
+            test_terminal_handoff_resolver: None,
             pending_composer_focus: None,
             review_focused: false,
             review_drag: false,
@@ -1576,6 +1607,12 @@ impl Shell {
             }));
         self.observations.push(cx.subscribe(
             &view,
+            |this, _, request: &crate::response_actions::ForkRequest, cx| {
+                this.fork_session(request.clone(), false, cx)
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
             |this, _, _: &crate::conversation::OpenWorktreeSettings, cx| {
                 this.pending_worktree_settings = true;
                 cx.notify();
@@ -1587,6 +1624,13 @@ impl Shell {
                 let tab = event.0.clone();
                 // The card's pane takes focus, so its review opens beside it.
                 this.pending_review = Some((id, tab));
+                cx.notify();
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
+            |this, _, event: &crate::conversation::ContinueInTerminal, cx| {
+                this.pending_continue_in_terminal = Some(event.0);
                 cx.notify();
             },
         ));
@@ -1603,7 +1647,11 @@ impl Shell {
         self.observe_orchestration(&view, id, cx);
         self.observe_swarm(&view, id, cx);
         self.observe_session_folders(&view, id, cx);
+        self.observe_reply_reads(id, &view, cx);
         self.sessions.insert(id, view);
+        if self.unread_replies.contains_key(&id) {
+            self.refresh_session_mark(id, cx);
+        }
         if !self.order.contains(&id) {
             self.order.push(id);
         }
@@ -1649,7 +1697,13 @@ impl Shell {
         {
             self.unseen_finished.insert(id, outcome);
         }
-        if focused || session.summary.archived {
+        if !busy
+            && !session.busy
+            && !session.summary.archived
+            && self.unread_replies.contains_key(&id)
+        {
+            self.unseen_finished.entry(id).or_insert(Outcome::Done);
+        } else if focused || session.summary.archived {
             self.unseen_finished.remove(&id);
         }
         let state = if busy {
@@ -1798,6 +1852,185 @@ impl Shell {
                 Err(error) => {
                     this.error = Some(error);
                     cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn fork_session_from_sidebar(&mut self, id: i64, _window: &mut Window, cx: &mut Context<Self>) {
+        self.fork_latest(id, false, cx);
+    }
+    fn fork_latest(&mut self, id: i64, to_terminal: bool, cx: &mut Context<Self>) {
+        if let Some(view) = self.sessions.get(&id).cloned() {
+            if to_terminal && view.read(cx).terminal_permission_blocked() {
+                self.error =
+                    Some(tr("The CLI cannot preserve plan or read-only restrictions.").into());
+                cx.notify();
+                return;
+            }
+            let blocker = view.read(cx).fork_blocker(cx);
+            if let Some(reason) = blocker {
+                self.error = Some(reason);
+                cx.notify();
+                return;
+            }
+        } else if let Some(summary) = self.session_summaries.get(&id) {
+            if summary.cwd.starts_with("remote://") {
+                self.error = Some(tr("Forking remote sessions is not supported yet.").into());
+                cx.notify();
+                return;
+            }
+            if !summary.has_messages {
+                self.error = Some(tr("Send a message before forking this conversation.").into());
+                cx.notify();
+                return;
+            }
+        } else {
+            return;
+        }
+        let disable_claude_hooks = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(|preferences| !preferences.claude_hooks);
+        let environment = self
+            .sessions
+            .get(&id)
+            .map(|view| view.read(cx).app_environment().clone())
+            .unwrap_or_default();
+        self.fork_session(
+            crate::response_actions::ForkRequest {
+                parent_id: id,
+                tail_excluded: 0,
+                initial_prompt: None,
+                environment,
+                disable_claude_hooks,
+            },
+            to_terminal,
+            cx,
+        );
+    }
+    fn fork_session(
+        &mut self,
+        request: crate::response_actions::ForkRequest,
+        to_terminal: bool,
+        cx: &mut Context<Self>,
+    ) {
+        use natsu_core::{
+            agent::ForkMode,
+            provider::{self, ForkTarget},
+            store::ForkSessionSpec,
+        };
+        let parent_id = request.parent_id;
+        if !self.forking.insert(parent_id) {
+            return;
+        }
+        let navigation_revision = self.navigation_revision;
+        let store = self.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            let _reservation = crate::runtime::ForkLock::acquire(&store, parent_id)?;
+            let context = locked(&store)?
+                .prepare_fork_context_from_tail(request.parent_id, request.tail_excluded)?;
+            if locked(&store)?.terminal_owned(&context.parent)? {
+                return Err("Session is controlled by the terminal".into());
+            }
+            let kind = Kind::parse(&context.parent.provider).ok_or("Unknown provider")?;
+            let execution_cwd = context
+                .settings
+                .worktree_cwd
+                .as_deref()
+                .filter(|_| !context.settings.worktree_removed)
+                .unwrap_or(&context.parent.cwd)
+                .to_owned();
+            if (to_terminal && kind != Kind::Codex) || !provider::supports_native_fork(kind) {
+                return Err("Native session fork unavailable for this provider".to_string());
+            }
+            let binary = provider::resolve(kind).ok_or("Provider CLI not found")?;
+            let mut settings = context.settings.clone();
+            if settings.account.root.is_none()
+                && settings.account.id != natsu_core::accounts::DEFAULT
+            {
+                settings.account.root =
+                    locked(&store)?.data_dir().map(std::path::Path::to_path_buf);
+            }
+            settings.environment.extend(request.environment.clone());
+            settings.disable_claude_hooks = request.disable_claude_hooks;
+            let provider_request = provider::Request {
+                kind,
+                binary,
+                cwd: std::path::PathBuf::from(&execution_cwd),
+                prompt: String::new(),
+                provider_id: context.parent.provider_id.clone(),
+                model: context.settings.model.clone(),
+                settings,
+            };
+            let target = ForkTarget {
+                selected: context.selected.as_deref(),
+                prompts: &context.prompts,
+                index: context.user_position.index,
+            };
+            let id = provider::fork_session(provider_request, target)?;
+            let mode = if provider::pending_fork(&id) {
+                ForkMode::Pending
+            } else {
+                ForkMode::Native
+            };
+            let mut db = locked(&store)?;
+            let now = db.prepare_fork_context_from_tail(parent_id, request.tail_excluded)?;
+            if now.parent.provider != context.parent.provider
+                || now.parent.cwd != context.parent.cwd
+                || now.settings.account.id != context.settings.account.id
+                || now.settings.worktree_cwd != context.settings.worktree_cwd
+                || now.parent.provider_id != context.parent.provider_id
+                || now.settings.revision != context.settings.revision
+                || now.rows_through != context.rows_through
+                || now.prompts != context.prompts
+                || now.selected != context.selected
+            {
+                return Err("Parent changed during fork".into());
+            }
+            let forked = db.fork_session(&ForkSessionSpec {
+                parent_id: request.parent_id,
+                row_end: Some(context.row_end),
+                title: None,
+                provider_id: Some(id),
+                mode,
+            })?;
+            Ok::<_, String>((forked, request.initial_prompt))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.forking.remove(&parent_id);
+                match result {
+                    Ok((forked, initial_prompt)) => {
+                        let id = forked.summary.id;
+                        let notice = match forked.origin.mode {
+                            ForkMode::Native => tr(
+                                "Native fork created. Both chats share the working directory.",
+                            ),
+                            ForkMode::Pending => tr(
+                                "Claude will create the fork on first send. Both chats share the working directory.",
+                            ),
+                        }.to_owned();
+                        this.started_by.insert(id, parent_id);
+                        this.fork_origins.insert(id, forked.origin.clone());
+                        this.add(forked.summary, cx);
+                        this.sessions[&id].update(cx, |view, cx| {
+                            view.install_fork(forked.settings, forked.rows, notice, initial_prompt, cx)
+                        });
+                        this.order.retain(|s| *s != id);
+                        this.order.insert(0, id);
+                        this.invalidate_chrome(cx);
+                        if this.navigation_revision == navigation_revision {
+                            this.activate_session(id, window, cx);
+                            if to_terminal && forked.origin.mode==ForkMode::Native {
+                                this.continue_session_in_terminal(id,window,cx);
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        this.error = Some(error);
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -3472,7 +3705,33 @@ impl Shell {
         shell: Option<String>,
         cx: &mut Context<Self>,
     ) -> Entity<Terminal> {
-        let terminal = cx.new(|cx| Terminal::with_shell(cwd, shell, cx));
+        self.spawn_terminal_with_options(
+            cwd,
+            shell,
+            crate::terminal::TerminalLaunchOptions::default(),
+            cx,
+        )
+    }
+    pub(super) fn spawn_terminal_with_options(
+        &mut self,
+        cwd: String,
+        shell: Option<String>,
+        options: crate::terminal::TerminalLaunchOptions,
+        cx: &mut Context<Self>,
+    ) -> Entity<Terminal> {
+        let linked = options.session_link.as_ref().map(|link| link.session_id);
+        let terminal = cx.new(|cx| Terminal::with_shell(cwd, shell, options, cx));
+        if let Some(id) = linked {
+            let pid = terminal.read(cx).shell_pid;
+            #[cfg(test)]
+            let pid = self.test_terminal_pid.unwrap_or(pid);
+            let pid = (pid != 0).then_some(pid);
+            if let Err(error) = locked(&self.store).and_then(|s| s.record_terminal_start(id, pid)) {
+                self.error = Some(error);
+            } else if pid.is_none() {
+                self.error = Some("Could not start the CLI".into());
+            }
+        }
         self.observations
             .push(cx.subscribe(&terminal, |_, _, _: &TerminalEvent, cx| cx.notify()));
         terminal
@@ -3650,8 +3909,11 @@ impl Shell {
             (t.foreground.clone(), project_name(&t.cwd))
         };
         // The panel's last terminal stays: closing it hides the panel, and
-        // stops whatever it was running.
-        if self.terminal_in_panel(cx) && self.terminals.get(&project).is_some_and(|t| t.len() == 1)
+        // stops whatever it was running. A linked CLI has no shell to
+        // return to, so use the normal confirmed close path for its PTY.
+        if terminal.read(cx).session_link.is_none()
+            && self.terminal_in_panel(cx)
+            && self.terminals.get(&project).is_some_and(|t| t.len() == 1)
         {
             let Some(process) = process else {
                 self.set_right_panel_open(false, window, cx);
@@ -4837,6 +5099,15 @@ impl Shell {
             self.focus_active(window, cx);
         }
     }
+    fn active_file_editor(&self, cx: &App) -> Option<Entity<crate::file_editor::FileEditor>> {
+        let id = self.workspace.active?;
+        self.reviews.get(&id)?.read(cx).active_editor()
+    }
+    fn active_is_terminal_pane(&self) -> bool {
+        self.workspace
+            .active
+            .is_some_and(|id| self.workspace.terminal_panes.contains_key(&id))
+    }
     fn visible_regions(&self, cx: &App) -> Vec<WorkspaceRegion> {
         let mut regions = Vec::with_capacity(5);
         if self.workspace.classic_layout {
@@ -4869,6 +5140,20 @@ impl Shell {
         {
             regions.push(WorkspaceRegion::TerminalDock);
         }
+        // When only Main is visible, add a secondary focus target for surfaces
+        // that capture Tab (FileEditor / Terminal pane) so F6 / Shift+F6 can
+        // reliably escape them without looping back into the input.
+        if regions.len() == 1 {
+            if let Some(editor) = self.active_file_editor(cx) {
+                if editor.read(cx).has_focusable_header_controls() {
+                    regions.push(WorkspaceRegion::EditorToolbar);
+                } else {
+                    regions.push(WorkspaceRegion::TitleBar);
+                }
+            } else if self.active_is_terminal_pane() {
+                regions.push(WorkspaceRegion::TitleBar);
+            }
+        }
         regions
     }
     fn current_region(&self, window: &Window, cx: &App) -> Option<WorkspaceRegion> {
@@ -4899,6 +5184,15 @@ impl Shell {
         if !self.terminal_in_panel(cx) && self.dock_focused(window, cx).is_some() {
             return Some(WorkspaceRegion::TerminalDock);
         }
+        if self
+            .active_file_editor(cx)
+            .is_some_and(|editor| editor.read(cx).header_controls_focused(window, cx))
+        {
+            return Some(WorkspaceRegion::EditorToolbar);
+        }
+        if self.titlebar_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::TitleBar);
+        }
         if self.main_focus.contains_focused(window, cx) {
             return Some(WorkspaceRegion::Main);
         }
@@ -4914,6 +5208,14 @@ impl Shell {
             WorkspaceRegion::ProjectRail => window.focus(&self.project_rail_focus, cx),
             WorkspaceRegion::Sidebar => window.focus(&self.sidebar_focus, cx),
             WorkspaceRegion::Main => self.focus_main_content(window, cx),
+            WorkspaceRegion::EditorToolbar => {
+                if !self.active_file_editor(cx).is_some_and(|editor| {
+                    editor.update(cx, |editor, cx| editor.focus_header_controls(window, cx))
+                }) {
+                    window.focus(&self.titlebar_focus, cx);
+                }
+            }
+            WorkspaceRegion::TitleBar => window.focus(&self.titlebar_focus, cx),
             WorkspaceRegion::RightPanel => {
                 if self.mono_active(cx) {
                     if let Some(monos) = &self.monos {
@@ -4940,6 +5242,16 @@ impl Shell {
         }
     }
     fn cycle_region(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        // Workspace bindings also match ancestors of a focused Terminal.
+        // Let GPUI finish key dispatch to Terminal::key_down for PTY input.
+        if window
+            .context_stack()
+            .iter()
+            .any(|c| c.contains("Terminal"))
+        {
+            cx.propagate();
+            return;
+        }
         let regions = self.visible_regions(cx);
         if regions.is_empty() {
             return;
@@ -5604,6 +5916,7 @@ impl Shell {
             let search = !self.workspace.classic_layout && !self.settings_nav_visible;
             let header = settings.update(cx, |v, cx| v.header(!classic, search, cx));
             return div()
+                .track_focus(&self.titlebar_focus)
                 .h(px(TITLE_BAR_HEIGHT))
                 .flex_shrink_0()
                 .flex()
@@ -5624,6 +5937,7 @@ impl Shell {
         let tabs_width = px(self.tabs_width(window, cx));
         let classic = self.workspace.boxy_layout();
         div()
+            .track_focus(&self.titlebar_focus)
             .h(px(TITLE_BAR_HEIGHT))
             .flex_shrink_0()
             .flex()
@@ -6105,6 +6419,55 @@ impl Shell {
                         },
                     )
                     .into(),
+                ];
+                if let Some(id) = tab
+                    .session()
+                    .filter(|id| self.session_summaries.contains_key(id))
+                {
+                    let summary = self.session_metadata(id, cx).summary;
+                    let handoff = natsu_core::provider::check_terminal_handoff_eligibility(summary);
+                    let action = match &handoff {
+                        Ok(_) => MenuAction::new(
+                            "continue-in-terminal",
+                            tr("Continue in Terminal"),
+                        )
+                        .icon("terminal")
+                        .description(tr(
+                            "Resume in the terminal using the CLI’s own permission settings",
+                        )),
+                        Err(reason) => {
+                            MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
+                                .icon("terminal")
+                                .disabled(true)
+                                .description(crate::terminal::terminal_handoff_unavailable_reason(
+                                    reason,
+                                ))
+                        }
+                    };
+                    items.extend([MenuItem::Separator, action.into()]);
+                    if matches!(handoff, Ok((Kind::Codex, _))) {
+                        items.push(
+                            MenuAction::new("fork-to-terminal", tr("Fork to Terminal"))
+                                .description(tr(
+                                    "New Codex session. Both sessions share the same files.",
+                                ))
+                                .disabled(
+                                    self.sessions
+                                        .get(&id)
+                                        .is_none_or(|v| v.read(cx).fork_blocker(cx).is_some()),
+                                )
+                                .into(),
+                        );
+                    }
+                    if self
+                        .sessions
+                        .get(&id)
+                        .is_some_and(|v| v.read(cx).terminal_owned())
+                    {
+                        items.push(MenuAction::new("return-to-natsu",tr("Return to Natsu")).description(tr("Exit the CLI first. Terminal messages stay in CLI history only.")).into());
+                    }
+                }
+                items.extend([
                     MenuItem::Separator,
                     MenuAction::new("close", tr("Close Tab"))
                         .shortcut(format!("{MOD}W"))
@@ -6128,7 +6491,7 @@ impl Shell {
                         })
                         .disabled(count < 2 && !closable)
                         .into(),
-                ];
+                ]);
                 // Closing a tab keeps its session; archive also hides it from
                 // the active history while preserving everything on disk.
                 if let Some(id) = tab.session().filter(|id| {
@@ -9413,6 +9776,68 @@ fn with_lightbox<T: 'static>(
     )
 }
 
+impl Shell {
+    pub(crate) fn current_window_title(&self, cx: &App) -> String {
+        use crate::window_title::Mode;
+        let mode = Mode::current(cx);
+        if let Some(onboarding) = &self.onboarding {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Setup")]);
+            }
+            let step = onboarding.view.read(cx).step.label();
+            return crate::window_title::format_title(&[step, tr("Setup")]);
+        }
+        if let Some(settings) = &self.settings {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Settings")]);
+            }
+            let section = settings.read(cx).section.label();
+            return crate::window_title::format_title(&[section, tr("Settings")]);
+        }
+        if self.app_search.is_some() {
+            return crate::window_title::format_title(&[tr("Search")]);
+        }
+        if let Some(view) = self.active_app_view {
+            return crate::window_title::format_title(&[view.label()]);
+        }
+        if self.mono_active(cx) {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Monos")]);
+            }
+            let mono_name = self.monos.as_ref().and_then(|monos| {
+                let monos = monos.read(cx);
+                let id = monos.active.as_deref()?;
+                monos.roster.get(id).map(|m| m.name.clone())
+            });
+            return crate::window_title::format_title(&[
+                mono_name.as_deref().unwrap_or(""),
+                tr("Monos"),
+            ]);
+        }
+        let active_session = self
+            .workspace
+            .active
+            .map(|pane| self.workspace.session_for_pane(pane));
+        if let Some(id) = active_session {
+            if let Some(chat) = self.sessions.get(&id) {
+                let chat = chat.read(cx);
+                return mode.session(&chat.summary.cwd, || chat.display_title());
+            }
+            if let Some(summary) = self.session_summaries.get(&id) {
+                return mode.session(&summary.cwd, || {
+                    natsu_core::session_title::display_title(&summary.title, &summary.provider)
+                        .to_string()
+                });
+            }
+            return mode.session("", String::new);
+        }
+        if mode != Mode::Type && !self.workspace.project.is_empty() {
+            return mode.session(&self.workspace.project, String::new);
+        }
+        crate::window_title::format_title(&[])
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prune_preview_tab(cx);
@@ -9449,6 +9874,10 @@ impl Render for Shell {
         if std::mem::take(&mut self.pending_worktree_settings) {
             self.open_settings(crate::settings::Section::Worktrees, window, cx);
             // The notice may have been clicked in a chat's own window.
+            window.activate_window();
+        }
+        if let Some(id) = self.pending_continue_in_terminal.take() {
+            self.continue_session_in_terminal(id, window, cx);
             window.activate_window();
         }
         // Native fullscreen transitions resize the window, which redraws it.
@@ -9519,6 +9948,8 @@ impl Render for Shell {
             window.set_background_appearance(crate::theme::window_backdrop(glass));
         }
         self.sync_settings(cx);
+        let window_title = self.current_window_title(cx);
+        crate::window_title::sync_window_title(window, &window_title);
         if let Some(setup) = self.onboarding_root(window, cx) {
             return setup;
         }
@@ -10882,7 +11313,10 @@ mod tests {
         visual.simulate_click(reset.center(), gpui::Modifiers::none());
         visual.run_until_parked();
         assert_eq!(theme(visual), None);
-        visual.simulate_keystrokes("escape");
+        // The workspace resolves Escape to DismissMenu before raw key handlers.
+        visual.simulate_keystrokes("tab");
+        visual.run_until_parked();
+        visual.dispatch_action(DismissMenu);
         visual.run_until_parked();
         window
             .update(visual, |shell, _, _| {
@@ -14032,5 +14466,292 @@ mod tests {
             before.2,
             "title frames must reuse the transcript"
         );
+    }
+
+    #[gpui::test]
+    fn continue_in_terminal_title_tab_menu_states(cx: &mut TestAppContext) {
+        let (window, a, b) = same_project_window(cx);
+        let find_action = |items: &[MenuItem]| -> MenuAction {
+            items
+                .iter()
+                .find_map(|item| match item {
+                    MenuItem::Action(action) if action.id.as_ref() == "continue-in-terminal" => {
+                        Some((**action).clone())
+                    }
+                    _ => None,
+                })
+                .expect("Continue in Terminal action should be present in session tab menu")
+        };
+
+        window
+            .update(cx, |shell, w, cx| {
+                // Eligible Claude Code session with a provider_id.
+                shell.sessions[&a].update(cx, |s, _| {
+                    s.summary.provider = "claude".into();
+                    s.summary.provider_id = Some("claude_sess_1".into());
+                    s.summary.has_messages = true;
+                });
+                shell.session_summaries.get_mut(&a).unwrap().provider = "claude".into();
+                shell.session_summaries.get_mut(&a).unwrap().provider_id =
+                    Some("claude_sess_1".into());
+
+                let mut events = Vec::new();
+                let (_, items, _, _) = shell.menu_items(&MenuTarget::Tab(a), &mut events, w, cx);
+                let action = find_action(&items);
+                assert!(!action.disabled);
+                assert_eq!(action.label.as_ref(), "Continue in Terminal");
+
+                // Empty session (no provider_id) -> disabled with clear reason.
+                shell.sessions[&b].update(cx, |s, _| {
+                    s.summary.provider = "codex".into();
+                    s.summary.provider_id = None;
+                });
+                shell.session_summaries.get_mut(&b).unwrap().provider = "codex".into();
+                shell.session_summaries.get_mut(&b).unwrap().provider_id = None;
+                let (_, items, _, _) = shell.menu_items(&MenuTarget::Tab(b), &mut events, w, cx);
+                let action = find_action(&items);
+                assert!(action.disabled);
+                assert_eq!(
+                    action.description.as_deref(),
+                    Some("Send a message first to start a resumable CLI session")
+                );
+
+                // Unsupported provider -> disabled with provider-specific reason.
+                shell.sessions[&b].update(cx, |s, _| {
+                    s.summary.provider = "opencode".into();
+                    s.summary.provider_id = Some("oc_1".into());
+                });
+                shell.session_summaries.get_mut(&b).unwrap().provider = "opencode".into();
+                shell.session_summaries.get_mut(&b).unwrap().provider_id = Some("oc_1".into());
+                let (_, items, _, _) = shell.menu_items(&MenuTarget::Tab(b), &mut events, w, cx);
+                let action = find_action(&items);
+                assert!(action.disabled);
+                assert_eq!(
+                    action.description.as_deref(),
+                    Some("OpenCode does not support CLI resume")
+                );
+
+                // Remote session -> disabled with remote reason.
+                shell.sessions[&b].update(cx, |s, _| {
+                    s.summary.provider = "claude".into();
+                    s.summary.cwd = "remote://host/work/app".into();
+                    s.summary.provider_id = Some("claude_remote_1".into());
+                });
+                let summary_b = shell.session_summaries.get_mut(&b).unwrap();
+                summary_b.provider = "claude".into();
+                summary_b.cwd = "remote://host/work/app".into();
+                summary_b.provider_id = Some("claude_remote_1".into());
+                let (_, items, _, _) = shell.menu_items(&MenuTarget::Tab(b), &mut events, w, cx);
+                let action = find_action(&items);
+                assert!(action.disabled);
+                assert_eq!(
+                    action.description.as_deref(),
+                    Some("CLI resume is unavailable for remote sessions")
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn continue_in_terminal_launches_deduplicates_and_does_not_persist_command(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, a, _) = same_project_window(cx);
+        window
+            .update(cx, |shell, w, cx| shell.open(a, w, cx))
+            .unwrap();
+        cx.run_until_parked();
+        let account_root = std::env::temp_dir().join(format!(
+            "natsu-claude-{}-{}",
+            std::process::id(),
+            natsu_core::time::now_ms()
+        ));
+        let worktree = account_root.join("work tree").to_str().unwrap().to_owned();
+        let log =
+            account_root.join("provider-accounts/claude/work/projects/fake/sess_auth_42.jsonl");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&worktree).unwrap();
+        let header = serde_json::json!({"sessionId":"sess_auth_42","cwd":worktree});
+        std::fs::write(&log, format!("{header}\n")).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "fake-terminal-child"])
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        window
+            .update(cx, |shell, w, cx| {
+                shell.test_terminal_pid = Some(pid);
+                shell.test_terminal_handoff_resolver = Some(|kind| match kind {
+                    Kind::Claude => Some(std::path::PathBuf::from("/fake/bin/claude")),
+                    Kind::Codex => Some(std::path::PathBuf::from("/fake/bin/codex")),
+                    _ => None,
+                });
+                shell.sessions[&a].update(cx, |s, _| {
+                    s.summary.title = "Auth fix".into();
+                    s.summary.provider = "claude".into();
+                    s.summary.provider_id = Some("sess_auth_42".into());
+                    s.summary.has_messages = true;
+                    s.settings.worktree_cwd = Some(worktree.clone());
+                    s.settings.account = natsu_core::accounts::Profile::new("work", &account_root);
+                });
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, w, cx| {
+                let project = shell.workspace.project.clone();
+                let live = shell.terminals.get(&project).unwrap();
+                assert_eq!(live.len(), 1);
+                let term = live[0].read(cx);
+                assert_eq!(term.cwd, worktree);
+                assert_eq!(term.title, "Claude Code · Auth fix");
+                assert_eq!(term.agent(), Some("claude"));
+                assert!(term.linked_to(a, "sess_auth_42"));
+                assert_eq!(term.foreground.as_deref(),Some("claude"));
+                assert_eq!(
+                    term.test_launch_command,
+                    Some(crate::terminal::TerminalCommand {
+                        program: "/fake/bin/claude".into(),
+                        args: vec!["--resume".into(), "sess_auth_42".into()],
+                    })
+                );
+                let expected_config = account_root
+                    .join("provider-accounts")
+                    .join("claude")
+                    .join("work")
+                    .to_string_lossy()
+                    .into_owned();
+                assert_eq!(
+                    term.test_launch_env.get("CLAUDE_CONFIG_DIR"),
+                    Some(&expected_config)
+                );
+
+                // Persisted TerminalDock stores only cwd and no auto-resume CLI command.
+                let dock = &shell.workspace.docks[&project];
+                assert!(dock.open);
+                assert_eq!(dock.terminals, vec![worktree.clone()]);
+                assert_eq!(dock.shells, vec![None]);
+
+                // Triggering Continue in Terminal a second time focuses the existing live tab.
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+                assert_eq!(shell.terminals[&project].len(), 1);
+
+                // Exit alone does not authorize switching or relaunching.
+                let first = shell.terminals[&project][0].clone();
+                first.update(cx, |t, cx| t.exit_for_test(0, cx));
+                assert!(first.read(cx).foreground.is_none());
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+                assert_eq!(shell.terminals[&project].len(), 1);
+                assert!(shell.sessions[&a].read(cx).terminal_owned());
+                shell.sessions[&a].update(cx,|v,cx|{
+                    v.input.update(cx,|i,cx|i.set_text("saved draft".into(),cx));
+                    v.mobile_submit("queued from phone".into(),Vec::new(),cx);
+                    assert!(!v.busy);
+                });
+                let reply=serde_json::json!({"type":"assistant","sessionId":"sess_auth_42","message":{"role":"assistant","content":"terminal reply"}});
+                std::fs::write(&log,format!("{header}\n{reply}\n")).unwrap();
+                shell.run_menu(MenuTarget::Tab(a),"return-to-natsu",None,w,cx);
+                let v=shell.sessions[&a].read(cx);
+                assert!(!v.terminal_owned(),"{}",v.terminal_test_status());
+                assert_eq!(v.input.read(cx).content,"saved draft");
+                assert_eq!(v.summary.provider_id.as_deref(),Some("sess_auth_42"));
+                assert_eq!(v.terminal_preview.as_deref(),Some("assistant · terminal reply"));
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |s, _, cx| assert!(!s.sessions[&a].read(cx).busy))
+            .unwrap();
+        std::fs::remove_dir_all(account_root).unwrap();
+    }
+
+    #[gpui::test]
+    fn continue_in_terminal_respects_title_tab_placement_and_rejects_busy_turn(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, a, _) = same_project_window(cx);
+        window
+            .update(cx, |shell, w, cx| shell.open(a, w, cx))
+            .unwrap();
+        cx.run_until_parked();
+        let root = std::env::temp_dir().join(format!(
+            "natsu-codex-{}-{}",
+            std::process::id(),
+            natsu_core::time::now_ms()
+        ));
+        let log = root.join("provider-accounts/codex/work/sessions/rollout-thr_refactor_9.jsonl");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        let header =
+            serde_json::json!({"type":"session_meta","payload":{"id":"thr_refactor_9","cwd":root}});
+        std::fs::write(&log, format!("{header}\n")).unwrap();
+        window
+            .update(cx, |shell, _, cx| {
+                shell.test_terminal_pid = Some(std::process::id());
+                shell.test_terminal_handoff_resolver = Some(|kind| match kind {
+                    Kind::Codex => Some(std::path::PathBuf::from("/fake/bin/codex")),
+                    _ => None,
+                });
+                shell.workspace.preferences.terminal_placement = "title".into();
+                shell.sessions[&a].update(cx, |s, cx| {
+                    s.settings.account = natsu_core::accounts::Profile::new("work", &root);
+                    s.settings.worktree_cwd = Some(root.to_str().unwrap().into());
+                    s.summary.title = "Refactor parser".into();
+                    s.summary.provider = "codex".into();
+                    s.summary.provider_id = Some("thr_refactor_9".into());
+                    s.summary.has_messages = true;
+                    s.busy = true;
+                    // Route through Conversation's ContinueInTerminal event (composer menu path).
+                    cx.emit(crate::conversation::ContinueInTerminal(a));
+                });
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, w, cx| {
+                assert!(shell.sessions[&a].read(cx).busy);
+                assert!(shell.terminal_pane_views.is_empty());
+                shell.sessions[&a].update(cx, |v, _| {
+                    v.busy = false;
+                    v.settings.plan = true;
+                });
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+                assert!(shell.terminal_pane_views.is_empty());
+                shell.sessions[&a].update(cx, |v, _| v.settings.plan = false);
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+                assert_eq!(shell.terminal_pane_views.len(), 1);
+                let (&pane_id, term) = shell.terminal_pane_views.iter().next().unwrap();
+                assert_eq!(shell.workspace.active, Some(pane_id));
+                assert_eq!(
+                    shell.terminal_pane_title(pane_id, cx).as_deref(),
+                    Some("Codex · Refactor parser")
+                );
+                assert_eq!(
+                    term.read(cx).test_launch_command,
+                    Some(crate::terminal::TerminalCommand {
+                        program: "/fake/bin/codex".into(),
+                        args: vec![
+                            "resume".into(),
+                            "--no-daemon".into(),
+                            "thr_refactor_9".into()
+                        ],
+                    })
+                );
+
+                // Calling Continue in Terminal again focuses the existing title-tab terminal.
+                shell.open(a, w, cx);
+                assert_eq!(shell.workspace.active, Some(a));
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+                assert_eq!(shell.terminal_pane_views.len(), 1);
+                assert_eq!(shell.workspace.active, Some(pane_id));
+                shell.run_menu(MenuTarget::Tab(a), "return-to-natsu", None, w, cx);
+                assert!(shell.sessions[&a].read(cx).terminal_owned());
+            })
+            .unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

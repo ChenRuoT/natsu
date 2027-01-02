@@ -246,6 +246,47 @@ describe("remote host API", () => {
     expect(s.turn().attachments?.[0].path).toContain(id);
     s.finish();
   });
+  it("accepts an exact remote read only for the owning project and shares it with other devices", async () => {
+    const s = await setup();
+    const projectId = s.project.id;
+    const { sessionId } = await s.engine.command({
+      type: "create",
+      commandId: "create",
+      projectId,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    await s.engine.command({
+      type: "send",
+      commandId: "prompt",
+      sessionId,
+      text: "hello",
+    });
+    await vi.waitFor(() => expect(s.send).toHaveBeenCalledOnce());
+    s.turn().onEvent({ type: "message.delta", text: "done" });
+    s.finish();
+    await vi.waitFor(() =>
+      expect(s.store.session(sessionId).status).toBe("idle"),
+    );
+    const replyId = s.store.session(sessionId).unreadReplyId;
+    expect(replyId).toBeTruthy();
+    const receipt = { sessionId, replyId, projectId };
+    expect(
+      (await s.call("sessions.markRead", { ...receipt, projectId: "other" }))
+        .value.error,
+    ).toBeTruthy();
+    expect(
+      (await s.call("sessions.markRead", receipt, s.second.token)).value.result,
+    ).toEqual({ changed: true });
+    expect(
+      (await s.call("sessions.list", { projectId })).value.result[0]
+        .unreadReplyId,
+    ).toBeNull();
+    expect((await s.call("sessions.markRead", receipt)).value.result).toEqual({
+      changed: false,
+    });
+  });
   it("applies card actions to the owning project and lists their saved state", async () => {
     const s = await setup();
     const create = await s.call("commands.dispatch", {
@@ -872,6 +913,22 @@ describe("remote host API", () => {
       (await s.call("files.index", { projectId: project.id, cwd: root })).value
         .result,
     ).toEqual(["src/app.ts", "src/b.md"]);
+
+    const refresh = { projectId: project.id, cwd: root, refresh: true };
+    writeFileSync(join(root, "fresh.ts"), "");
+    expect((await s.call("files.index", refresh)).value.result).toContain(
+      "fresh.ts",
+    );
+    rmSync(join(root, "fresh.ts"));
+    expect(
+      (await s.call("files.search", { ...refresh, query: "fresh" })).value
+        .result,
+    ).toEqual([]);
+    writeFileSync(join(root, "fresh.ts"), "");
+    expect(
+      (await run("list_project_files", { cwd: root, refresh: true })).result,
+    ).toContainEqual(expect.objectContaining({ relative: "fresh.ts" }));
+    rmSync(join(root, "fresh.ts"));
 
     const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
     git("init", "-q");

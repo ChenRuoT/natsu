@@ -9,6 +9,7 @@ use natsu_core::{
         reminder_at, reminder_presets,
     },
     store::Reminder,
+    transcript_export::{ExportFormat, ExportOptions},
 };
 
 actions!(
@@ -107,6 +108,7 @@ pub(super) struct LinkDialog {
     input: Entity<input::Input>,
     error: Option<SharedString>,
     editing: bool,
+    focus: FocusHandle,
     _events: Vec<Subscription>,
 }
 
@@ -454,6 +456,9 @@ impl Shell {
                         MenuAction::new("copy-natsu-session-id", tr("Natsu session ID")),
                     ])
                     .into(),
+                MenuAction::new("fork", tr("Fork session"))
+                    .disabled(summary.cwd.starts_with("remote://") || !summary.has_messages)
+                    .into(),
                 MenuAction::new(
                     "link-work-item",
                     if summary.work_item.is_some() {
@@ -466,7 +471,24 @@ impl Shell {
             ]);
             self.chat_window_menu(id, &mut items, cx);
         }
+        let options = self.workspace.preferences.transcript_export;
         items.extend([
+            MenuAction::new("export", tr("Export"))
+                .submenu(vec![
+                    MenuAction::new("export-markdown", tr("Export as Markdown…")),
+                    MenuAction::new("export-json", tr("Export as JSON…")),
+                    MenuAction::new("export-share", tr("Share"))
+                        .checked(options == ExportOptions::default()),
+                    MenuAction::new("export-full", tr("Full archive"))
+                        .checked(options == ExportOptions::FULL),
+                    MenuAction::new("export-tools", tr("Tool calls and results"))
+                        .checked(options.include_tools),
+                    MenuAction::new("export-reasoning", tr("Reasoning content"))
+                        .checked(options.include_reasoning),
+                    MenuAction::new("export-metadata", tr("Session metadata"))
+                        .checked(options.include_metadata),
+                ])
+                .into(),
             MenuAction::new("reminder", tr("Remind me"))
                 .submenu(
                     reminder_presets(Local::now().naive_local())
@@ -568,8 +590,36 @@ impl Shell {
                 self.store_write("pin the session", cx, move |s| s.set_pinned(&ids, pinned));
                 self.invalidate_chrome(cx);
             }
+            "fork" => self.fork_session_from_sidebar(id, window, cx),
             "rename" => self.start_rename(RenameTarget::Session(id), window, cx),
             "link-work-item" => self.open_link_dialog(id, window, cx),
+            "export-markdown" | "export-json" => {
+                let format = if action == "export-markdown" {
+                    ExportFormat::Markdown
+                } else {
+                    ExportFormat::Json
+                };
+                let sessions = ids
+                    .into_iter()
+                    .map(|id| self.session_metadata(id, cx).summary.clone())
+                    .collect();
+                self.export_sessions(Some(sessions), format, cx);
+            }
+            "export-share" | "export-full" | "export-tools" | "export-reasoning"
+            | "export-metadata" => {
+                let options = &mut self.workspace.preferences.transcript_export;
+                match action {
+                    "export-share" => *options = ExportOptions::default(),
+                    "export-full" => *options = ExportOptions::FULL,
+                    "export-tools" => options.include_tools = !options.include_tools,
+                    "export-reasoning" => options.include_reasoning = !options.include_reasoning,
+                    _ => options.include_metadata = !options.include_metadata,
+                }
+                self.apply_preferences(cx);
+                self.persist(cx);
+                self.sync_settings(cx);
+                cx.notify();
+            }
             "reminder:cancel" => {
                 let occurrences: Vec<_> = self
                     .reminders
@@ -602,6 +652,7 @@ impl Shell {
                 self.store_write("set the reminder", cx, move |s| {
                     s.set_reminders(&ids, due_at)
                 });
+                self.note_reminder_created(cx);
             }
             "folder-new" => {
                 let folder = format!("{:x}", natsu_core::time::now_ms() ^ ((id as u64) << 40));
@@ -866,6 +917,7 @@ impl Shell {
         self.order.retain(|s| *s != id);
         self.busy_sessions.remove(&id);
         self.unseen_finished.remove(&id);
+        self.unread_replies.remove(&id);
         self.selected_sessions.remove(&id);
         self.reminders.retain(|r| r.session_id != id);
         self.workspace.project_focus.retain(|_, s| *s != id);
@@ -1732,6 +1784,7 @@ impl Shell {
             input,
             error: None,
             editing: initial.is_some(),
+            focus: cx.focus_handle(),
             _events: events,
         });
         cx.notify();
@@ -1823,15 +1876,16 @@ impl Shell {
                             let _ = weak.update(cx, |this, cx| this.close_link_dialog(window, cx));
                         })
                         .child(
-                            div()
-                                .id("link-work-item-dialog")
-                                .debug_selector(|| "link-work-item-dialog".into())
-                                .role(Role::Dialog)
-                                .aria_label(if dialog.editing {
+                            crate::modal::dialog_shell(
+                                "link-work-item-dialog",
+                                if dialog.editing {
                                     tr("Edit GitHub link")
                                 } else {
                                     tr("Link GitHub issue or PR")
-                                })
+                                },
+                                &dialog.focus,
+                            )
+                                .debug_selector(|| "link-work-item-dialog".into())
                                 .flex()
                                 .flex_col()
                                 .child(
@@ -2123,16 +2177,108 @@ mod tests {
     }
 
     #[gpui::test]
+    fn transcript_export_selection_and_settings_share_saved_options(cx: &mut TestAppContext) {
+        let (window, a, b) = setup(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                assert_eq!(
+                    shell.workspace.preferences.transcript_export,
+                    ExportOptions::default()
+                );
+                let extra = locked(&shell.store)
+                    .unwrap()
+                    .create("codex", "/other")
+                    .unwrap();
+                assert_ne!(extra.id, a);
+                shell.selected_sessions.extend([a, b]);
+                shell.run_session_menu(a, "export-full", w, cx);
+                shell.run_session_menu(a, "export-reasoning", w, cx);
+                let saved = shell.latest_state.lock().unwrap().clone();
+                let restored: Workspace = serde_json::from_str(&saved).unwrap();
+                assert_eq!(
+                    restored.preferences.transcript_export,
+                    ExportOptions {
+                        include_reasoning: false,
+                        ..ExportOptions::FULL
+                    }
+                );
+                shell.run_session_menu(a, "export-json", w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let path =
+            std::env::temp_dir().join(format!("natsu-export-{}.json", natsu_core::mono::new_id()));
+        cx.simulate_new_path_selection(|_| Some(path.clone()));
+        cx.run_until_parked();
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let selected = value["sessions"].as_array().unwrap();
+        assert_eq!(selected.len(), 2);
+        for id in [a, b] {
+            assert!(selected.iter().any(|s| s["session"]["id"] == id));
+        }
+        cx.simulate_prompt_answer(tr("OK"));
+        window
+            .update(cx, |shell, w, cx| {
+                shell.run_session_menu(a, "export-share", w, cx);
+                shell.open_settings(crate::settings::Section::Archive, w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |shell, _, cx| {
+                shell.settings.as_ref().unwrap().update(cx, |_, cx| {
+                    cx.emit(crate::settings::SettingsEvent::ExportAllSessions(
+                        ExportFormat::Json,
+                    ))
+                });
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.simulate_new_path_selection(|_| Some(path.clone()));
+        cx.run_until_parked();
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let all = value["sessions"].as_array().unwrap();
+        assert_eq!(all.len(), 3);
+        assert!(all.iter().all(|s| s.get("session").is_none()));
+    }
+
+    #[gpui::test]
     fn session_actions_are_enabled_and_bulk_selection_shapes_the_menu(cx: &mut TestAppContext) {
         let (window, a, b) = setup(cx);
         window
             .update(cx, |shell, w, cx| {
                 let items = shell.session_menu_items(a, cx);
-                for item in items {
+                for item in &items {
                     if let MenuItem::Action(action) = item {
                         assert!(!action.disabled, "{} must be usable", action.label);
                     }
                 }
+                let export_sub: Vec<_> = items
+                    .iter()
+                    .find_map(|item| match item {
+                        MenuItem::Action(action) if action.id == "export" => {
+                            Some(action.submenu.iter().map(|s| s.id.as_str()).collect())
+                        }
+                        _ => None,
+                    })
+                    .expect("single-session menu should include Export submenu");
+                assert_eq!(
+                    export_sub,
+                    vec![
+                        "export-markdown",
+                        "export-json",
+                        "export-share",
+                        "export-full",
+                        "export-tools",
+                        "export-reasoning",
+                        "export-metadata"
+                    ]
+                );
                 shell.select_sidebar_session(
                     a,
                     gpui::Modifiers {
@@ -2165,6 +2311,10 @@ mod tests {
                         || id == "copy-session-id"
                         || id == "link-work-item")
                 );
+                assert!(actions.iter().any(|id| id == "export"));
+                let ids = shell.session_menu_ids(a, cx);
+                assert_eq!(ids.len(), 2);
+                assert!(ids.contains(&a) && ids.contains(&b));
                 shell.run_menu(MenuTarget::Session(a), "pin", None, w, cx);
             })
             .unwrap();
@@ -2394,6 +2544,9 @@ mod tests {
                 shell.store_write("set test reminder", cx, move |store| {
                     store.set_reminders(&[a], due_at)
                 });
+                shell.workspace.preferences.notifications = false;
+                let _ = crate::sound::take_played();
+                shell.poll_reminders(cx);
                 shell.poll_reminders(cx);
             })
             .unwrap();
@@ -2404,6 +2557,10 @@ mod tests {
                     locked(&shell.store).unwrap().reminders().unwrap()[0]
                         .fired_at
                         .is_some()
+                );
+                assert_eq!(
+                    crate::sound::take_played(),
+                    vec![crate::sound::Cue::Reminder]
                 );
                 shell.open(a, w, cx);
                 assert!(shell.reminders.is_empty());

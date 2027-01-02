@@ -987,6 +987,7 @@ impl Conversation {
                     .child({
                         let composer = div()
                             .child(self.background_shelf(window, cx))
+                            .child(self.draft_list(cx))
                             .child(self.mono_composer_box(window, cx))
                             .child(self.mono_composer_tools(cx))
                             .into_any_element();

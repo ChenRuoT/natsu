@@ -291,6 +291,7 @@ impl Shell {
                         m.update(cx, |m, cx| m.stop_session(*id, cx));
                     }
                 }
+                SettingsEvent::ExportAllSessions(format) => this.export_sessions(None, *format, cx),
             },
         ));
         // This dialog is painted at the window root, like React's portal.
@@ -300,6 +301,7 @@ impl Shell {
         let mut overlay_was_open = false;
         // The search lives in the cached rail, so redraw it as the query moves.
         let mut search_was = view.read(cx).search_state();
+        let mut section_was = view.read(cx).section;
         self.settings_overlay_watch = Some(cx.observe(&view, move |this, view, cx| {
             let open = view.read(cx).mobile_overlay_open();
             if open || overlay_was_open {
@@ -310,6 +312,11 @@ impl Shell {
             if search != search_was {
                 search_was = search;
                 this.invalidate_chrome(cx);
+                cx.notify();
+            }
+            let section = view.read(cx).section;
+            if section != section_was {
+                section_was = section;
                 cx.notify();
             }
         }));
@@ -388,6 +395,7 @@ impl Shell {
     pub(super) fn apply_preferences(&mut self, cx: &mut Context<Self>) {
         natsu_core::i18n::apply_preference(&self.workspace.preferences.language);
         self.refresh_notification_permission();
+        self.reconcile_reminder_prompt();
         self.configure_quick_composer(cx);
         // Switching search styles closes an open search of the other style.
         if self
@@ -439,8 +447,9 @@ impl Shell {
         }
         if let Some(handle) = self.quick.window {
             let prefs = self.workspace.preferences.clone();
-            let _ = handle.update(cx, |view, _, cx| {
+            let _ = handle.update(cx, |view, window, cx| {
                 view.apply_preferences(&prefs, cx);
+                crate::window_title::sync_window_title(window, &view.window_title(cx));
             });
         }
         self.usage_footer.update(cx, |footer, cx| {
@@ -464,6 +473,123 @@ impl Shell {
                 let _ = this.update(cx, |this, cx| this.sync_keep_awake(cx));
             })
         });
+    }
+    /// None means all sessions. Never widen an empty sidebar selection to all.
+    pub(super) fn export_sessions(
+        &mut self,
+        selection: Option<Vec<Session>>,
+        format: natsu_core::transcript_export::ExportFormat,
+        cx: &mut Context<Self>,
+    ) {
+        use natsu_core::transcript_export::{self as export, ExportFormat};
+        let options = self.workspace.preferences.transcript_export;
+        let single = match selection.as_deref() {
+            Some([]) => return,
+            Some([session]) => Some(session),
+            _ => None,
+        };
+        let store = self.store.clone();
+        let directory = single.map_or(&self.workspace.project, |s| &s.cwd);
+        let directory = if Path::new(directory).is_dir() {
+            std::path::PathBuf::from(directory)
+        } else {
+            crate::data_dir()
+        };
+        type PickedPath = Result<Option<std::path::PathBuf>, String>;
+        let picker: std::pin::Pin<Box<dyn std::future::Future<Output = PickedPath>>> =
+            if single.is_none() && format == ExportFormat::Markdown {
+                let prompt = cx.prompt_for_paths(PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: Some(tr("Export as Markdown…").into()),
+                });
+                Box::pin(async move {
+                    prompt
+                        .await
+                        .unwrap_or(Ok(None))
+                        .map(|paths| paths.and_then(|p| p.into_iter().next()))
+                        .map_err(|e| e.to_string())
+                })
+            } else {
+                let name = single.map_or_else(
+                    || "natsu-conversations.json".into(),
+                    |s| export::suggested_filename(s, format, options),
+                );
+                let prompt = cx.prompt_for_new_path(&directory, Some(&name));
+                Box::pin(async move { prompt.await.unwrap_or(Ok(None)).map_err(|e| e.to_string()) })
+            };
+        cx.spawn(async move |this, cx| {
+            let result = match picker.await {
+                Ok(None) => return,
+                Err(e) => Err(e),
+                Ok(Some(path)) => {
+                    cx.background_executor()
+                        .spawn(async move {
+                            let load = |id| {
+                                let guard = locked(&store)?;
+                                export::load_full_transcript(&guard, id)
+                            };
+                            if let Some([session]) = selection.as_deref() {
+                                return export::export_single(
+                                    session,
+                                    &load(session.id)?,
+                                    format,
+                                    options,
+                                    &path,
+                                );
+                            }
+                            let sessions = match selection {
+                                Some(sessions) => sessions,
+                                None => locked(&store)?.sessions()?,
+                            };
+                            export::export_batch(&sessions, format, options, &path, load)
+                        })
+                        .await
+                }
+            };
+            let _ = this.update_in(cx, |_, window, cx| {
+                Self::show_batch_export_result(result, window, cx)
+            });
+        })
+        .detach();
+    }
+    fn show_batch_export_result(
+        result: Result<natsu_core::transcript_export::BatchExportReport, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (level, title, detail) = match result {
+            Ok(report) if report.failed == 0 => (
+                gpui::PromptLevel::Info,
+                tr("Conversations exported"),
+                tr_fmt(
+                    "Exported {count} conversations.",
+                    &[("count", &report.exported.to_string())],
+                ),
+            ),
+            Ok(report) => (
+                gpui::PromptLevel::Warning,
+                tr("Export finished with skipped conversations"),
+                tr_fmt(
+                    "Exported {exported} conversations ({failed} skipped).",
+                    &[
+                        ("exported", &report.exported.to_string()),
+                        ("failed", &report.failed.to_string()),
+                    ],
+                ),
+            ),
+            Err(error) => (
+                gpui::PromptLevel::Critical,
+                tr("Could not export conversations"),
+                error,
+            ),
+        };
+        let prompt = window.prompt(level, title, Some(&detail), &[tr("OK")], cx);
+        cx.spawn(async move |_, _| {
+            let _ = prompt.await;
+        })
+        .detach();
     }
     fn choose_chat_background(&mut self, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(PathPromptOptions {
@@ -763,6 +889,19 @@ mod tests {
         visual.simulate_click(add.center(), Default::default());
         visual.run_until_parked();
         assert!(visual.debug_bounds("settings-management-dialog").is_some());
+        let scope = visual.debug_bounds("settings-select-mcp-scope").unwrap();
+        let mut trigger = None;
+        for key in ["tab", "shift-tab", "escape"] {
+            visual.simulate_click(scope.center(), Default::default());
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("settings-list-mcp-scope").is_some());
+            visual.simulate_keystrokes(key);
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("settings-list-mcp-scope").is_none());
+            assert!(visual.debug_bounds("settings-management-dialog").is_some());
+            let restored = visual.update(|w, cx| w.focused(cx).unwrap());
+            assert_eq!(trigger.get_or_insert(restored.clone()), &restored);
+        }
         visual.simulate_keystrokes("escape");
         visual.run_until_parked();
         window

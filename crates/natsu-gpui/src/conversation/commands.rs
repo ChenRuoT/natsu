@@ -30,10 +30,104 @@ impl Conversation {
             self.open_btw(question, false, cx);
             return true;
         }
+        if let Some(prompt) = natsu_core::composer::consume_command(&text, "fork") {
+            let prompt = prompt.trim().to_owned();
+            self.fork_command(prompt, cx);
+            return true;
+        }
         if !text.eq_ignore_ascii_case("/compact") {
             return false;
         }
         self.compact_context(cx);
+        true
+    }
+
+    pub(crate) fn fork_blocker(&self, cx: &gpui::App) -> Option<String> {
+        if self.terminal_owned() {
+            return Some(tr("Return to Natsu").into());
+        }
+        if !self.loaded || !self.history_ready() {
+            return Some(tr("Conversation is still loading.").into());
+        }
+        if self.busy || self.stopping || self.controls.is_some() {
+            return Some(tr("Wait for the current turn to finish before forking.").into());
+        }
+        if !self.follow_ups.state.messages.is_empty() {
+            return Some(tr("Clear queued messages before forking.").into());
+        }
+        if self.editing_last_turn.pending() || self.editing_last_turn.confirming() {
+            return Some(tr("Finish or cancel the current message edit before forking.").into());
+        }
+        if self.needs_approval() || !self.questions.is_empty() {
+            return Some(tr("Resolve pending approvals or questions before forking.").into());
+        }
+        if self.attaching
+            || self.account_switching
+            || self.preparing_worktree
+            || self.is_remote()
+            || self.settings.mono.is_some()
+            || self.settings.worktree_removed
+        {
+            return Some(tr("Forking is not available in this session.").into());
+        }
+        let has_user = self
+            .transcript
+            .read(cx)
+            .source_rows()
+            .iter()
+            .any(|row| row.role == "user" && row.first);
+        if !has_user {
+            return Some(tr("Send a message before forking this conversation.").into());
+        }
+        None
+    }
+
+    fn fork_command(&mut self, prompt: String, cx: &mut Context<Self>) {
+        if self.input.read(cx).is_composing() {
+            return;
+        }
+        let initial_prompt = (!prompt.is_empty()).then_some(prompt);
+        if self.request_fork(None, initial_prompt, cx) {
+            self.completion
+                .update(cx, |completion, cx| completion.dismiss(cx));
+        }
+    }
+
+    pub(super) fn request_fork(
+        &mut self,
+        turn: Option<usize>,
+        initial_prompt: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if let Some(reason) = self.fork_blocker(cx) {
+            self.show_notice(reason, cx);
+            return false;
+        }
+        match locked(&self.store).and_then(|store| store.edit_recovery_reason(self.summary.id)) {
+            Ok(Some(reason)) => {
+                self.show_notice(reason, cx);
+                return false;
+            }
+            Err(error) => {
+                self.show_notice(error, cx);
+                return false;
+            }
+            Ok(None) => {}
+        }
+        let tail_excluded = turn
+            .map(|turn| self.transcript.read(cx).fork_tail_excluded(turn))
+            .unwrap_or(0);
+        let disable_claude_hooks = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(|preferences| !preferences.claude_hooks);
+        self.show_notice(tr("Forking session…"), cx);
+        cx.emit(crate::response_actions::ForkRequest {
+            parent_id: self.summary.id,
+            tail_excluded,
+            initial_prompt,
+            environment: self.app_environment.clone(),
+            disable_claude_hooks,
+        });
         true
     }
 
@@ -73,6 +167,9 @@ impl Conversation {
     }
 
     pub(super) fn compact_context(&mut self, cx: &mut Context<Self>) {
+        if self.terminal_guard(cx) {
+            return;
+        }
         if !self.history_ready() {
             self.defer_history_action(|this, cx| this.compact_context(cx), cx);
             return;
@@ -333,5 +430,82 @@ mod tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn fork_command_enforces_state_guards_and_emits_fork_request(cx: &mut TestAppContext) {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let summary = store.create("pi", "/missing/fork-command").unwrap();
+        let parent_id = summary.id;
+        let emitted: Arc<Mutex<Vec<crate::response_actions::ForkRequest>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let emitted_sink = emitted.clone();
+        let window = cx.update(|cx| {
+            input::bind(cx);
+            crate::popover::bind(cx);
+            cx.open_window(Default::default(), |_, cx| {
+                let entity = cx.new(|cx| {
+                    let mut view = Conversation::new(summary, Arc::new(Mutex::new(store)), cx);
+                    view.loaded = true;
+                    view
+                });
+                cx.subscribe(
+                    &entity,
+                    move |_, event: &crate::response_actions::ForkRequest, _| {
+                        emitted_sink.lock().unwrap().push(event.clone());
+                    },
+                )
+                .detach();
+                entity
+            })
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(visual, |view, _, cx| {
+                // Non-matching slash prefixes are not consumed.
+                for text in ["/forked", "Explain /fork", "> /fork"] {
+                    view.input
+                        .update(cx, |input, cx| input.set_text(text.into(), cx));
+                    assert!(!view.handle_local_command(cx));
+                }
+
+                // Empty conversation cannot be forked yet.
+                view.input
+                    .update(cx, |input, cx| input.set_text("/fork".into(), cx));
+                assert!(view.handle_local_command(cx));
+                assert!(emitted.lock().unwrap().is_empty());
+                assert!(view.status.contains("Send a message before forking"));
+
+                // Seed a completed turn in the transcript.
+                let mut transcript = natsu_core::transcript::Transcript::default();
+                transcript.begin("user");
+                transcript.append("Explore option A");
+                transcript.begin("assistant");
+                transcript.append("Option A summary");
+                view.transcript
+                    .update(cx, |t, cx| t.patch(0, transcript.rows, cx));
+
+                // Streaming / busy conversation blocks /fork and preserves draft.
+                view.busy = true;
+                view.input
+                    .update(cx, |input, cx| input.set_text("/fork try B".into(), cx));
+                assert!(view.handle_local_command(cx));
+                assert!(emitted.lock().unwrap().is_empty());
+                assert_eq!(view.input.read(cx).content, "/fork try B");
+                assert!(view.status.contains("Wait for the current turn"));
+
+                // Idle conversation with completed turn emits ForkRequest with optional prompt.
+                view.busy = false;
+                assert!(view.handle_local_command(cx));
+                assert_eq!(view.input.read(cx).content, "/fork try B");
+            })
+            .unwrap();
+        visual.run_until_parked();
+        let requests = emitted.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].parent_id, parent_id);
+        assert_eq!(requests[0].tail_excluded, 0);
+        assert_eq!(requests[0].initial_prompt.as_deref(), Some("try B"));
     }
 }

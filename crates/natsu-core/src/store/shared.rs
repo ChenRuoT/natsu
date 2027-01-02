@@ -3,7 +3,10 @@
 mod accounts;
 pub(super) mod blocks;
 mod edit;
+#[cfg(test)]
+mod history_cost;
 mod index;
+mod search_index;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -64,6 +67,8 @@ pub(super) struct Shared {
     read_only: bool,
     /// The WAL size last reported while it keeps growing, in bytes.
     wal_reported: Cell<u64>,
+    /// Background non-blocking backfill for `session_search_text` / `session_search_fts`.
+    search_backfill: Option<search_index::SearchBackfillHandle>,
 }
 
 impl Shared {
@@ -487,6 +492,7 @@ pub(super) fn project_turns(
                 || block["providerTurnId"].is_string()
                 || block["executionCwd"].is_string()
                 || block["checkpointTurnId"].is_string()
+                || block["nativeReplyId"].is_string()
                 || joined_turn.is_some()
             {
                 turns.insert(
@@ -499,6 +505,7 @@ pub(super) fn project_turns(
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
                         request_id: block["appRequestId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
+                        reply_id: block["nativeReplyId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
                         model_id: model["id"].as_str().map(str::to_owned),
@@ -604,6 +611,11 @@ impl Store {
             // the team sidebar work on a file only GPUI has opened since.
             super::teams::ensure_shared_schema(&conn, &columns)?;
         }
+        let search_backfill = (!read_only
+            && !memory
+            && has_table(&conn, "session_search_text")?
+            && has_table(&conn, "session_search_fts")?)
+        .then(|| search_index::SearchBackfillHandle::spawn(path.to_path_buf()));
         let (extras, extras_db) = settings::open(path, read_only)?;
         let store = Self {
             conn,
@@ -631,6 +643,7 @@ impl Store {
                 }),
                 read_only,
                 wal_reported: Cell::new(0),
+                search_backfill,
             }),
         };
         // Register only identities here. No blocks_json is read at startup.
@@ -800,6 +813,12 @@ impl Store {
             &format!("UPDATE sessions SET {updates} WHERE id=?1"),
             rusqlite::params_from_iter(values),
         ))?;
+        if fields
+            .iter()
+            .any(|(name, value)| *name == "archived" && value == false)
+        {
+            self.schedule_search();
+        }
         Ok(())
     }
     pub(crate) fn shared_extra_setting(&self, key: &str) -> Option<String> {
@@ -1286,6 +1305,9 @@ impl Store {
             if source.provider_turn_id.is_some() {
                 info.provider_turn_id = source.provider_turn_id;
             }
+            if source.reply_id.is_some() {
+                info.reply_id = source.reply_id;
+            }
             if source.joined_turn.is_some() {
                 info.joined_turn = source.joined_turn;
             }
@@ -1317,7 +1339,11 @@ impl Store {
     /// Preference-only updates for validated operations which already preserve
     /// their source transcript inside a surrounding transaction (rewind and
     /// worktree cleanup). These must not re-save or re-index turn receipts.
-    fn shared_save_agent_preferences(&self, id: i64, settings: &Settings) -> Result<(), String> {
+    pub(super) fn shared_save_agent_preferences(
+        &self,
+        id: i64,
+        settings: &Settings,
+    ) -> Result<(), String> {
         let current = self.shared_agent(id)?.unwrap_or_default();
         self.shared_save_agent_preferences_with_controls(id, settings, current.model_settings)
     }
@@ -1387,7 +1413,7 @@ impl Store {
         self.shared_writable()?;
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         let mut blocks = self.shared_blocks(id)?;
         if !self.shared_revision_matches(id, &blocks) {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
@@ -1471,6 +1497,9 @@ impl Store {
             }
             if let Some(id) = &info.checkpoint_turn_id {
                 fields.push(("checkpointTurnId", json!(id)));
+            }
+            if let Some(id) = &info.reply_id {
+                fields.push(("nativeReplyId", json!(id)));
             }
             // Native stops leave no transcript block, unlike Tauri's "Stopped"
             // notice, so the receipt carries them for completion reports.
@@ -1834,6 +1863,15 @@ impl Store {
             .insert(id, HistoryRevision::of(&blocks));
         Ok(Transcript { rows })
     }
+    pub(super) fn shared_record_snapshot(&self, id: i64, blocks: &[Value]) {
+        if let Some(shared) = &self.shared {
+            shared
+                .snapshots
+                .borrow_mut()
+                .insert(id, HistoryRevision::of(blocks));
+            shared.indexed_windows.borrow_mut().remove(&id);
+        }
+    }
     /// Runs inside the caller's transaction. The caller refreshes what this
     /// store remembers about the chat, once that transaction commits.
     pub(super) fn shared_store_blocks(&self, id: i64, blocks: &[Value]) -> Result<(), String> {
@@ -1859,7 +1897,9 @@ impl Store {
                 ("has_user_message", json!(has_user)),
                 ("is_draft", json!(draft)),
             ],
-        )
+        )?;
+        self.schedule_search();
+        Ok(())
     }
     fn shared_indexed_user_flags(&self, original: &str) -> Result<(bool, bool), String> {
         // Blocks before the window count too, and were never read.
@@ -1985,7 +2025,22 @@ impl Store {
             after_handoff = block["role"] == "handoff";
             seqs.push(seq);
         }
+        if self.shared.as_ref().unwrap().search_backfill.is_some() {
+            sql(self.conn.execute("UPDATE session_search_text SET updated_at=NULL WHERE session_id=?1 AND updated_at IS NOT NULL",[original]))?;
+            self.schedule_search();
+        }
         Ok(seqs)
+    }
+    fn schedule_search(&self) {
+        if let Some(worker) = &self.shared.as_ref().unwrap().search_backfill {
+            worker.request();
+        }
+    }
+    pub(super) fn shared_immediate_tx(&self) -> Result<rusqlite::Transaction<'_>, String> {
+        sql(rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        ))
     }
     pub(super) fn shared_write_rows(
         &self,
@@ -1995,7 +2050,7 @@ impl Store {
         message_id: Option<&str>,
     ) -> Result<(), String> {
         self.shared_writable()?;
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         let before_changes = self.conn.total_changes();
         self.insert_new_chat(id)?;
         let original = self.persisted_session_id(id)?;
@@ -2523,8 +2578,9 @@ impl Store {
         let original = self.persisted_session_id(id)?;
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         for (table, column) in [
+            ("session_search_text", "session_id"),
             ("session_reminders", "session_id"),
             ("mono_blocks", "session_id"),
             ("mono_turns", "session_id"),
@@ -2595,6 +2651,7 @@ impl Store {
             "orchestration",
             "inbox-ask",
             "automation",
+            "unread-reply",
         ]
         .map(|name| format!("{name}:{id}"));
         let delivered = format!("mono-delivered:{id}:");
@@ -2915,6 +2972,12 @@ impl Store {
         query: &str,
         has_mono_blocks: bool,
     ) -> Result<SearchCandidates, String> {
+        if has_table(&self.conn, "session_search_budget")?
+            && has_table(&self.conn, "session_search_text")?
+            && has_table(&self.conn, "session_search_fts")?
+        {
+            return self.shared_search_candidates_indexed(query, has_mono_blocks);
+        }
         let Some(token) = search_prefilter_token(query) else {
             let mut indexed = HashSet::new();
             if has_mono_blocks {
@@ -3122,10 +3185,18 @@ impl Store {
             }
         };
         state.draft = None;
-        if let Some((at, block)) = blocks.iter().enumerate().find(|(_, b)| b["draft"] == true) {
+        state.older_drafts.clear();
+        let (mut start, mut rows) = (0, 0);
+        for (at, block) in blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b["draft"] == true)
+        {
+            rows += blocks::project(&blocks[start..at])?.len();
+            start = at + 1;
             let mut draft = follow_up(block);
-            draft.at = blocks::project(&blocks[..at])?.len();
-            state.draft = Some(draft);
+            draft.at = rows;
+            state.push_draft(draft);
         }
         state.paused = status.as_deref() == Some("paused") || !state.messages.is_empty();
         Ok(state)
@@ -3146,7 +3217,7 @@ impl Store {
         }
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         self.insert_new_chat(id)?;
         let fields = self.shared_field("queued_messages_json", "'[]'");
         let raw: String = sql(self.conn.query_row(
@@ -3194,23 +3265,27 @@ impl Store {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
         }
 
-        let old_draft = blocks.iter().find(|b| b["draft"] == true).cloned();
-        blocks.retain(|b| b["draft"] != true);
-        if let Some(draft) = &state.draft {
-            let mut value = old_draft
-                .filter(|v| v["id"].as_str() == Some(&draft.id))
-                .unwrap_or(json!({"id":draft.id,"role":"user","draft":true}));
-            update_follow_up(&mut value, draft);
-            let mut at = blocks.len();
-            let mut row = 0;
-            for (ix, block) in blocks.iter().enumerate() {
-                if row >= draft.at {
-                    at = ix;
-                    break;
-                }
-                row += blocks::project(std::slice::from_ref(block))?.len();
+        let mut old_drafts = HashMap::new();
+        blocks.retain(|b| {
+            if b["draft"] == true {
+                old_drafts.insert(b["id"].as_str().unwrap_or_default().to_owned(), b.clone());
+                false
+            } else {
+                true
             }
+        });
+        let (mut at, mut row) = (0, 0);
+        for draft in state.drafts() {
+            while at < blocks.len() && row < draft.at {
+                row += blocks::project(std::slice::from_ref(&blocks[at]))?.len();
+                at += 1;
+            }
+            let mut value = old_drafts
+                .remove(&draft.id)
+                .unwrap_or_else(|| json!({"id":draft.id,"role":"user","draft":true}));
+            update_follow_up(&mut value, draft);
             blocks.insert(at, value);
+            at += 1;
         }
         self.shared_store_blocks(id, &blocks)?;
         self.commit_chat_write(id, tx)?;

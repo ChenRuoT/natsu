@@ -480,6 +480,7 @@ pub(crate) struct ModelList {
     profiles: std::collections::HashMap<Kind, natsu_core::accounts::Profile>,
     catalogs: Vec<(Kind, Vec<Model>)>,
     errors: Vec<(Kind, String)>,
+    expanded_error: Option<Kind>,
     loading: Vec<Kind>,
     /// Stale catalogs being refreshed behind their rows (no loading state).
     refreshing: Vec<Kind>,
@@ -501,6 +502,7 @@ pub(crate) struct ModelList {
     tab: ModelTab,
     highlighted: usize,
     search: Entity<input::Input>,
+    dialog_focus: FocusHandle,
     _changed: Subscription,
 }
 impl EventEmitter<ModelPicked> for ModelList {}
@@ -544,6 +546,7 @@ impl ModelList {
             profiles,
             catalogs: Vec::new(),
             errors: Vec::new(),
+            expanded_error: None,
             loading: Vec::new(),
             refreshing: Vec::new(),
             requests: Default::default(),
@@ -568,6 +571,7 @@ impl ModelList {
                 .unwrap_or(ModelTab::Harness(provider)),
             highlighted: 0,
             search,
+            dialog_focus: cx.focus_handle(),
             _changed: changed,
         };
         // Everything the first frame shows is settled here, synchronously
@@ -804,7 +808,17 @@ impl ModelList {
             self.loading.clear();
         }
         self.errors.retain(|(k, _)| *k != kind);
+        if self.expanded_error == Some(kind) {
+            self.expanded_error = None;
+        }
         self.start_discovery(kind, catalog::FetchMode::Force, false, cx);
+    }
+    fn toggle_error_details(&mut self, kind: Option<Kind>) {
+        if self.expanded_error == kind {
+            self.expanded_error = None;
+        } else {
+            self.expanded_error = kind;
+        }
     }
     fn start_discovery(
         &mut self,
@@ -1152,6 +1166,7 @@ impl ModelList {
             return;
         }
         self.tab = tab;
+        self.expanded_error = None;
         if cx.has_global::<crate::settings::Preferences>() {
             cx.update_global::<crate::settings::Preferences, _>(|prefs, _| {
                 prefs.model_picker_tab = Some(
@@ -1359,10 +1374,7 @@ impl Render for ModelList {
                     .into_any()
             })
             .collect();
-        div()
-            .id("model-flyout")
-            .role(Role::Dialog)
-            .aria_label(tr("Models"))
+        crate::modal::dialog_shell("model-flyout", tr("Models"), &self.dialog_focus)
             .size_full()
             .min_h_0()
             .flex()
@@ -1452,21 +1464,68 @@ impl Render for ModelList {
                                         .text_color(content(0.5))
                                         .child(tr("Loading models…")),
                                 )
-                            })
-                            .when_some(error, |d, error| {
-                                d.child(
+                            }),
+                    )
+                    .when_some(error, |d, error| {
+                        let (summary, has_details) = model_error_summary(&error);
+                        let details_open =
+                            has_details && kind.is_some() && self.expanded_error == kind;
+                        d.child(
+                            div()
+                                .id("model-error-card")
+                                .flex_shrink_0()
+                                .border_t_1()
+                                .border_color(content(0.07))
+                                .px_3()
+                                .py_2()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
                                     div()
-                                        .px_2()
-                                        .py_2()
+                                        .id("model-error-summary")
+                                        .line_clamp(2)
+                                        .text_ellipsis()
                                         .text_size(px(12.))
-                                        .text_color(content(0.5))
-                                        .child(error)
+                                        .text_color(content(0.75))
+                                        .child(summary),
+                                )
+                                .when(details_open, |card| {
+                                    card.child(
+                                        div()
+                                            .id("model-error-details")
+                                            .debug_selector(|| "model-error-details".into())
+                                            .max_h(px(110.))
+                                            .overflow_y_scroll()
+                                            .rounded(px(6.))
+                                            .bg(content(0.05))
+                                            .px_2()
+                                            .py(px(6.))
+                                            .text_size(px(11.))
+                                            .text_color(content(0.55))
+                                            .child(error.clone()),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
                                         .child(
                                             div()
                                                 .id("retry-models")
+                                                .debug_selector(|| "retry-models".into())
                                                 .role(Role::Button)
                                                 .aria_label(tr("Retry model discovery"))
-                                                .py_2()
+                                                .cursor_pointer()
+                                                .px_2()
+                                                .py_1()
+                                                .rounded(px(6.))
+                                                .bg(content(0.08))
+                                                .hover(|s| s.bg(content(0.14)))
+                                                .text_size(px(12.))
+                                                .text_color(content(0.9))
                                                 .child(tr("Retry"))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     if let Some(kind) = kind {
@@ -1474,14 +1533,79 @@ impl Render for ModelList {
                                                         cx.notify();
                                                     }
                                                 })),
-                                        ),
-                                )
-                            }),
-                    ),
+                                        )
+                                        .when(has_details, |actions| {
+                                            actions.child(
+                                                div()
+                                                    .id("toggle-model-error-details")
+                                                    .debug_selector(|| {
+                                                        "toggle-model-error-details".into()
+                                                    })
+                                                    .role(Role::Button)
+                                                    .aria_label(if details_open {
+                                                        tr("Hide error details")
+                                                    } else {
+                                                        tr("Show error details")
+                                                    })
+                                                    .cursor_pointer()
+                                                    .px_2()
+                                                    .py_1()
+                                                    .rounded(px(6.))
+                                                    .hover(|s| s.bg(content(0.06)))
+                                                    .text_size(px(11.))
+                                                    .text_color(content(0.55))
+                                                    .child(if details_open {
+                                                        tr("Hide details")
+                                                    } else {
+                                                        tr("Show details")
+                                                    })
+                                                    .on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            this.toggle_error_details(kind);
+                                                            cx.notify();
+                                                        },
+                                                    )),
+                                            )
+                                        }),
+                                ),
+                        )
+                    }),
             )
             .into_any_element()
     }
 }
+const MODEL_ERROR_SUMMARY_LINES: usize = 2;
+const MODEL_ERROR_SUMMARY_CHARS: usize = 220;
+
+/// Extracts a concise summary from a provider discovery error (up to two
+/// non-empty lines and a bounded character count) and reports whether the full
+/// error has additional details to reveal on demand.
+fn model_error_summary(error: &str) -> (String, bool) {
+    let trimmed = error.trim();
+    let lines: Vec<&str> = trimmed
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines.is_empty() {
+        return (String::new(), false);
+    }
+    let joined = lines
+        .iter()
+        .take(MODEL_ERROR_SUMMARY_LINES)
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut summary: String = joined.chars().take(MODEL_ERROR_SUMMARY_CHARS).collect();
+    let char_truncated = joined.chars().count() > MODEL_ERROR_SUMMARY_CHARS;
+    if char_truncated {
+        summary.push('…');
+    }
+    let has_details =
+        char_truncated || lines.len() > 1 || summary.chars().count() > 32 || summary != trimmed;
+    (summary, has_details)
+}
+
 impl ModelList {
     fn render_quick(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let entries = self.entries(cx);
@@ -1723,6 +1847,7 @@ pub(crate) struct ProjectPicker {
     active: usize,
     allow_remote: bool,
     search: Entity<input::Input>,
+    dialog_focus: FocusHandle,
     _changed: Subscription,
 }
 impl EventEmitter<ProjectPicked> for ProjectPicker {}
@@ -1747,6 +1872,7 @@ impl ProjectPicker {
             active: 0,
             allow_remote: false,
             search,
+            dialog_focus: cx.focus_handle(),
             _changed: changed,
         }
     }
@@ -2001,11 +2127,8 @@ impl Render for ProjectPicker {
                 .into_any()
         }));
         let empty = rows.is_empty();
-        div()
-            .id("project-picker")
+        crate::modal::dialog_shell("project-picker", tr("Project picker"), &self.dialog_focus)
             .debug_selector(|| "project-picker".into())
-            .role(Role::Dialog)
-            .aria_label(tr("Project picker"))
             .size_full()
             .min_h_0()
             .flex()
@@ -2961,5 +3084,86 @@ mod warm_open_tests {
             .unwrap();
         assert_eq!(probes_for(&probes, Kind::Cursor), 1);
         assert_eq!(probes_for(&probes, Kind::Codex), 1);
+    }
+
+    #[test]
+    fn model_error_summary_clamps_long_stack_traces() {
+        let short = "Codex is not signed in";
+        assert_eq!(model_error_summary(short), (short.to_owned(), false));
+
+        let mut stack = String::from(
+            "Could not start DeepSeek Harness to list models.\nError: dsh: profile \"acp\" does not exist",
+        );
+        for frame in 0..35 {
+            stack.push_str(&format!(
+                "\n    at frame{frame} (/usr/lib/node_modules/@deepseek-ai/dsh/index.js:{frame}:11)"
+            ));
+        }
+        let (summary, has_details) = model_error_summary(&stack);
+        assert!(has_details);
+        assert_eq!(summary.lines().count(), 2);
+        assert!(summary.contains("Could not start DeepSeek Harness to list models."));
+        assert!(summary.contains("profile \"acp\" does not exist"));
+
+        let long_single = "报".repeat(300);
+        let (clamped, has_more) = model_error_summary(&long_single);
+        assert!(has_more);
+        assert!(clamped.ends_with('…'));
+        assert!(clamped.chars().count() <= 221);
+    }
+
+    #[gpui::test]
+    fn long_stack_trace_error_collapses_details_and_keeps_retry_actionable(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
+        ATTEMPTS.store(0, Ordering::SeqCst);
+        let mut stack = String::from(
+            "Could not start DeepSeek Harness to list models.\nDeepSeek Harness (dsh) 0.2.1 or newer is required.",
+        );
+        for frame in 0..35 {
+            stack.push_str(&format!("\n    at bootFrame{frame} (index.js:{frame}:1)"));
+        }
+        let err_payload = stack.clone();
+        let _fakes = TestProbes::new(
+            |kind| kind == Kind::Dsh,
+            move |_, _| {
+                if ATTEMPTS.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(err_payload.clone())
+                } else {
+                    Ok(vec![model("deepseek-official/deepseek-chat")])
+                }
+            },
+        );
+        cx.update(|cx| cx.set_global(prefs(None)));
+        provider::scan_availability(false);
+        let window = open(cx, Kind::Dsh, "/work", Profile::default(), Vec::new());
+        cx.run_until_parked();
+        {
+            let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("model-error-details").is_none());
+            let retry = visual.debug_bounds("retry-models").unwrap();
+            let toggle = visual.debug_bounds("toggle-model-error-details").unwrap();
+            visual.simulate_click(toggle.center(), Default::default());
+            visual.run_until_parked();
+            let details = visual.debug_bounds("model-error-details").unwrap();
+            assert!(details.size.height > px(0.) && details.size.height <= px(110.));
+            let expanded_retry = visual.debug_bounds("retry-models").unwrap();
+            assert!(details.bottom() <= expanded_retry.top());
+            assert_eq!(expanded_retry.bottom(), retry.bottom());
+            visual.simulate_click(expanded_retry.center(), Default::default());
+        }
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, cx| {
+                assert!(list.errors.is_empty());
+                assert_eq!(list.expanded_error, None);
+                assert_eq!(
+                    ids(list, cx),
+                    vec![None, Some("deepseek-official/deepseek-chat".into())]
+                );
+            })
+            .unwrap();
     }
 }

@@ -9,9 +9,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Alert } from "react-native";
 import { Composer } from "@/features/sessions/Composer";
+import { ComposerDraftContext, ComposerDrafts } from "@/features/sessions/composerDrafts";
 
 const runtime = vi.hoisted(() => ({
   os: "android",
+  measureLine: undefined as undefined | ((event: { nativeEvent: { lines: { height: number }[] } }) => void),
   offline: false,
   values: [] as { get: () => unknown; set: (value: unknown) => void }[],
   photos: vi.fn(async () => []),
@@ -47,8 +49,19 @@ vi.mock("react-native", () => {
         <div style={contentContainerStyle}>{children}</div>
       </div>
     ),
-    Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
-    Image: () => null,
+    Text: ({ children, onTextLayout }: { children?: ReactNode; onTextLayout?: typeof runtime.measureLine }) => {
+      if (onTextLayout) runtime.measureLine = onTextLayout;
+      return <span>{children}</span>;
+    },
+    Image: ({
+      accessible,
+      accessibilityRole,
+      accessibilityLabel,
+    }: {
+      accessible?: boolean;
+      accessibilityRole?: string;
+      accessibilityLabel?: string;
+    }) => <img data-accessible={accessible} role={accessibilityRole} aria-label={accessibilityLabel} />,
     Alert: { alert: vi.fn() },
     StyleSheet: { absoluteFill: {} },
     Modal: ({
@@ -195,6 +208,7 @@ vi.mock("@/features/sessions/dictation", () => ({
   insertDictation: vi.fn(),
 }));
 // The real merge, restore and limits; only what reaches native code is stood in for.
+vi.mock("@/features/connection/nativeLink", () => ({ readPickedDocument: vi.fn() }));
 vi.mock("expo-clipboard", () => ({}));
 vi.mock("expo-file-system", () => ({}));
 vi.mock("expo-image-manipulator", () => ({}));
@@ -273,6 +287,16 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+});
+
+it("grows the resting input for a doubled line and returns to the compact height", () => {
+  render();
+  const dock = container.firstElementChild as HTMLElement;
+  expect(dock.style.height).toBe("50px");
+  act(() => runtime.measureLine!({ nativeEvent: { lines: [{ height: 44 }] } }));
+  expect(dock.style.height).toBe("72px");
+  act(() => runtime.measureLine!({ nativeEvent: { lines: [{ height: 22 }] } }));
+  expect(dock.style.height).toBe("50px");
 });
 
 it("excludes the hidden model from Android touches, then permits only its control after expansion", async () => {
@@ -395,7 +419,49 @@ it("keeps the field open while the desktop is away and holds the message until i
   expect(send).toHaveBeenCalledWith("Written on the train", []);
 });
 
-it("can't stop a turn while the desktop is away, but dictation still works", () => {
+it("uses a disabled Send instead of advertising iOS dictation on an idle Android composer", async () => {
+  render(true, { busy: false });
+  expect(button("Dictate")).toBeNull();
+  expect(button("Send").disabled).toBe(true);
+  type("  ");
+  expect(button("Send").disabled).toBe(true);
+  type("Hello");
+  expect(button("Send").disabled).toBe(false);
+  await act(async () => button("Send").click());
+  expect(button("Send").disabled).toBe(true);
+  act(() => button("Send").click());
+  expect(send).toHaveBeenCalledOnce();
+  expect(Alert.alert).not.toHaveBeenCalled();
+});
+
+it("guards Android Send turning into Stop on a double tap, without waiting for a slow receipt", async () => {
+  vi.useFakeTimers();
+  try {
+    render();
+    type("First");
+    let finish!: () => void;
+    send.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    await act(async () => button("Send").click());
+    expect(button("Stop").disabled).toBe(true);
+    act(() => button("Stop").click());
+    expect(stop).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(400));
+    expect(button("Stop").disabled).toBe(false);
+    act(() => button("Stop").click());
+    expect(stop).toHaveBeenCalledOnce();
+    type("Another draft");
+    expect(button("Stop")).toBeNull();
+    expect(button("Send").disabled).toBe(true);
+    await act(async () => finish());
+    expect(button("Send").disabled).toBe(false);
+    expect(send).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("can't stop a turn while the desktop is away, but iOS still offers dictation", () => {
+  runtime.os = "ios";
   runtime.offline = true;
   render();
   expect(button("Stop").disabled).toBe(true);
@@ -489,6 +555,98 @@ const pendingSend = () => {
   return (reason: Error) => fail(reason);
 };
 
+const openChat = (drafts: ComposerDrafts, id: string) => act(() => root.render(
+  <ComposerDraftContext value={drafts}>
+    <Composer key={id} draftId={id} context="Project" branch="main" model="GPT" onSend={send} />
+  </ComposerDraftContext>,
+));
+const message = () => container.querySelector("textarea")!.value;
+
+it("keeps Android drafts across route changes, scoped to the paired workspace and chat", async () => {
+  const drafts = new ComposerDrafts();
+  openChat(drafts, "a");
+  type("First");
+  runtime.photos.mockResolvedValueOnce([chip("A.png")] as never);
+  await choose("Photo Library");
+  openChat(drafts, "b");
+  expect(message()).toBe("");
+  expect(held()).toEqual([]);
+  type("Second");
+  openChat(drafts, "a");
+  expect(message()).toBe("First");
+  expect(held()).toEqual(["A.png"]);
+  await act(async () => button("Send").click());
+  expect(send).toHaveBeenCalledExactlyOnceWith("First", [chip("A.png")]);
+  openChat(drafts, "b");
+  expect(message()).toBe("Second");
+  openChat(drafts, "a");
+  expect(message()).toBe("");
+  expect(held()).toEqual([]);
+  openChat(new ComposerDrafts(), "b");
+  expect(message()).toBe("");
+});
+
+it("restores a failed send to its own remounted Android composer only", async () => {
+  const drafts = new ComposerDrafts();
+  openChat(drafts, "a");
+  type("Try again");
+  const fail = pendingSend();
+  await act(async () => button("Send").click());
+  openChat(drafts, "b");
+  type("Leave alone");
+  await act(async () => fail(new Error("Unavailable")));
+  expect(message()).toBe("Leave alone");
+  openChat(drafts, "a");
+  expect(message()).toBe("Try again");
+  expect(button("Send").disabled).toBe(false);
+});
+
+it("invalidates a late failure and an outstanding picker on reset", async () => {
+  const drafts = new ComposerDrafts();
+  openChat(drafts, "a");
+  type("Remove me");
+  const fail = pendingSend();
+  await act(async () => button("Send").click());
+  let finish!: (picked: ReturnType<typeof chip>[]) => void;
+  runtime.paste.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  act(() => runtime.clipboard!(true));
+  await choose("Paste Image");
+  act(() => drafts.clear("a"));
+  type("Fresh");
+  await act(async () => { fail(new Error("Old")); finish([chip("Old.png")]); });
+  expect(held()).toEqual([]);
+  expect(message()).toBe("Fresh");
+  expect(Alert.alert).not.toHaveBeenCalled();
+});
+
+it("bounds idle draft count and attachment data without evicting a mounted chat", () => {
+  const drafts = new ComposerDrafts();
+  openChat(drafts, "active");
+  type("Stay");
+  for (let i = 0; i < 13; i++) drafts.channel(String(i)).update({ text: "Draft " + i });
+  expect(drafts.channel("0").read().text).toBe("");
+  expect(drafts.channel("1").read().text).toBe("Draft 1");
+  const data = "A".repeat(17 * 1024 * 1024);
+  drafts.channel("x").update({ attachments: [chip("x", data)] });
+  drafts.channel("y").update({ attachments: [chip("y", data)] });
+  expect(drafts.channel("x").read().attachments).toHaveLength(0);
+  expect(drafts.channel("y").read().attachments).toHaveLength(1);
+  expect(message()).toBe("Stay");
+});
+
+it("revokes outstanding work and drops quotes when the workspace is disposed", () => {
+  const drafts = new ComposerDrafts();
+  const chat = drafts.channel("mono");
+  chat.update({ reply: "Quoted", text: "draft" });
+  const operation = chat.begin();
+  expect(chat.quote()).toBe("Quoted");
+  drafts.dispose();
+  expect(operation.current()).toBe(false);
+  operation.finish();
+  expect(chat.quote()).toBeNull();
+  expect(chat.read().text).toBe("");
+});
+
 it("removes a pasted image from the strip", async () => {
   runtime.paste.mockResolvedValueOnce([chip("A.png")]);
   render();
@@ -555,4 +713,14 @@ it("drops an image pasted meanwhile that would take the restored message past th
   await act(async () => fail(new Error("Desktop went away")));
   expect(held()).toEqual(["One.png", "Two.png"]);
   expect(Alert.alert).toHaveBeenCalledWith("Message not sent", expect.stringContaining("Three.png"));
+});
+
+it("announces held photo thumbnails with image role and attachment name", async () => {
+  runtime.paste.mockResolvedValueOnce([chip("diagram.png")]);
+  render();
+  act(() => runtime.clipboard!(true));
+  await choose("Paste Image");
+  const thumb = container.querySelector('img[role="image"][data-accessible="true"]');
+  expect(thumb).not.toBeNull();
+  expect(thumb!.getAttribute("aria-label")).toBe("Attached image diagram.png");
 });

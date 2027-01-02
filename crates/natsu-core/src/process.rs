@@ -402,6 +402,20 @@ pub fn owned_by<T>(session: i64, run: impl FnOnce() -> T) -> T {
     let _restore = Restore(OWNER.replace(Some(session)));
     run()
 }
+/// Includes parked processes and children still retiring after Stop.
+pub fn session_child_present(id: i64) -> bool {
+    active()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .any(|child| {
+            child
+                .agent
+                .as_ref()
+                .is_some_and(|agent| agent.session == id)
+        })
+}
+
 /// Cheap enough for the resource sampler. Parked CLI processes have no active turn.
 pub fn has_running_agents() -> bool {
     active()

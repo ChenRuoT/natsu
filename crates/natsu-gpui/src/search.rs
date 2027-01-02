@@ -76,6 +76,7 @@ pub(crate) struct SearchView {
     cancel: Arc<AtomicBool>,
     listing_cancel: Arc<AtomicBool>,
     debounce: Option<Task<()>>,
+    dialog_focus: FocusHandle,
     _changed: Subscription,
 }
 impl EventEmitter<Event> for SearchView {}
@@ -168,6 +169,7 @@ impl SearchView {
             cancel: Arc::new(AtomicBool::new(false)),
             listing_cancel,
             debounce: None,
+            dialog_focus: cx.focus_handle(),
             _changed: changed,
         };
         // Recent conversations show at once; recent files join once listed.
@@ -566,8 +568,15 @@ fn hint(keys: &[&'static str], label: &'static str) -> gpui::Div {
         .children(keys.iter().map(|k| keycap(*k)))
         .child(div().pl(px(2.)).child(label))
 }
-fn empty_message(text: String) -> AnyElement {
-    div()
+fn empty_message(
+    id: impl Into<gpui::ElementId>,
+    text: String,
+    is_error: bool,
+    muted: bool,
+) -> AnyElement {
+    live_region(id, is_error)
+        .when(muted, |d| d.aria_live(gpui::Live::Off))
+        .aria_label(text.clone())
         .py(px(36.))
         .flex()
         .flex_col()
@@ -800,12 +809,12 @@ impl Render for SearchView {
 }
 impl SearchView {
     // Both layouts receive the workspace's Tab bindings as focus actions.
-    fn search_root(cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        div()
-            .id("app-search")
-            .key_context("Workspace")
+    fn search_root(
+        base: gpui::Stateful<gpui::Div>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        base.key_context("Workspace")
             .debug_selector(|| "app-search".into())
-            .aria_label(tr("Search"))
             .flex()
             .flex_col()
             .min_h_0()
@@ -866,6 +875,7 @@ impl SearchView {
     }
 
     fn result_status(&self, cx: &mut Context<Self>) -> AnyElement {
+        let count = self.result_count();
         div()
             .debug_selector(|| "app-search-status".into())
             .w_full()
@@ -878,11 +888,12 @@ impl SearchView {
             .text_size(px(12.))
             .text_color(content(0.7))
             .child(
-                div()
+                live_status("app-search-count")
                     .debug_selector(|| "app-search-count".into())
+                    .aria_label(count.clone())
                     .min_w_0()
                     .truncate()
-                    .child(self.result_count()),
+                    .child(count),
             )
             .when(self.hits.len() < self.total, |d| {
                 d.child(
@@ -1019,7 +1030,7 @@ impl SearchView {
         let loading = self.loading();
         let stroke = content(if self.classic { 0.07 } else { 0.04 });
         let selection = if content(1.).l < 0.5 { 0.06 } else { 0.10 };
-        Self::search_root(cx)
+        Self::search_root(div().id("app-search").aria_label(tr("Search")), cx)
             .size_full()
             .min_w_0()
             .child(
@@ -1128,19 +1139,29 @@ impl SearchView {
                     .track_scroll(&self.scroll)
                     .children(rows)
                     .when(self.hits.is_empty() && !loading, |d| {
+                        let is_error = self.error.is_some();
+                        let message = self.error.clone().unwrap_or_else(|| {
+                            if self.incomplete() {
+                                tr("No matches in the searched portion").into()
+                            } else {
+                                tr("No results").into()
+                            }
+                        });
                         d.child(
-                            div()
-                                .px_2()
-                                .py_1p5()
-                                .text_size(px(12.))
-                                .text_color(content(0.5))
-                                .child(self.error.clone().unwrap_or_else(|| {
-                                    if self.incomplete() {
-                                        tr("No matches in the searched portion").into()
-                                    } else {
-                                        tr("No results").into()
-                                    }
-                                })),
+                            live_region(
+                                if is_error {
+                                    "app-search-empty-compact-error"
+                                } else {
+                                    "app-search-empty-compact"
+                                },
+                                is_error,
+                            )
+                            .aria_label(message.clone())
+                            .px_2()
+                            .py_1p5()
+                            .text_size(px(12.))
+                            .text_color(content(0.5))
+                            .child(message),
                         )
                     })
                     .into_any_element()
@@ -1173,166 +1194,177 @@ impl SearchView {
         }
         self.hits = hits;
         let loading = self.loading();
-        Self::search_root(cx)
-            .role(Role::Dialog)
-            .w_full()
-            .child(
-                div()
-                    .id("app-search-header")
-                    .debug_selector(|| "app-search-header".into())
-                    .h(px(56.))
-                    .flex_shrink_0()
-                    .px(px(18.))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(icon("search", 18.).text_color(content(0.45)))
-                    .child(
-                        div()
-                            .debug_selector(|| "app-search-field".into())
-                            .flex_1()
-                            .min_w_0()
-                            .child(self.input.clone()),
-                    )
-                    .when(loading, |d| {
-                        d.child(crate::right_panel::spinner(
-                            "app-search-loading",
-                            "loader",
-                            14.,
-                        ))
-                    })
-                    .child(keycap("esc")),
-            )
-            .child(
-                div()
-                    .id("app-search-scopes")
-                    .debug_selector(|| "app-search-scopes".into())
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .px(px(12.))
-                    .pb(px(10.))
-                    .border_b_1()
-                    .border_color(content(0.07))
-                    .children(
-                        Scope::ALL
-                            .into_iter()
-                            .enumerate()
-                            .map(|(ix, (scope, label))| {
-                                let selected = self.scope == scope;
-                                let glyph = match scope {
-                                    Scope::All => "sparkles",
-                                    Scope::Conversations => "message-square",
-                                    Scope::Files => "file",
-                                    Scope::Projects => "folder",
-                                };
-                                div()
-                                    .id(("app-search-scope", ix))
-                                    .debug_selector(move || format!("app-search-scope-{ix}"))
-                                    .role(Role::Button)
-                                    .aria_label(label)
-                                    .aria_selected(selected)
-                                    .cursor_pointer()
-                                    .h(px(26.))
-                                    .px(px(10.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(if selected {
-                                        accent_color().opacity(0.45)
-                                    } else {
-                                        content(0.08)
-                                    })
-                                    .bg(if selected {
-                                        accent_color().opacity(0.14)
-                                    } else {
-                                        content(0.)
-                                    })
-                                    .text_size(px(12.))
-                                    .text_color(content(if selected { 1. } else { 0.55 }))
-                                    .hover(|s| s.bg(content(0.05)).text_color(content(0.95)))
-                                    .child(icon(glyph, 12.).text_color(if selected {
-                                        accent_color()
-                                    } else {
-                                        content(0.45)
-                                    }))
-                                    .child(tr(label))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.select_scope(scope, cx);
-                                    }))
-                            }),
-                    ),
-            )
-            .when_some(self.open_error.clone(), |d, error| {
-                d.child(
+        Self::search_root(
+            crate::modal::dialog_shell_base("app-search", tr("Search"), &self.dialog_focus),
+            cx,
+        )
+        .w_full()
+        .child(
+            div()
+                .id("app-search-header")
+                .debug_selector(|| "app-search-header".into())
+                .h(px(56.))
+                .flex_shrink_0()
+                .px(px(18.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(icon("search", 18.).text_color(content(0.45)))
+                .child(
                     div()
-                        .id("app-search-open-error")
-                        .debug_selector(|| "app-search-open-error".into())
-                        .role(Role::Alert)
-                        .flex_shrink_0()
-                        .px_4()
-                        .py_1p5()
-                        .border_b_1()
-                        .border_color(content(0.08))
-                        .text_size(px(12.))
-                        .text_color(content(0.85))
-                        .child(error),
+                        .debug_selector(|| "app-search-field".into())
+                        .flex_1()
+                        .min_w_0()
+                        .child(self.input.clone()),
                 )
-            })
-            .child(
-                div()
-                    .id("app-search-results")
-                    .debug_selector(|| "app-search-results".into())
-                    .role(Role::ListBox)
-                    .aria_label(tr("Search results"))
-                    // Fit the first ten filenames, their section heading and the list padding.
-                    .max_h(px(420.))
-                    .min_h_0()
-                    .when(suggesting || self.hits.is_empty(), |d| d.h(px(400.)))
-                    .px(px(8.))
-                    .py(px(6.))
-                    .flex()
-                    .flex_col()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .children(list)
-                    .when(self.hits.is_empty() && !(loading && !suggesting), |d| {
-                        d.child(empty_message(if suggesting {
-                            match self.scope {
-                                Scope::Projects => tr("No projects yet").into(),
-                                _ => tr("Type to search conversations, files and projects").into(),
-                            }
-                        } else {
-                            self.error.clone().unwrap_or_else(|| {
-                                if self.incomplete() {
-                                    tr("No matches in the searched portion").into()
+                .when(loading, |d| {
+                    d.child(crate::right_panel::spinner(
+                        "app-search-loading",
+                        "loader",
+                        14.,
+                    ))
+                })
+                .child(keycap("esc")),
+        )
+        .child(
+            div()
+                .id("app-search-scopes")
+                .debug_selector(|| "app-search-scopes".into())
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .px(px(12.))
+                .pb(px(10.))
+                .border_b_1()
+                .border_color(content(0.07))
+                .children(
+                    Scope::ALL
+                        .into_iter()
+                        .enumerate()
+                        .map(|(ix, (scope, label))| {
+                            let selected = self.scope == scope;
+                            let glyph = match scope {
+                                Scope::All => "sparkles",
+                                Scope::Conversations => "message-square",
+                                Scope::Files => "file",
+                                Scope::Projects => "folder",
+                            };
+                            div()
+                                .id(("app-search-scope", ix))
+                                .debug_selector(move || format!("app-search-scope-{ix}"))
+                                .role(Role::Button)
+                                .aria_label(label)
+                                .aria_selected(selected)
+                                .cursor_pointer()
+                                .h(px(26.))
+                                .px(px(10.))
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(if selected {
+                                    accent_color().opacity(0.45)
                                 } else {
-                                    tr_fmt("No results for “{query}”", &[("query", &self.query)])
-                                }
-                            })
-                        }))
-                    }),
-            )
-            .when(!suggesting, |d| d.child(self.result_status(cx)))
-            .child(
+                                    content(0.08)
+                                })
+                                .bg(if selected {
+                                    accent_color().opacity(0.14)
+                                } else {
+                                    content(0.)
+                                })
+                                .text_size(px(12.))
+                                .text_color(content(if selected { 1. } else { 0.55 }))
+                                .hover(|s| s.bg(content(0.05)).text_color(content(0.95)))
+                                .child(icon(glyph, 12.).text_color(if selected {
+                                    accent_color()
+                                } else {
+                                    content(0.45)
+                                }))
+                                .child(tr(label))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.select_scope(scope, cx);
+                                }))
+                        }),
+                ),
+        )
+        .when_some(self.open_error.clone(), |d, error| {
+            d.child(
                 div()
-                    .h(px(36.))
+                    .id("app-search-open-error")
+                    .debug_selector(|| "app-search-open-error".into())
+                    .role(Role::Alert)
                     .flex_shrink_0()
-                    .px(px(14.))
-                    .border_t_1()
-                    .border_color(content(0.07))
-                    .flex()
-                    .items_center()
-                    .gap(px(14.))
-                    .text_size(px(11.))
-                    .text_color(content(0.45))
-                    .child(hint(&["↑", "↓"], tr("Navigate")))
-                    .child(hint(&["↵"], tr("Open")))
-                    .child(hint(&["⇥"], tr("Switch scope"))),
+                    .px_4()
+                    .py_1p5()
+                    .border_b_1()
+                    .border_color(content(0.08))
+                    .text_size(px(12.))
+                    .text_color(content(0.85))
+                    .child(error),
             )
+        })
+        .child(
+            div()
+                .id("app-search-results")
+                .debug_selector(|| "app-search-results".into())
+                .role(Role::ListBox)
+                .aria_label(tr("Search results"))
+                // Fit the first ten filenames, their section heading and the list padding.
+                .max_h(px(420.))
+                .min_h_0()
+                .when(suggesting || self.hits.is_empty(), |d| d.h(px(400.)))
+                .px(px(8.))
+                .py(px(6.))
+                .flex()
+                .flex_col()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .children(list)
+                .when(self.hits.is_empty() && !(loading && !suggesting), |d| {
+                    let is_error = !suggesting && self.error.is_some();
+                    let id = if suggesting {
+                        "app-search-empty-suggest"
+                    } else if is_error {
+                        "app-search-empty-panel-error"
+                    } else {
+                        "app-search-empty-panel"
+                    };
+                    let text = if suggesting {
+                        match self.scope {
+                            Scope::Projects => tr("No projects yet").into(),
+                            _ => tr("Type to search conversations, files and projects").into(),
+                        }
+                    } else {
+                        self.error.clone().unwrap_or_else(|| {
+                            if self.incomplete() {
+                                tr("No matches in the searched portion").into()
+                            } else {
+                                tr_fmt("No results for “{query}”", &[("query", &self.query)])
+                            }
+                        })
+                    };
+                    d.child(empty_message(id, text, is_error, suggesting))
+                }),
+        )
+        .when(!suggesting, |d| d.child(self.result_status(cx)))
+        .child(
+            div()
+                .h(px(36.))
+                .flex_shrink_0()
+                .px(px(14.))
+                .border_t_1()
+                .border_color(content(0.07))
+                .flex()
+                .items_center()
+                .gap(px(14.))
+                .text_size(px(11.))
+                .text_color(content(0.45))
+                .child(hint(&["↑", "↓"], tr("Navigate")))
+                .child(hint(&["↵"], tr("Open")))
+                .child(hint(&["⇥"], tr("Switch scope"))),
+        )
     }
 }
 

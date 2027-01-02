@@ -2,22 +2,25 @@ import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
 import { Fragment } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { useModelCatalog } from "@/features/models/useModelCatalog";
 import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { useDefaultModels } from "@/features/settings/defaultModel";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import type { Harness } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors } from "@/ui/theme";
 
 // Providers, after the desktop's: which provider new sessions from this phone
@@ -28,9 +31,11 @@ export default function ProvidersScreen() {
   const styles = useStyles();
   const t = useT();
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
-  const { projects } = useWorkspace();
-  // The desktop lists models for a project: the open one, or the first.
-  const project = projectForRoute(projects, projectId) ?? projects[0];
+  const { projects } = useWorkspaceProjects();
+  const { connected, pairing } = useConnectionState();
+  // A model catalog needs a project. Its defaults are not global.
+  const routed = projectForRoute(projects, projectId);
+  const project = projectId ? routed : projects[0];
   const { catalog, error } = useModelCatalog(project?.id);
   const { defaults, setProvider } = useDefaultModels();
 
@@ -41,7 +46,7 @@ export default function ProvidersScreen() {
     void Haptics.selectionAsync();
     setProvider(null);
   };
-  const desktopModel = project?.defaultModelName ?? project?.defaultModel;
+  const desktopModel = routed?.defaultModelName ?? routed?.defaultModel;
   const openModels = (harness: Harness) =>
     router.push({
       pathname: "/settings/models",
@@ -50,7 +55,11 @@ export default function ProvidersScreen() {
 
   return (
     <SettingsPage>
-      <Text style={styles.heading}>{t("app.settingsProviders.heading")}</Text>
+      <PreferenceStatus />
+      {pairing ? <Text style={styles.note}>
+        {t("app.settingsIndex.defaultsScope", { computer: pairing.desktop.name })}
+      </Text> : null}
+      <SectionHeading style={styles.heading}>{t("app.settingsProviders.heading")}</SectionHeading>
       <View style={styles.list}>
         {catalog?.harnesses.map((harness, index) => {
           const selected = harness.id === defaults.harness;
@@ -61,6 +70,7 @@ export default function ProvidersScreen() {
               <SettingsRow
                 icon={<ProviderLogo harness={harness.id} size={20} />}
                 label={harness.label}
+                accessibilityState={{ selected }}
                 value={
                   selected
                     ? defaults.models[harness.id]?.name
@@ -88,16 +98,21 @@ export default function ProvidersScreen() {
             </Fragment>
           );
         })}
-        {!catalog && !error ? (
-          <ActivityIndicator style={styles.loading} color={colors.muted} />
+        {!project ? <Text style={styles.note}>{t("app.settingsProviders.noProject")}</Text>
+        : !catalog && !error ? (
+          <LoadingIndicator
+            style={styles.loading}
+            color={colors.muted}
+            label={t("common.loadingProviders")}
+          />
         ) : null}
       </View>
 
       <Text style={styles.note}>
         {defaults.harness
           ? t("app.settingsProviders.chosenNote")
-          : desktopModel
-            ? t("app.settingsProviders.desktopNoteWithModel", { model: desktopModel })
+          : connected && routed && desktopModel
+            ? t("app.settingsProviders.desktopNoteWithModel", { project: routed.name, model: desktopModel })
             : t("app.settingsProviders.desktopNote")}
       </Text>
 
@@ -113,7 +128,7 @@ export default function ProvidersScreen() {
         </Pressable>
       ) : null}
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <StatusMessage style={styles.error}>{error}</StatusMessage> : null}
     </SettingsPage>
   );
 }
@@ -141,7 +156,7 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    height: 50,
+    minHeight: 50,
     marginTop: 24,
     borderRadius: 25,
     borderCurve: "continuous",

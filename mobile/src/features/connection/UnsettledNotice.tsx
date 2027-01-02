@@ -1,9 +1,10 @@
 import { Pressable, Text } from "react-native";
 
 import { useT, type MessageKey } from "@/i18n/i18n";
+import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { themedStyles } from "@/ui/theme";
 
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionState } from "./ConnectionProvider";
 import { dismissUnsettled, receiptScope, useUnsettled, type Unsettled } from "./receipts";
 
 const TEXT: Record<Unsettled["state"], MessageKey> = {
@@ -20,8 +21,15 @@ const TEXT: Record<Unsettled["state"], MessageKey> = {
 export function UnsettledNotice({ item }: { item: string }) {
   const styles = useStyles();
   const t = useT();
-  const fingerprint = useConnection().pairing?.desktop.fingerprint ?? "";
-  const entries = useUnsettled(receiptScope(fingerprint, item));
+  const fingerprint = useConnectionState().pairing?.desktop.fingerprint ?? "";
+  // Prompt-specific uncertainty is already shown on the card. Dismissing
+  // a generic notice must not unlock that card on the next app start.
+  const entries = useUnsettled(receiptScope(fingerprint, item))
+    .filter((entry) => !entry.prompt || entry.state !== "unconfirmed");
+  const announcement = entries
+    .map((entry) => t(TEXT[entry.state], { name: entry.computer }))
+    .join(". ");
+  useAnnounceStatus(announcement || null, { hasLiveRegion: true });
   return entries.map((entry) => (
     <Pressable
       key={entry.id}

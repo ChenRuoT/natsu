@@ -7,7 +7,7 @@ import {
   useLocalSearchParams,
 } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Alert, Text } from "react-native";
 import { ConnectionNotice } from "@/features/connection/ConnectionNotice";
 import { hasNativeTranscript } from "@/features/connection/nativeLink";
@@ -15,22 +15,26 @@ import { hasNativeTranscript } from "@/features/connection/nativeLink";
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { useMonoModel } from "@/features/models/useMonoModel";
 import { useT } from "@/i18n/i18n";
-import { useDrawerActions, useDrawerSwipe } from "@/ui/ScenePager";
+import { useDrawerActions, useDrawerOpen, useDrawerSwipe } from "@/ui/ScenePager";
 import { Timed } from "@/ui/Timed";
-import { useConnection, useMonoTools } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions, useConnectionState, useMonoTools } from "@/features/connection/ConnectionProvider";
 import { rememberPlace } from "@/features/workspace/lastPlace";
 import { markMonoSeen, markMonoUnread } from "@/features/workspace/monoSeen";
 import { Composer } from "@/features/sessions/Composer";
+import { useDraftReply } from "@/features/sessions/composerDrafts";
 import { MonoChoose, MonoMessageActions } from "@/features/sessions/MonoCards";
 import { MonoMenu } from "@/features/sessions/MonoMenu";
 import { useMonoAccent } from "@/features/workspace/monoAccent";
 import { AccentOverride, ACCENTS, mix, themedStyles, useAccent, useScheme } from "@/ui/theme";
 import { LiquidView } from "@/ui/LiquidView";
 import { useNativeHeaderHeight } from "@/ui/useNativeHeaderHeight";
-import type { Mono } from "@/features/workspace/types";
+import { latestText } from "@/features/workspace/watchRecovery";
+import type { Mono, Turn } from "@/features/workspace/types";
 import { ApprovalCard } from "@/features/sessions/ApprovalCard";
 import { QuestionCard } from "@/features/sessions/QuestionCard";
 import { UnsettledNotice } from "@/features/connection/UnsettledNotice";
+import { RequestArrival } from "@/features/sessions/RequestArrival";
+import { receiptScope, useUnsettled } from "@/features/connection/receipts";
 import { EmptySession } from "@/features/sessions/EmptySession";
 import {
   HEADER_HEIGHT,
@@ -46,7 +50,8 @@ import {
   monoConversationId,
   useConversation,
   useConversationTurns,
-  useWorkspace,
+  useWorkspaceActions,
+  useWorkspaceMonos,
 } from "@/features/workspace/WorkspaceProvider";
 
 // A mono has one long-lived conversation, so its screen is that conversation.
@@ -69,32 +74,40 @@ function PushedMono() {
 }
 
 function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
-  const { monoId } = useLocalSearchParams<{ monoId: string }>();
-  const { monos, sendMessage, stop } = useWorkspace();
+  const { monoId, expected, owner } = useLocalSearchParams<{ monoId: string; expected?: string; owner?: string }>();
+  const { monos } = useWorkspaceMonos();
+  const { sendMessage, stop, clearMono } = useWorkspaceActions();
   useDrawerSwipe(!monoOnly);
   const t = useT();
-  const mono = monos.find((m) => m.id === monoId);
-  const conversationId = mono ? monoConversationId(mono.id) : null;
-  const conversation = useConversation(conversationId);
   // Where the app opens next time.
-  const { command, refresh } = useConnection();
+  const { refresh } = useConnectionActions();
+  const { connected, pairing } = useConnectionState();
+  const desktop = pairing?.desktop.fingerprint;
+  const mono = !owner || owner === desktop ? monos.find((m) => m.id === monoId) : undefined;
+  const conversationId = mono ? monoConversationId(mono.id) : null;
+  const focused = useIsFocused();
+  const conversation = useConversation(conversationId, focused || hasNativeTranscript);
   // The older desktop app has no profile, reset or delete for a Mono.
   const tools = useMonoTools();
-  const desktop = useConnection().pairing?.desktop.fingerprint;
   const placeId = mono?.id;
   useEffect(() => {
     if (placeId) rememberPlace(desktop, { kind: "mono", id: placeId });
   }, [desktop, placeId]);
-  // Its replies are seen as they arrive while its chat is in front, unless
-  // it was just marked unread: that holds until the chat is left.
-  const focused = useIsFocused();
+  const drawerOpen = useDrawerOpen();
   const keptUnread = useRef(false);
   useEffect(() => {
     if (!focused) keptUnread.current = false;
-    else if (mono && !keptUnread.current) markMonoSeen(desktop, mono);
+    else if (hasNativeTranscript && mono && !keptUnread.current) markMonoSeen(desktop, mono);
   }, [focused, desktop, mono]);
+  // A poll can reach the drawer long before the transcript. Never consume
+  // its unread marker for a cached reply, a hidden page or an older turn.
+  const markVisible = useCallback((turns: Turn[]) => {
+    if (!mono || !connected || conversation.sync !== "current" || !focused || drawerOpen ||
+        keptUnread.current || mono.status === "working") return;
+    if (mono.lastMessage && latestText(turns) === mono.lastMessage.trim()) markMonoSeen(desktop, mono);
+  }, [mono, connected, conversation.sync, focused, drawerOpen, desktop]);
   // A Mono's message being replied to, quoted over the next one sent.
-  const [reply, setReply] = useState<string | null>(null);
+  const [reply, setReply] = useDraftReply(conversationId);
   const drawer = useDrawerActions();
   const messageActions = useMemo(
     () => ({
@@ -109,7 +122,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         else drawer.open();
       },
     }),
-    [desktop, mono, drawer, monoOnly],
+    [desktop, mono, drawer, monoOnly, setReply],
   );
   // Stable, so the memoized turns keep their rows across polls.
   const name = mono?.name ?? "";
@@ -131,10 +144,14 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         : color
       : null;
   const chatAccent = monoAccent === "theme" ? ownAccent : ACCENTS[monoAccent][scheme];
-  const choose = useCallback(
-    (text: string) => (conversationId ? sendMessage(conversationId, text) : Promise.resolve()),
-    [conversationId, sendMessage],
-  );
+  const scope = receiptScope(desktop ?? "", conversationId ?? "");
+  const receipts = useUnsettled(scope);
+  const choose = useMemo(() => conversationId ? {
+    scope,
+    receipts,
+    ready: connected && conversation.sync === "current",
+    send: (text: string, prompt?: string) => sendMessage(conversationId, text, [], prompt),
+  } : null, [conversationId, sendMessage, scope, receipts, connected, conversation.sync]);
   // A reset or delete, then the catalog read again: a deleted Mono's screen
   // leaves for the start once it's gone from there.
   const act = async (run: () => Promise<unknown>) => {
@@ -160,7 +177,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         {
           text: t("app.monoRoute.reset"),
           style: "destructive",
-          onPress: () => void act(() => command("mono.reset", { monoId: mono.id })),
+          onPress: () => void act(() => clearMono("mono.reset", mono.id)),
         },
       ],
     );
@@ -173,7 +190,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         {
           text: t("app.monoRoute.delete"),
           style: "destructive",
-          onPress: () => void act(() => command("mono.delete", { monoId: mono.id })),
+          onPress: () => void act(() => clearMono("mono.delete", mono.id)),
         },
       ],
     );
@@ -183,7 +200,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         <MonoMessageActions value={messageActions}>
           {hasNativeTranscript
             ? <NativeTranscript key={mono.id} conversationId={conversationId} agent={agent} />
-            : <MonoTranscript key={mono.id} conversationId={conversationId} agent={agent} />}
+            : <MonoTranscript key={mono.id} conversationId={conversationId} agent={agent} onTailVisible={markVisible} />}
         </MonoMessageActions>
       </MonoChoose>
     </AccentOverride>
@@ -211,17 +228,21 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
       composer={
         <AccentOverride value={chatAccent}>
           <UnsettledNotice item={conversationId} />
-          {conversation.approvals.length ? (
+          {expected && !hasNativeTranscript ? (
+            <RequestArrival key={conversationId + expected} expected={expected} conversation={conversation} />
+          ) : null}
+          {conversation.sync === "current" && conversation.approvals.length ? (
             <ApprovalCard conversationId={conversationId} approvals={conversation.approvals} />
           ) : null}
-          {conversation.question ? (
+          {conversation.sync === "current" && conversation.question ? (
             <QuestionCard conversationId={conversationId} prompt={conversation.question} />
           ) : null}
-          {conversationId && conversation.usageLimit ? (
+          {conversationId && conversation.sync === "current" && conversation.usageLimit ? (
             <UsageLimitCard key={`usage:${conversationId}`} conversationId={conversationId} state={conversation.usageLimit} />
           ) : null}
           <Composer
             key={mono.id}
+            draftId={conversationId}
             // One line: the header names the Mono, and its model lives in settings.
             active={focused}
             compact
@@ -255,7 +276,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         </AccentOverride>
       }
     >
-      <ConnectionNotice error={conversation.error} />
+      <ConnectionNotice error={conversation.error} sync={conversation.sync} retry={conversation.retry} />
       {monoOnly ? (
         <>
           {/* The stack's native header: back from the stack, the Mono's
@@ -335,7 +356,7 @@ const useTitleStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    height: HEADER_HEIGHT,
+    minHeight: HEADER_HEIGHT,
     paddingLeft: 12,
     paddingRight: 18,
   },
@@ -351,13 +372,15 @@ const useTitleStyles = themedStyles((colors) => ({
 function MonoTranscript({
   conversationId,
   agent,
+  onTailVisible,
 }: {
   conversationId: string;
   agent: TranscriptAgent;
+  onTailVisible: (turns: Turn[]) => void;
 }) {
   const { turns, hasOlder, loadOlder } = useConversationTurns(conversationId);
   return turns.length > 0 ? (
-    <Transcript turns={turns} agent={agent} hasOlder={hasOlder} loadOlder={loadOlder} />
+    <Transcript turns={turns} agent={agent} onTailVisible={onTailVisible} hasOlder={hasOlder} loadOlder={loadOlder} />
   ) : (
     <EmptySession mono={agent} />
   );

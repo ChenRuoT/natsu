@@ -1,9 +1,6 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  Image,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -21,14 +18,17 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AccessibleModal } from "@/ui/AccessibleModal";
 import { NATSU_MARK } from "@/ui/brand";
+import { DecorativeImage } from "@/ui/DecorativeImage";
 import { LiquidView } from "@/ui/LiquidView";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors, withAlpha, type Palette } from "@/ui/theme";
 import { AsciiField } from "@/features/background/AsciiField";
 import { MascotRain } from "@/features/mascots/MascotRain";
 import type { Collider } from "@/features/mascots/mascotPhysics";
 import { useT } from "@/i18n/i18n";
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "./ConnectionProvider";
 import { PairingLinkSheet } from "./PairingLinkSheet";
 
 const EASE = Easing.out(Easing.cubic);
@@ -43,9 +43,11 @@ export function ConnectScreen() {
   const connectionStyles = useConnectionStyles();
   const styles = useStyles();
   const t = useT();
-  const connection = useConnection();
+  const connection = useConnectionState();
+  const actions = useConnectionActions();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
+  const scanTrigger = useRef<View>(null);
   const [scanning, setScanning] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [cameraError, setCameraError] = useState("");
@@ -81,7 +83,7 @@ export function ConnectScreen() {
           style={styles.brand}
           entering={FadeIn.duration(700).delay(150).easing(EASE)}
         >
-          <Image
+          <DecorativeImage
             source={NATSU_MARK}
             style={styles.mark}
             tintColor={colors.content}
@@ -115,12 +117,17 @@ export function ConnectScreen() {
           entering={FadeInDown.duration(700).delay(300).easing(EASE)}
         >
           {connection.working ? (
-            <ActivityIndicator color={colors.content} style={styles.working} />
+            <LoadingIndicator
+              color={colors.content}
+              style={styles.working}
+              label={t("common.connecting")}
+            />
           ) : null}
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? <StatusMessage style={styles.error}>{error}</StatusMessage> : null}
           <View onLayout={colliders.layout("primary")}>
             {/* Glass in the theme's inverse: white on dark, black on light. */}
             <LiquidView
+              triggerRef={scanTrigger}
               onPress={() => void scan()}
               disabled={connection.working}
               accessibilityLabel={t("workspace.connectScreen.connectButton")}
@@ -146,7 +153,7 @@ export function ConnectScreen() {
           </View>
           {adding ? (
             <Pressable
-              onPress={() => connection.setAdding(false)}
+              onPress={() => actions.setAdding(false)}
               disabled={connection.working}
               accessibilityRole="button"
             >
@@ -160,35 +167,38 @@ export function ConnectScreen() {
         onDismiss={() => setPasting(false)}
         onConnect={(link) => {
           setPasting(false);
-          void connection.pair(link);
+          void actions.pair(link);
         }}
       />
-      <Modal
+      <AccessibleModal
         visible={scanning}
+        returnFocusRef={scanTrigger}
         animationType="slide"
         onRequestClose={() => setScanning(false)}
+        contentStyle={{ flex: 1, backgroundColor: colors.background }}
       >
-        <View style={{ flex: 1, backgroundColor: colors.background }}>
-          {scanning ? (
-            <CameraView
-              style={{ flex: 1 }}
-              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-              onBarcodeScanned={({ data }) => {
-                setScanning(false);
-                void connection.pair(data);
-              }}
-            />
-          ) : null}
-          <View style={{ padding: 24, paddingBottom: insets.bottom + 24 }}>
-            <Text style={[connectionStyles.subtitle, { textAlign: "center" }]}>
-              {t("workspace.connectScreen.scanHint")}
-            </Text>
-            <Pressable onPress={() => setScanning(false)}>
-              <Text style={connectionStyles.secondary}>{t("workspace.connectScreen.cancel")}</Text>
-            </Pressable>
-          </View>
+        {scanning ? (
+          <CameraView
+            style={{ flex: 1 }}
+            barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+            onBarcodeScanned={({ data }) => {
+              setScanning(false);
+              void actions.pair(data);
+            }}
+          />
+        ) : null}
+        <View style={{ padding: 24, paddingBottom: insets.bottom + 24 }}>
+          <Text style={[connectionStyles.subtitle, { textAlign: "center" }]}>
+            {t("workspace.connectScreen.scanHint")}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setScanning(false)}
+          >
+            <Text style={connectionStyles.secondary}>{t("workspace.connectScreen.cancel")}</Text>
+          </Pressable>
         </View>
-      </Modal>
+      </AccessibleModal>
     </View>
   );
 }

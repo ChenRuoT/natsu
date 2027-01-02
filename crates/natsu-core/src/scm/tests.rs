@@ -2031,3 +2031,678 @@ fn file_diff_versions_batches_large_change_sets_by_count_and_bytes() {
         assert_eq!(versions2[&key].index(), expected_index2[&file.relative]);
     }
 }
+
+#[test]
+fn file_diffs_batch_matches_file_diff_across_all_change_types_and_special_paths() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git_commit(
+        root,
+        &[
+            ("staged_mod.txt", "v0\n"),
+            ("mixed.txt", "base\n"),
+            ("unstaged_mod.txt", "old\n"),
+            ("deleted_wt.txt", "gone\n"),
+            ("deleted_staged.txt", "gone_staged\n"),
+            ("empty_del.txt", ""),
+            ("my file.txt", "space v0\n"),
+            ("file missing", "literal missing v0\n"),
+            ("a[1].txt", "bracket v0\n"),
+            ("한글.md", "이전\n"),
+        ],
+    ));
+    assert!(git(root, &["config", "core.quotePath", "true"]));
+
+    // Staged modified
+    std::fs::write(root.join("staged_mod.txt"), "v1\n").unwrap();
+    assert!(git(root, &["add", "staged_mod.txt"]));
+
+    // Staged added (including empty file)
+    std::fs::write(root.join("staged_add.txt"), "added\n").unwrap();
+    std::fs::write(root.join("empty_add.txt"), "").unwrap();
+    assert!(git(root, &["add", "staged_add.txt", "empty_add.txt"]));
+
+    // Mixed staged + unstaged
+    std::fs::write(root.join("mixed.txt"), "staged\n").unwrap();
+    assert!(git(root, &["add", "mixed.txt"]));
+    std::fs::write(root.join("mixed.txt"), "worktree\n").unwrap();
+
+    // Unstaged modified
+    std::fs::write(root.join("unstaged_mod.txt"), "new\n").unwrap();
+
+    // Deleted (working tree & staged & empty)
+    std::fs::remove_file(root.join("deleted_wt.txt")).unwrap();
+    assert!(git(root, &["rm", "deleted_staged.txt"]));
+    std::fs::remove_file(root.join("empty_del.txt")).unwrap();
+
+    // Untracked, binary, and oversized (> MAX_TEXT_FILE_BYTES)
+    std::fs::write(root.join("untracked.txt"), "fresh\n").unwrap();
+    std::fs::write(root.join("bin.dat"), b"abc\0def").unwrap();
+    let oversized = vec![b'x'; (MAX_TEXT_FILE_BYTES as usize) + 16];
+    std::fs::write(root.join("huge.txt"), &oversized).unwrap();
+
+    // Special-character paths
+    std::fs::write(root.join("my file.txt"), "space v1\n").unwrap();
+    std::fs::write(root.join("file missing"), "literal missing v1\n").unwrap();
+    std::fs::write(root.join("a[1].txt"), "bracket v1\n").unwrap();
+    std::fs::write(root.join("한글.md"), "이후\n").unwrap();
+
+    #[cfg(unix)]
+    {
+        std::fs::write(root.join("line\nbreak.txt"), "nl v0\n").unwrap();
+        assert!(git(root, &["add", "line\nbreak.txt"]));
+        std::fs::write(root.join("line\nbreak.txt"), "nl v1\n").unwrap();
+    }
+
+    let requests = [
+        FileDiffRequest {
+            relative: "staged_mod.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "staged_add.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "empty_add.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "mixed.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "mixed.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "unstaged_mod.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "deleted_wt.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "deleted_staged.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "empty_del.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "untracked.txt",
+            staged: false,
+            untracked: true,
+        },
+        FileDiffRequest {
+            relative: "bin.dat",
+            staged: false,
+            untracked: true,
+        },
+        FileDiffRequest {
+            relative: "huge.txt",
+            staged: false,
+            untracked: true,
+        },
+        FileDiffRequest {
+            relative: "my file.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "file missing",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "a[1].txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "한글.md",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "../escape",
+            staged: false,
+            untracked: false,
+        },
+        #[cfg(unix)]
+        FileDiffRequest {
+            relative: "line\nbreak.txt",
+            staged: false,
+            untracked: false,
+        },
+    ];
+
+    let batched = file_diffs_batch(root, &requests).unwrap();
+    assert_eq!(batched.len(), requests.len());
+
+    for (req, got) in requests.iter().zip(batched) {
+        let expected = file_diff(root, req.relative, req.staged);
+        assert_eq!(
+            got, expected,
+            "mismatch for relative={:?} staged={}",
+            req.relative, req.staged
+        );
+    }
+}
+
+#[test]
+fn file_diffs_batch_supports_subdirectory_prefix_and_unborn_head() {
+    // 1. Subdirectory workspace with non-empty --show-prefix
+    let dir = tmp();
+    let root = dir.path();
+    let workspace = root.join("nested/pkg");
+    std::fs::create_dir_all(&workspace).unwrap();
+    assert!(init_git_commit(
+        root,
+        &[
+            ("nested/pkg/a.txt", "orig a\n"),
+            ("nested/pkg/b.txt", "orig b\n"),
+            ("nested/pkg/c.txt", "orig c\n"),
+        ],
+    ));
+    std::fs::write(workspace.join("a.txt"), "staged a\n").unwrap();
+    assert!(git(root, &["add", "nested/pkg/a.txt"]));
+    std::fs::write(workspace.join("b.txt"), "work b\n").unwrap();
+    std::fs::remove_file(workspace.join("c.txt")).unwrap();
+    std::fs::write(workspace.join("d.txt"), "untracked d\n").unwrap();
+
+    let requests = [
+        FileDiffRequest {
+            relative: "a.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "b.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "c.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "d.txt",
+            staged: false,
+            untracked: true,
+        },
+    ];
+    let batched = file_diffs_batch(&workspace, &requests).unwrap();
+    for (req, got) in requests.iter().zip(batched) {
+        assert_eq!(got, file_diff(&workspace, req.relative, req.staged));
+    }
+
+    // 2. Unborn HEAD repository (no commits yet)
+    let unborn = tmp();
+    assert!(init_git(unborn.path(), "main"));
+    std::fs::write(unborn.path().join("first.txt"), "staged\n").unwrap();
+    assert!(git(unborn.path(), &["add", "first.txt"]));
+    std::fs::write(unborn.path().join("second.txt"), "untracked\n").unwrap();
+    let unborn_reqs = [
+        FileDiffRequest {
+            relative: "first.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "second.txt",
+            staged: false,
+            untracked: true,
+        },
+    ];
+    let unborn_batched = file_diffs_batch(unborn.path(), &unborn_reqs).unwrap();
+    for (req, got) in unborn_reqs.iter().zip(unborn_batched) {
+        assert_eq!(got, file_diff(unborn.path(), req.relative, req.staged));
+    }
+}
+
+#[test]
+fn commit_file_diffs_batch_matches_commit_file_diff_including_root_commit() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git(root, "main"));
+    std::fs::write(root.join("a.txt"), "v1\n").unwrap();
+    std::fs::write(root.join("gone.txt"), "bye\n").unwrap();
+    std::fs::write(root.join("my file.txt"), "space1\n").unwrap();
+    std::fs::write(root.join("bin.dat"), b"\x00\x01\x02").unwrap();
+    assert!(git(root, &["add", "."]));
+    assert!(git(root, &["commit", "-m", "root"]));
+    let root_sha = git_stdout(root, &["rev-parse", "HEAD"]).unwrap();
+
+    // Root commit (no parent)
+    let root_paths = ["a.txt", "gone.txt", "my file.txt", "bin.dat", "../bad"];
+    let root_batched = commit_file_diffs_batch(root, &root_sha, &root_paths).unwrap();
+    for (rel, got) in root_paths.iter().zip(root_batched) {
+        assert_eq!(got, commit_file_diff(root, &root_sha, rel));
+    }
+
+    // Second commit with modified, added, deleted, binary
+    std::fs::write(root.join("a.txt"), "v2\n").unwrap();
+    std::fs::remove_file(root.join("gone.txt")).unwrap();
+    std::fs::write(root.join("added.txt"), "brand new\n").unwrap();
+    std::fs::write(root.join("my file.txt"), "space2\n").unwrap();
+    assert!(git(root, &["add", "-A"]));
+    assert!(git(root, &["commit", "-m", "second"]));
+    let head_sha = git_stdout(root, &["rev-parse", "HEAD"]).unwrap();
+
+    let head_paths = [
+        "a.txt",
+        "gone.txt",
+        "added.txt",
+        "my file.txt",
+        "bin.dat",
+        "../bad",
+    ];
+    let head_batched = commit_file_diffs_batch(root, &head_sha, &head_paths).unwrap();
+    for (rel, got) in head_paths.iter().zip(head_batched) {
+        assert_eq!(got, commit_file_diff(root, &head_sha, rel));
+    }
+
+    assert!(commit_file_diffs_batch(root, "deadbeef", &["a.txt"]).is_err());
+}
+
+#[test]
+fn batch_diff_subprocess_count_is_constant_regardless_of_file_count() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git(root, "main"));
+
+    let count = 24usize;
+    for i in 0..count {
+        std::fs::write(root.join(format!("file_{i:02}.txt")), format!("base {i}\n")).unwrap();
+    }
+    assert!(git(root, &["add", "."]));
+    assert!(git(root, &["commit", "-m", "init"]));
+
+    // 8 staged modified, 8 unstaged modified, 4 deleted, 4 untracked
+    for i in 0..8 {
+        let name = format!("file_{i:02}.txt");
+        std::fs::write(root.join(&name), format!("staged {i}\n")).unwrap();
+        assert!(git(root, &["add", &name]));
+    }
+    for i in 8..16 {
+        let name = format!("file_{i:02}.txt");
+        std::fs::write(root.join(&name), format!("unstaged {i}\n")).unwrap();
+    }
+    for i in 16..20 {
+        std::fs::remove_file(root.join(format!("file_{i:02}.txt"))).unwrap();
+    }
+    for i in 0..4 {
+        std::fs::write(
+            root.join(format!("untracked_{i:02}.txt")),
+            format!("new {i}\n"),
+        )
+        .unwrap();
+    }
+
+    let snapshot = diff_files(root).unwrap();
+    let requests: Vec<FileDiffRequest<'_>> = snapshot
+        .files
+        .iter()
+        .map(|f| FileDiffRequest {
+            relative: f.relative.as_str(),
+            staged: f.staged && !f.unstaged,
+            untracked: f.status == "untracked",
+        })
+        .collect();
+    assert_eq!(requests.len(), 24);
+
+    let (batched, calls) = record_git_calls(|| file_diffs_batch(root, &requests).unwrap());
+    assert_eq!(batched.len(), 24);
+    assert!(batched.iter().all(Result::is_ok));
+    assert_eq!(
+        calls.len(),
+        2,
+        "expected constant 2 git subprocesses (work-tree check + cat-file --batch) for 24 files, got {}: {calls:?}",
+        calls.len()
+    );
+    assert!(
+        calls.iter().any(|c| c == &["cat-file", "--batch"]),
+        "expected cat-file --batch call, got: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.iter().any(|a| a == "--show-prefix")),
+        "repo root should short-circuit --show-prefix, got: {calls:?}"
+    );
+
+    // All-untracked batch skips cat-file completely (only work-tree check).
+    let untracked_reqs: Vec<FileDiffRequest<'_>> =
+        requests.iter().copied().filter(|r| r.untracked).collect();
+    let (untracked_batched, untracked_calls) =
+        record_git_calls(|| file_diffs_batch(root, &untracked_reqs).unwrap());
+    assert_eq!(untracked_batched.len(), 4);
+    assert_eq!(
+        untracked_calls.len(),
+        1,
+        "all-untracked batch should skip cat-file, got: {untracked_calls:?}"
+    );
+
+    // Single-file file_diff at repo root also short-circuits --show-prefix (<= 2 calls).
+    let (_, single_staged_calls) =
+        record_git_calls(|| file_diff(root, "file_00.txt", true).unwrap());
+    assert_eq!(
+        single_staged_calls.len(),
+        2,
+        "single staged file_diff at repo root should take 2 calls, got: {single_staged_calls:?}"
+    );
+    let (_, single_unstaged_calls) =
+        record_git_calls(|| file_diff(root, "file_08.txt", false).unwrap());
+    assert_eq!(
+        single_unstaged_calls.len(),
+        2,
+        "single unstaged file_diff at repo root should take 2 calls, got: {single_unstaged_calls:?}"
+    );
+
+    // Commit batch over 20 files also takes constant O(1) subprocesses (<= 4).
+    assert!(git(root, &["add", "-A"]));
+    assert!(git(root, &["commit", "-m", "batch commit"]));
+    let sha = git_stdout(root, &["rev-parse", "HEAD"]).unwrap();
+    let commit_paths: Vec<String> = (0..20).map(|i| format!("file_{i:02}.txt")).collect();
+    let commit_refs: Vec<&str> = commit_paths.iter().map(String::as_str).collect();
+    let (commit_batched, commit_calls) =
+        record_git_calls(|| commit_file_diffs_batch(root, &sha, &commit_refs).unwrap());
+    assert_eq!(commit_batched.len(), 20);
+    assert!(commit_batched.iter().all(Result::is_ok));
+    assert_eq!(
+        commit_calls.len(),
+        4,
+        "expected constant 4 git subprocesses for 20-file commit batch, got {}: {commit_calls:?}",
+        commit_calls.len()
+    );
+    assert!(
+        commit_calls.iter().any(|c| c == &["cat-file", "--batch"]),
+        "expected cat-file --batch call in commit batch, got: {commit_calls:?}"
+    );
+}
+
+#[test]
+fn file_diffs_batch_falls_back_per_file_above_output_budget() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git(root, "main"));
+    let bytes = vec![0u8; 8 * 1024 * 1024 + 1];
+    for name in ["a.bin", "b.bin", "c.bin", "d.bin"] {
+        std::fs::write(root.join(name), &bytes).unwrap();
+    }
+    std::fs::write(root.join("small.txt"), "still visible").unwrap();
+    assert!(git(root, &["add", "."]));
+    let requests =
+        ["a.bin", "b.bin", "c.bin", "d.bin", "small.txt"].map(|relative| FileDiffRequest {
+            relative,
+            staged: true,
+            untracked: false,
+        });
+    let (diffs, calls) = record_git_calls(|| file_diffs_batch(root, &requests).unwrap());
+    assert!(
+        calls
+            .iter()
+            .filter(|args| *args == &["cat-file", "--batch"])
+            .count()
+            > 1
+    );
+    assert_eq!(diffs.len(), 5);
+    for diff in &diffs[..4] {
+        let diff = diff.as_ref().unwrap();
+        assert!(diff.binary && diff.too_large);
+    }
+    assert_eq!(diffs[4].as_ref().unwrap().current, "still visible");
+}
+
+#[test]
+fn remote_file_diffs_batch_chunks_by_32_isolates_errors_and_continues_on_byte_budget() {
+    let cwd = Path::new("remote://linux/home/code");
+    let names: Vec<String> = (0..100).map(|i| format!("file_{i:03}.rs")).collect();
+    let requests: Vec<FileDiffRequest<'_>> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| FileDiffRequest {
+            relative: name.as_str(),
+            staged: i % 2 == 0,
+            untracked: false,
+        })
+        .collect();
+
+    // 1. 100 files -> ceil(100 / 32) = 4 RPCs, with per-file error isolation.
+    let mut rpc_sizes = Vec::new();
+    let results = review::remote_file_diffs_batch(cwd, &requests, &mut |command, args| {
+        assert_eq!(command, "git_file_diffs_batch");
+        let files = args["files"].as_array().unwrap();
+        rpc_sizes.push(files.len());
+        let items: Vec<serde_json::Value> = files
+            .iter()
+            .map(|entry| {
+                let rel = entry["relative"].as_str().unwrap();
+                if rel == "file_005.rs" {
+                    json!({"ok": false, "error": "Path is outside the workspace"})
+                } else {
+                    json!({
+                        "ok": true,
+                        "diff": {
+                            "path": format!("remote://linux/home/code/{rel}"),
+                            "relative": rel,
+                            "status": "modified",
+                            "original": format!("old {rel}\n"),
+                            "current": format!("new {rel}\n"),
+                            "binary": false,
+                            "tooLarge": false,
+                        }
+                    })
+                }
+            })
+            .collect();
+        Ok(json!({"items": items, "nextOffset": null}))
+    })
+    .unwrap();
+    assert_eq!(rpc_sizes, vec![32, 32, 32, 4]);
+    assert_eq!(results.len(), 100);
+    assert_eq!(
+        results[5].as_ref().unwrap_err(),
+        "Path is outside the workspace"
+    );
+    assert_eq!(results[0].as_ref().unwrap().relative, "file_000.rs");
+    assert_eq!(results[99].as_ref().unwrap().relative, "file_099.rs");
+
+    // 2. Byte-budget slicing: host returns at most 10 items per call with nextOffset.
+    let batch32 = &requests[..32];
+    let mut slice_calls = Vec::new();
+    let sliced = review::remote_file_diffs_batch(cwd, batch32, &mut |command, args| {
+        assert_eq!(command, "git_file_diffs_batch");
+        let files = args["files"].as_array().unwrap();
+        let take = files.len().min(10);
+        slice_calls.push((files.len(), take));
+        let items: Vec<serde_json::Value> = files[..take]
+            .iter()
+            .map(|entry| {
+                let rel = entry["relative"].as_str().unwrap();
+                json!({
+                    "ok": true,
+                    "diff": {
+                        "path": format!("remote://linux/home/code/{rel}"),
+                        "relative": rel,
+                        "status": "modified",
+                        "original": "",
+                        "current": format!("content {rel}"),
+                        "binary": false,
+                        "tooLarge": false,
+                    }
+                })
+            })
+            .collect();
+        let next_offset = if take < files.len() { Some(take) } else { None };
+        Ok(json!({"items": items, "nextOffset": next_offset}))
+    })
+    .unwrap();
+    assert_eq!(slice_calls, vec![(32, 10), (22, 10), (12, 10), (2, 2)]);
+    assert_eq!(sliced.len(), 32);
+    for (i, item) in sliced.iter().enumerate() {
+        assert_eq!(item.as_ref().unwrap().relative, format!("file_{i:03}.rs"));
+    }
+}
+
+#[test]
+fn remote_batch_diffs_fall_back_on_outdated_host_without_reprobing() {
+    let cwd = Path::new("remote://linux/home/code");
+    let outdated =
+        remote_workspace::run_with("git_file_diffs_batch", json!({"cwd": cwd}), |_, _| {
+            Err("Unsupported workspace command".into())
+        })
+        .unwrap_err();
+    assert!(remote_workspace::is_outdated(&outdated));
+
+    let names: Vec<String> = (0..40).map(|i| format!("f_{i:02}.rs")).collect();
+    let requests: Vec<FileDiffRequest<'_>> = names
+        .iter()
+        .map(|name| FileDiffRequest {
+            relative: name.as_str(),
+            staged: false,
+            untracked: false,
+        })
+        .collect();
+
+    // Working-tree fallback: 1 failed batch probe + 40 single git_file_diff calls.
+    let mut commands = Vec::new();
+    let diffs = review::remote_file_diffs_batch(cwd, &requests, &mut |command, args| {
+        commands.push(command.to_string());
+        if command == "git_file_diffs_batch" {
+            return Err(outdated.clone());
+        }
+        assert_eq!(command, "git_file_diff");
+        let rel = args["relative"].as_str().unwrap();
+        Ok(json!({
+            "path": format!("remote://linux/home/code/{rel}"),
+            "relative": rel,
+            "status": "modified",
+            "original": "a",
+            "current": "b",
+            "binary": false,
+            "tooLarge": false,
+        }))
+    })
+    .unwrap();
+    assert_eq!(diffs.len(), 40);
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|c| c.as_str() == "git_file_diffs_batch")
+            .count(),
+        1
+    );
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|c| c.as_str() == "git_file_diff")
+            .count(),
+        40
+    );
+
+    // Commit batch fallback: 1 failed batch probe + 40 single git_commit_file_diff calls.
+    let rels: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut commit_commands = Vec::new();
+    let commit_diffs =
+        review::remote_commit_file_diffs_batch(cwd, "deadbeef", &rels, &mut |command, args| {
+            commit_commands.push(command.to_string());
+            if command == "git_commit_file_diffs_batch" {
+                return Err(outdated.clone());
+            }
+            assert_eq!(command, "git_commit_file_diff");
+            let rel = args["relative"].as_str().unwrap();
+            Ok(json!({
+                "path": format!("remote://linux/home/code/{rel}"),
+                "relative": rel,
+                "status": "added",
+                "original": "",
+                "current": "c",
+                "binary": false,
+                "tooLarge": false,
+            }))
+        })
+        .unwrap();
+    assert_eq!(commit_diffs.len(), 40);
+    assert_eq!(
+        commit_commands
+            .iter()
+            .filter(|c| c.as_str() == "git_commit_file_diffs_batch")
+            .count(),
+        1
+    );
+    assert_eq!(
+        commit_commands
+            .iter()
+            .filter(|c| c.as_str() == "git_commit_file_diff")
+            .count(),
+        40
+    );
+}
+
+#[test]
+fn remote_commit_file_diffs_batch_chunks_continues_and_rejects_malformed_responses() {
+    let cwd = Path::new("remote://linux/home/code");
+    let names: Vec<String> = (0..35).map(|i| format!("c_{i:02}.rs")).collect();
+    let rels: Vec<&str> = names.iter().map(String::as_str).collect();
+
+    let mut batch_sizes = Vec::new();
+    let diffs =
+        review::remote_commit_file_diffs_batch(cwd, "abc1234", &rels, &mut |command, args| {
+            assert_eq!(command, "git_commit_file_diffs_batch");
+            assert_eq!(args["sha"], "abc1234");
+            let files = args["relatives"].as_array().unwrap();
+            batch_sizes.push(files.len());
+            let items: Vec<serde_json::Value> = files
+                .iter()
+                .map(|r| {
+                    let rel = r.as_str().unwrap();
+                    json!({
+                        "ok": true,
+                        "diff": {
+                            "path": format!("remote://linux/home/code/{rel}"),
+                            "relative": rel,
+                            "status": "modified",
+                            "original": "old",
+                            "current": "new",
+                            "binary": false,
+                            "tooLarge": false,
+                        }
+                    })
+                })
+                .collect();
+            Ok(json!({"items": items, "nextOffset": null}))
+        })
+        .unwrap();
+    assert_eq!(batch_sizes, vec![32, 3]);
+    assert_eq!(diffs.len(), 35);
+
+    // Malformed: empty items
+    let err = review::remote_commit_file_diffs_batch(cwd, "abc1234", &["a.rs"], &mut |_, _| {
+        Ok(json!({"items": [], "nextOffset": null}))
+    })
+    .unwrap_err();
+    assert!(err.contains("unexpected batch size"), "{err}");
+
+    // Malformed: truncated without nextOffset
+    let err =
+        review::remote_commit_file_diffs_batch(cwd, "abc1234", &["a.rs", "b.rs"], &mut |_, _| {
+            Ok(json!({
+                "items": [{"ok": false, "error": "err"}],
+                "nextOffset": null
+            }))
+        })
+        .unwrap_err();
+    assert!(err.contains("truncated batch"), "{err}");
+}

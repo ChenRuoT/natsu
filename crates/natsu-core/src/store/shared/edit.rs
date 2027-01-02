@@ -222,7 +222,7 @@ impl Store {
         self.shared_writable()?;
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         self.validate_edit_last_turn(id, edit)?;
         let blocks = edit
             .blocks
@@ -256,6 +256,11 @@ impl Store {
         self.save_context_usage(id, &Default::default())?;
         sql(tx.commit())?;
         cache.keep();
+        for block in &blocks[edit.block_start..] {
+            if let Some(reply) = block["nativeReplyId"].as_str() {
+                self.mark_reply_read(id, reply)?;
+            }
+        }
         shared
             .snapshots
             .borrow_mut()

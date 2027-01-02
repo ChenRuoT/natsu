@@ -116,6 +116,9 @@ pub struct Settings {
     pub turn_model: Option<TurnInfo>,
     #[serde(skip)]
     pub disable_claude_hooks: bool,
+    /// Never start a replacement thread for a session returned from a terminal.
+    #[serde(skip)]
+    pub strict_resume: bool,
     #[serde(skip)]
     pub environment: std::collections::HashMap<String, String>,
     #[serde(skip)]
@@ -147,8 +150,22 @@ pub struct Settings {
     pub worktree_cwd: Option<String>,
     pub worktree_removed: bool,
     pub handoff: Option<Handoff>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_origin: Option<ForkOrigin>,
     pub pending_provider_switch: Option<ProviderSwitch>,
     pub turns: std::collections::HashMap<usize, TurnInfo>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ForkMode {
+    Native,
+    Pending,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkOrigin {
+    pub parent_id: i64,
+    pub row_end: usize,
+    pub mode: ForkMode,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -246,6 +263,9 @@ pub struct TurnInfo {
     /// The recording of this turn's file changes in `checkpoint::Store`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkpoint_turn_id: Option<String>,
+    /// Opaque identity of a settled project reply. Stable across window paging.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
     pub provider: String,

@@ -9,6 +9,8 @@ use std::collections::HashMap;
 pub(crate) struct Preferences {
     // General
     pub sounds: bool,
+    pub reminder_sound: bool,
+    pub hide_reminder_notification_prompt: bool,
     pub notifications: bool,
     pub project_notifications: serde_json::Value,
     pub notification_projects: serde_json::Value,
@@ -40,6 +42,8 @@ pub(crate) struct Preferences {
     // Appearance
     /// `system`, `en` or `zh-CN`; `system` follows the desktop app, then the OS.
     pub language: String,
+    #[serde(deserialize_with = "crate::window_title::deserialize_mode")]
+    pub window_title: String,
     pub theme: String,
     pub wayland_window_decorations: bool,
     pub workspace_theme: String,
@@ -120,6 +124,7 @@ pub(crate) struct Preferences {
     pub rail_monos_pinned: bool,
     pub mono_menu_bar_icon: bool,
     // Archive
+    pub transcript_export: natsu_core::transcript_export::ExportOptions,
     pub show_archived: bool,
     // Keybindings: a changed shortcut, or `None` for a disabled one.
     pub keybindings: HashMap<String, Option<String>>,
@@ -150,6 +155,9 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             sounds: true,
+            // Existing profiles inherit Sounds until the user opts out.
+            reminder_sound: true,
+            hide_reminder_notification_prompt: false,
             notifications: false,
             project_notifications: serde_json::json!({}),
             notification_projects: serde_json::json!([]),
@@ -169,6 +177,7 @@ impl Default for Preferences {
             terminal_placement: String::new(),
             terminal_shell: String::new(),
             language: "system".into(),
+            window_title: "project".into(),
             theme: "dark".into(),
             wayland_window_decorations: true,
             workspace_theme: "default".into(),
@@ -225,6 +234,7 @@ impl Default for Preferences {
             monos: true,
             rail_monos_pinned: false,
             mono_menu_bar_icon: true,
+            transcript_export: Default::default(),
             show_archived: false,
             keybindings: HashMap::new(),
             worktree_hook_trust: HashMap::new(),
@@ -385,6 +395,23 @@ impl Preferences {
 #[cfg(test)]
 mod appearance_default_tests {
     use super::Preferences;
+
+    #[test]
+    fn reminder_preferences_follow_legacy_sounds_and_round_trip() {
+        for sounds in [true, false] {
+            let mut prefs: Preferences =
+                serde_json::from_value(serde_json::json!({"sounds": sounds})).unwrap();
+            assert_eq!(prefs.sounds && prefs.reminder_sound, sounds);
+            assert!(!prefs.hide_reminder_notification_prompt);
+            prefs.reminder_sound = false;
+            prefs.hide_reminder_notification_prompt = true;
+            let saved = serde_json::to_string(&prefs).unwrap();
+            let restored: Preferences = serde_json::from_str(&saved).unwrap();
+            assert_eq!(restored.sounds, sounds);
+            assert!(!restored.reminder_sound);
+            assert!(restored.hide_reminder_notification_prompt);
+        }
+    }
 
     #[test]
     fn new_appearance_defaults_apply_only_when_nothing_is_saved() {

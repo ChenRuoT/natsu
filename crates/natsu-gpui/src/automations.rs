@@ -964,17 +964,18 @@ impl Render for Automations {
                                 cx.listener(move |this, _, _, cx| this.select(id.clone(), cx)),
                             ),
                     )
-                    .child(
-                        div().absolute().right(px(10.)).top(px(8.)).child(
-                            editor::toggle(
-                                SharedString::from(format!("toggle-{toggle_id}")),
-                                enabled,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| this.toggle(toggle_id.clone(), !enabled, cx),
-                            )),
-                        ),
-                    ),
+                    .child(div().absolute().right(px(10.)).top(px(8.)).child({
+                        let entity = cx.weak_entity();
+                        editor::toggle(
+                            SharedString::from(format!("toggle-{toggle_id}")),
+                            enabled,
+                            move |next, _, cx| {
+                                let _ = entity.update(cx, |this, cx| {
+                                    this.toggle(toggle_id.clone(), next, cx);
+                                });
+                            },
+                        )
+                    })),
             );
         }
         let aside = div()

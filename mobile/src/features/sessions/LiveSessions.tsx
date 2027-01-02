@@ -25,8 +25,9 @@ import Animated, {
 import Svg, { Path } from "react-native-svg";
 
 import type { SessionSummary } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceSessions } from "@/features/workspace/WorkspaceProvider";
 import { t as tNow, useT, type TFunction } from "@/i18n/i18n";
+import { requestLabel, requestSummary } from "./pendingRequests";
 import {
   GlassPresence,
   LiquidView,
@@ -109,7 +110,7 @@ function LiveSessionsShown({
 }) {
   const { working, finished, arrivals } = useSessionActivity(projectId);
   // Titles as renamed here, ahead of the desktop.
-  const { sessions } = useWorkspace();
+  const { sessions } = useWorkspaceSessions();
   const live = useMemo(
     () =>
       working.map((session) => {
@@ -164,7 +165,7 @@ function NowWorking({
   swiping?: SharedValue<boolean>;
 }) {
   const styles = useStyles();
-  const { stop, rememberSession } = useWorkspace();
+  const { stop, rememberSession } = useWorkspaceActions();
   const ticker = useRef<TickerHandle>(null);
   const [active, setActive] = useState(0);
   // Keep the entire presentation, including titles, count and arrival subtitle,
@@ -226,6 +227,7 @@ function NowWorking({
 
   const session = displayed[index];
   const t = useT();
+  const attention = requestSummary(displayed, t);
 
   const openSession = (picked: SessionSummary) => {
     setOpen(false);
@@ -272,9 +274,9 @@ function NowWorking({
                 pressedScale={1.02}
                 accessibilityLabel={
                   displayed.length > 1
-                    ? open
+                    ? [attention, open
                       ? t("sessions.liveSessions.workingSessionsHide", { count: displayed.length })
-                      : t("sessions.liveSessions.workingSessionsShow", { count: displayed.length })
+                      : t("sessions.liveSessions.workingSessionsShow", { count: displayed.length })].filter(Boolean).join(" · ")
                     : t("sessions.liveSessions.openSession", { title: session.title, status: statusLabel(session, t) })
                 }
               >
@@ -335,17 +337,18 @@ function MiniPills({
   const styles = useStyles();
   const { mounted, visible, presence } = useGlassEntrance(open, PRESENCE_MS);
   const count = live.length;
+  const [rowHeight, setRowHeight] = useState(MINI);
   useEffect(() => () => height.set(0), [height]);
   useEffect(() => {
     height.set(
       visible
-        ? withSpring(count * (MINI + MINI_GAP), MINI_SPRING)
+        ? withSpring(count * (rowHeight + MINI_GAP), MINI_SPRING)
         : withTiming(0, {
             duration: PRESENCE_MS,
             easing: Easing.inOut(Easing.cubic),
           }),
     );
-  }, [visible, count, height]);
+  }, [visible, count, height, rowHeight]);
   const listStyle = useAnimatedStyle(() => ({ height: height.get() }));
 
   if (!mounted) return null;
@@ -361,6 +364,8 @@ function MiniPills({
             session={session}
             // Counted up from the now-playing pill.
             place={count - 1 - index}
+            rowHeight={rowHeight}
+            onMeasure={index === 0 ? setRowHeight : undefined}
             count={count}
             visible={visible}
             onPress={() => onOpen(session)}
@@ -373,6 +378,8 @@ function MiniPills({
 }
 
 function MiniPill({
+  rowHeight,
+  onMeasure,
   session,
   place,
   count,
@@ -383,6 +390,8 @@ function MiniPill({
   session: SessionSummary;
   /** How many pills down to the now-playing pill. */
   place: number;
+  rowHeight: number;
+  onMeasure?: (height: number) => void;
   count: number;
   visible: boolean;
   onPress: () => void;
@@ -420,8 +429,8 @@ function MiniPill({
   const style = useAnimatedStyle(() => {
     const t = rise.get();
     // Tucked behind the now-playing pill, and up into its slot.
-    const tucked = MINI + MINI_GAP;
-    const at = -slot.get() * (MINI + MINI_GAP);
+    const tucked = rowHeight + MINI_GAP;
+    const at = -slot.get() * (rowHeight + MINI_GAP);
     return {
       // Never quite clear, or its glass comes up without its effect.
       opacity: Math.max(GLASS_MIN_OPACITY, Math.min(1, t / 0.5)),
@@ -433,7 +442,11 @@ function MiniPill({
   });
 
   return (
-    <Animated.View style={[styles.miniSlot, style]} pointerEvents="box-none">
+    <Animated.View
+      style={[styles.miniSlot, style]}
+      pointerEvents="box-none"
+      onLayout={onMeasure && (({ nativeEvent }) => onMeasure(Math.max(MINI, Math.ceil(nativeEvent.layout.height))))}
+    >
       <LiquidView
         borderRadius={radii.pill}
         innerStyle={styles.mini}
@@ -472,9 +485,7 @@ function MiniPill({
 }
 
 function statusLabel(session: SessionSummary, t: TFunction = tNow) {
-  if (session.waiting === "approval") return t("sessions.liveSessions.needsApproval");
-  if (session.waiting === "question") return t("sessions.liveSessions.hasQuestion");
-  return t("sessions.liveSessions.working");
+  return requestLabel(session.waiting, t) ?? t("sessions.liveSessions.working");
 }
 
 /**
@@ -682,7 +693,7 @@ const useStyles = themedStyles((colors) => ({
     bottom: MINI_GAP,
   },
   mini: {
-    height: MINI,
+    minHeight: MINI,
     gap: 10,
     paddingLeft: 10,
     paddingRight: 6,
@@ -769,7 +780,7 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
   },
   digit: {
-    height: 16,
+    minHeight: 16,
     overflow: "hidden",
     justifyContent: "center",
   },

@@ -8,6 +8,8 @@ import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native
 import { useT } from "@/i18n/i18n";
 import { radii, themedStyles, useColors, withAlpha } from "@/ui/theme";
 
+import { AccessibleGraphic } from "./AccessibleGraphic";
+import { summarizeCanvas } from "./chartSummary";
 import { Cartesian, Donut, Gauge, Heatmap, Progress, Trend, useVisualColor } from "./charts";
 import type { TextSize, VisualNode } from "./types";
 
@@ -199,25 +201,27 @@ function Node({ node }: { node: VisualNode }) {
       );
     case "canvas":
       return (
-        <Svg width="100%" height={undefined} viewBox={`0 0 ${node.width} ${node.height}`} style={{ aspectRatio: node.width / node.height }}>
-          {node.shapes.map((shape, i) => {
-            const tint = color(shape.color);
-            switch (shape.kind) {
-              case "rect":
-                return <Rect key={i} x={shape.x} y={shape.y} width={shape.width} height={shape.height} fill={tint} />;
-              case "circle":
-                return <Circle key={i} cx={shape.x} cy={shape.y} r={shape.radius} fill={tint} />;
-              case "line":
-                return <Line key={i} x1={shape.x1} y1={shape.y1} x2={shape.x2} y2={shape.y2} stroke={tint} strokeWidth={shape.width} />;
-              case "polyline":
-                return (
-                  <Polyline key={i} points={shape.points.map((p) => p.join(",")).join(" ")} stroke={tint} strokeWidth={shape.width} fill="none" />
-                );
-              case "label":
-                return <SvgText key={i} x={shape.x} y={shape.y} fill={tint} fontSize={12}>{shape.text}</SvgText>;
-            }
-          })}
-        </Svg>
+        <AccessibleGraphic accessibilityLabel={summarizeCanvas(node, t)} style={{ width: "100%" }}>
+          <Svg width="100%" height={undefined} viewBox={`0 0 ${node.width} ${node.height}`} style={{ aspectRatio: node.width / node.height }}>
+            {node.shapes.map((shape, i) => {
+              const tint = color(shape.color);
+              switch (shape.kind) {
+                case "rect":
+                  return <Rect key={i} x={shape.x} y={shape.y} width={shape.width} height={shape.height} fill={tint} />;
+                case "circle":
+                  return <Circle key={i} cx={shape.x} cy={shape.y} r={shape.radius} fill={tint} />;
+                case "line":
+                  return <Line key={i} x1={shape.x1} y1={shape.y1} x2={shape.x2} y2={shape.y2} stroke={tint} strokeWidth={shape.width} />;
+                case "polyline":
+                  return (
+                    <Polyline key={i} points={shape.points.map((p) => p.join(",")).join(" ")} stroke={tint} strokeWidth={shape.width} fill="none" />
+                  );
+                case "label":
+                  return <SvgText key={i} x={shape.x} y={shape.y} fill={tint} fontSize={12}>{shape.text}</SvgText>;
+              }
+            })}
+          </Svg>
+        </AccessibleGraphic>
       );
     case "scene":
       return (
@@ -301,7 +305,7 @@ const useStyles = themedStyles((colors) => ({
   },
   control: {
     alignSelf: "flex-start",
-    height: 30,
+    minHeight: 30,
     paddingHorizontal: 12,
     justifyContent: "center",
     borderRadius: 8,

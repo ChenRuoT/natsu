@@ -1,4 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +13,7 @@ import { HostEngine, parseCommand } from "./engine";
 import type { HostProvider } from "./providers";
 import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
+import { indexHostFiles } from "./workspace";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -14,7 +21,9 @@ afterEach(async () => {
 });
 
 async function setup(harness: "codex" | "claude" = "codex") {
-  const directory = mkdtempSync(join(tmpdir(), "natsu-engine-test-"));
+  const directory = mkdtempSync(
+    join(realpathSync.native(tmpdir()), "natsu-engine-test-"),
+  );
   const store = new HostStore(join(directory, "host.db"));
   const project = store.addProject(directory, "Test");
   const turns: Array<{ input: SendTurnInput; finish: () => void }> = [];
@@ -62,7 +71,7 @@ async function setup(harness: "codex" | "claude" = "codex") {
 
 describe("headless session ownership", () => {
   it.each(["send", "compact"] as const)(
-    "clears the old draft when a normal %s starts",
+    "keeps the old draft when a normal %s starts",
     async (type) => {
       const { engine, store, turns, provider, id } = await setup();
       provider.compact = (input) =>
@@ -81,9 +90,37 @@ describe("headless session ownership", () => {
       });
       expect(
         store.session(id).session.blocks.some((block) => block.draft),
-      ).toBe(false);
+      ).toBe(true);
       await vi.waitFor(() => expect(turns).toHaveLength(1));
+      await engine.command({
+        type: "draft",
+        commandId: "second",
+        sessionId: id,
+        text: "Also later",
+        intent: "plan",
+      });
       turns[0].finish();
+      await vi.waitFor(() =>
+        expect(store.session(id).status).not.toBe("running"),
+      );
+      expect(
+        store
+          .session(id)
+          .session.blocks.filter((b) => b.draft)
+          .map((b) => b.id),
+      ).toEqual(["draft", "second"]);
+      await engine.command({
+        type: "send",
+        commandId: "third",
+        sessionId: id,
+        text: "Later",
+        draftBlockId: "draft",
+      });
+      expect(
+        store.session(id).session.blocks.filter((b) => b.draft),
+      ).toMatchObject([{ id: "second", intent: "plan" }]);
+      await vi.waitFor(() => expect(turns).toHaveLength(2));
+      turns[1].finish();
     },
   );
 
@@ -240,6 +277,29 @@ describe("headless session ownership", () => {
     });
     expect(store.session(id).session.blocks).toEqual([]);
     expect(provider.send).not.toHaveBeenCalled();
+  });
+
+  it("invalidates the active checkout on tool edits and turn settlement", async () => {
+    const { engine, directory, id, turns, store } = await setup();
+    await engine.command({
+      type: "send",
+      commandId: "edit-turn",
+      sessionId: id,
+      text: "Edit",
+    });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    await indexHostFiles(directory);
+    writeFileSync(join(directory, "edited.ts"), "");
+    turns[0].input.onEvent({
+      type: "tool.updated",
+      callId: "edit",
+      paths: ["edited.ts"],
+    });
+    expect(await indexHostFiles(directory)).toContain("edited.ts");
+    writeFileSync(join(directory, "shell.ts"), "");
+    turns[0].finish();
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    expect(await indexHostFiles(directory)).toContain("shell.ts");
   });
 
   it("marks a reviewed host plan as built after its build turn", async () => {
@@ -443,6 +503,7 @@ describe("headless session ownership", () => {
 
   it("stores waiting state with approval precedence and backfills legacy summaries without evicting the LRU cache", async () => {
     const { store, engine, project, id } = await setup();
+    mkdirSync(join(project.cwd, "other"));
     const otherProject = store.addProject(join(project.cwd, "other"), "Other");
     const secondId = (
       await engine.command({
@@ -1365,6 +1426,44 @@ describe("headless session ownership", () => {
     }
   });
 
+  it("retains a read of the prior reply during a running turn and on reopening", async () => {
+    const { engine, store, turns, id, directory } = await setup();
+    const send = async (index: number) => {
+      await engine.command({
+        type: "send",
+        commandId: `send-${index}`,
+        sessionId: id,
+        text: "Work",
+      });
+      await vi.waitFor(() => expect(turns).toHaveLength(index + 1));
+      return turns[index];
+    };
+    const first = await send(0);
+    first.input.onEvent({ type: "message.delta", text: "reply" });
+    first.finish();
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    const reply = store.session(id).unreadReplyId;
+    if (!reply) throw new Error("Expected an unread reply");
+    const second = await send(1);
+    second.input.onEvent({ type: "message.delta", text: "partial" });
+    expect(engine.markReplyRead(id, reply)).toBe(true);
+    expect(store.session(id).unreadReplyId).toBeNull();
+    await engine.command({
+      type: "cancel",
+      commandId: "cancel",
+      sessionId: id,
+      runId: store.session(id).runId ?? "",
+    });
+    second.finish();
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    const reopened = new HostStore(join(directory, "host.db"));
+    try {
+      expect(reopened.session(id).unreadReplyId).toBeNull();
+    } finally {
+      reopened.close();
+    }
+  });
+
   it("batches streamed output and syncs only changed blocks", async () => {
     const { engine, store, turns, id, project } = await setup();
     await engine.command({
@@ -1460,7 +1559,9 @@ describe("headless session ownership", () => {
   });
 
   it("acquires keep-awake while a turn runs, releases on settle, and disposes on close", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "natsu-engine-keepawake-"));
+    const directory = mkdtempSync(
+      join(realpathSync.native(tmpdir()), "natsu-engine-keepawake-"),
+    );
     const store = new HostStore(join(directory, "host.db"));
     const project = store.addProject(directory, "Test");
     const turns: Array<{ finish: () => void }> = [];

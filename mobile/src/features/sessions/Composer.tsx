@@ -20,6 +20,7 @@ import { FileTypeIcon } from "@/features/files/FileTypeIcon";
 import { t as tNow, useT, type MessageKey } from "@/i18n/i18n";
 import { Icon, type IconName } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
+import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors, useScheme } from "@/ui/theme";
 
 import {
@@ -34,6 +35,7 @@ import {
   type Attachment,
 } from "./attachments";
 import { DictationBar } from "./DictationBar";
+import { useComposerDraft } from "./composerDrafts";
 import { canDictate, insertDictation } from "./dictation";
 import { TypingPostureFocus } from "./TypingPostureFocus";
 import { ProviderLogo } from "./ProviderLogo";
@@ -59,6 +61,7 @@ const STRIP = THUMB + 10;
 /** The message being replied to, as an outlined pill above the field. */
 const REPLY_ROW = 44;
 const BOTTOM_ROW = BUTTON + EDGE * 2;
+const INPUT_LINE = 22;
 const INPUT_MIN = 64;
 /** A compact field's least height once it has its own row: two lines. */
 const INPUT_MIN_COMPACT = 60;
@@ -82,6 +85,7 @@ const DICTATION_FADE = { duration: 180, easing: Easing.out(Easing.cubic) };
  */
 export function Composer({
   context,
+  draftId,
   branch,
   model,
   effort,
@@ -101,6 +105,8 @@ export function Composer({
   active?: boolean;
   /** Where this runs: the project, or the mono. */
   context: string;
+  /** Existing conversation, scoped to the active paired workspace. */
+  draftId?: string;
   branch: string;
   model: string;
   /** The model's effort, shown dimmer after its name as on desktop. */
@@ -134,18 +140,11 @@ export function Composer({
   // person can keep writing. An error waits until it's back.
   const blocked = !offline && !!notice;
   const input = useRef<TextInput>(null);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  // What's held as of now, not as of the last render: picks can overlap (a
-  // paste waiting on iOS's prompt, then another), and each must add to the
-  // other's result rather than to the list its menu was opened with.
-  const held = useRef<Attachment[]>([]);
-  const hold = (next: (current: Attachment[]) => Attachment[]) => {
-    held.current = next(held.current);
-    setAttachments(held.current);
-  };
+  const { draft: { text, sending, attachments }, channel } = useComposerDraft(draftId);
+  const setText = (value: string) => channel.update({ text: value });
   const [inputHeight, setInputHeight] = useState(INPUT_MIN);
+  const [measuredTopRow, setMeasuredTopRow] = useState(TOP_ROW);
+  const [measuredReplyRow, setMeasuredReplyRow] = useState(REPLY_ROW);
   const [dictating, setDictating] = useState(false);
   // A copied screenshot or photo: the add menu offers to paste it, as
   // React Native's field pastes only text.
@@ -153,11 +152,19 @@ export function Composer({
   useEffect(() => watchClipboardImage(setClipboardImage), []);
   // Where dictated words go: the cursor, or the selection they replace.
   const selection = useRef({ start: 0, end: 0 });
-  const canSend = (text.trim().length > 0 || attachments.length > 0) && !sending;
+  const hasMessage = text.trim().length > 0 || attachments.length > 0;
+  const canSend = hasMessage && !sending;
+  // Android has no native transcriber. Leave Send in place while idle and
+  // while a second draft is waiting for the first send's receipt.
+  const showSend = canSend || (Platform.OS === "android" && (hasMessage || !busy || !onStop));
+  const [guardStop, setGuardStop] = useState(false);
+  const stopTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(stopTimer.current), []);
   // A draft, in words or files, keeps the card open.
   const hasText = text.length > 0 || attachments.length > 0;
   // A compact draft past the pill's one line, measured at the pill's width so
   // the wider row it moves to can't fold it straight back.
+  const [lineHeight, setLineHeight] = useState(INPUT_LINE);
   const [wraps, setWraps] = useState(false);
   const opens = compact ? wraps || attachments.length > 0 || !!reply : hasText || !!reply;
 
@@ -206,17 +213,26 @@ export function Composer({
   useEffect(() => {
     if (blocked) input.current?.blur();
   }, [blocked]);
+  useAnnounceStatus(blocked && notice ? notice.text : null, {
+    hasLiveRegion: true,
+  });
 
-  const strip = attachments.length > 0 ? STRIP : 0;
-  const replyRow = reply ? REPLY_ROW : 0;
+  const [stripHeight, setStripHeight] = useState(STRIP);
+  const [modelHeight, setModelHeight] = useState(BUTTON);
+  const [dictationHeight, setDictationHeight] = useState(BUTTON);
+  const bottomRow = Math.max(BOTTOM_ROW, (dictating ? dictationHeight : compact ? BUTTON : modelHeight) + EDGE * 2);
+  const strip = attachments.length > 0 ? stripHeight : 0;
+  const replyRow = reply ? measuredReplyRow : 0;
   // A Mono's chat has no project or branch to name; the card closes up.
-  const topRow = !compact && (workspace || context || branch) ? TOP_ROW : TOP_BARE;
+  const hasTopRow = !compact && !!(workspace || context || branch);
+  const topRow = hasTopRow ? measuredTopRow : TOP_BARE;
   // A compact card keeps the pill's inset, so the pill's line measures true.
   const marginExpanded = compact ? MARGIN_COLLAPSED : MARGIN_EXPANDED;
-  const expandedHeight = topRow + replyRow + strip + inputHeight + BOTTOM_ROW;
+  const restingHeight = dictating ? bottomRow : COLLAPSED + Math.max(0, lineHeight - INPUT_LINE);
+  const expandedHeight = topRow + replyRow + strip + inputHeight + bottomRow;
 
   const containerStyle = useAnimatedStyle(() => ({
-    height: interpolate(progress.get(), [0, 1], [COLLAPSED, expandedHeight]),
+    height: interpolate(progress.get(), [0, 1], [restingHeight, expandedHeight]),
     marginHorizontal: interpolate(progress.get(), [0, 1], [MARGIN_COLLAPSED, marginExpanded]),
   }));
   // The field slides from between the pill's buttons to its own band in the card.
@@ -226,7 +242,7 @@ export function Composer({
       left: interpolate(p, [0, 1], [EDGE + BUTTON + 8, 18]),
       right: interpolate(p, [0, 1], [EDGE + BUTTON + 8, 18]),
       top: interpolate(p, [0, 1], [EDGE - 1, topRow + replyRow + strip]),
-      bottom: interpolate(p, [0, 1], [EDGE, BOTTOM_ROW]),
+      bottom: interpolate(p, [0, 1], [EDGE, bottomRow]),
     };
   });
   // Dictation takes over the bottom row: its buttons, and the pill's field.
@@ -235,6 +251,11 @@ export function Composer({
   // collapsed input, so only their children may receive touches once the card
   // has finished opening. Keep this on the UI thread with the morph (no focus
   // state/React commit that would interrupt the iOS keyboard animation).
+  // The reply and attachment strips are only mounted while expanded.
+  // Give their buttons a stable Android touch target throughout the morph.
+  const stripVisibility = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0.35, 1], [0, 1], "clamp") * (1 - dictation.get()),
+  }));
   const expandedOnly = useAnimatedStyle(() => ({
     opacity:
       interpolate(progress.get(), [0.35, 1], [0, 1], "clamp") * (1 - dictation.get()),
@@ -269,11 +290,9 @@ export function Composer({
   const endDictation = (words: string | null) => {
     setDictating(false);
     if (!words) return;
-    setText((current) => {
-      const next = insertDictation(current, words, selection.current);
-      selection.current = { start: next.cursor, end: next.cursor };
-      return next.text;
-    });
+    const next = insertDictation(channel.read().text, words, selection.current);
+    selection.current = { start: next.cursor, end: next.cursor };
+    setText(next.text);
   };
 
   const attach = async (pick: (room: number) => Promise<Attachment[]>) => {
@@ -282,21 +301,25 @@ export function Composer({
         tNow("sessions.composer.attachmentLimitTitle"),
         tNow("sessions.composer.attachmentLimitMessage", { max: MAX_ATTACHMENTS }),
       );
-    const room = MAX_ATTACHMENTS - held.current.length;
+    const room = MAX_ATTACHMENTS - channel.read().attachments.length;
     if (room <= 0) return limit();
+    const operation = channel.begin();
     try {
       const picked = await pick(room);
-      if (!picked.length) return;
+      if (!operation.current() || !picked.length) return;
       // Into what's held now, which another pick may have added to meanwhile;
       // merged outside the update so its size error lands in the catch.
-      const current = held.current;
+      const current = channel.read().attachments;
       const next = merge(current, picked);
-      hold(() => next);
+      channel.update({ attachments: next });
       if (next.length < current.length + picked.length) limit();
       // Ready to say what they're for.
       input.current?.focus();
     } catch (reason) {
-      Alert.alert(tNow("sessions.composer.couldNotAttach"), reason instanceof Error ? reason.message : String(reason));
+      if (operation.current())
+        Alert.alert(tNow("sessions.composer.couldNotAttach"), reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      operation.finish();
     }
   };
 
@@ -305,12 +328,19 @@ export function Composer({
   // message, as a messaging app; a session's card lets go of it.
   const send = async () => {
     // The draft stays put until the desktop can take it.
-    if (!canSend || blocked || offline) return;
-    const message = text.trim();
-    const files = held.current;
-    setSending(true);
-    setText("");
-    hold(() => []);
+    const original = channel.read();
+    const message = original.text.trim();
+    const files = original.attachments;
+    if (blocked || offline || original.sending || (!message && !files.length)) return;
+    const operation = channel.begin();
+    if (Platform.OS === "android") {
+      // A double tap on Send must not stop the very turn it just started.
+      // Keep Stop usable even if the receipt is delayed for many seconds.
+      clearTimeout(stopTimer.current);
+      setGuardStop(true);
+      stopTimer.current = setTimeout(() => setGuardStop(false), 350);
+    }
+    channel.update({ sending: true, text: "", attachments: [] });
     morph(false);
     if (!compact) {
       focused.set(false);
@@ -319,13 +349,14 @@ export function Composer({
     try {
       await onSend(message, files);
     } catch (reason) {
-      setText((current) => current || message);
-      // Back with anything pasted or picked while it was sending, not instead of it.
-      let dropped: Attachment[] = [];
-      hold((current) => {
-        const restored = restore(files, current);
-        dropped = restored.dropped;
-        return restored.kept;
+      if (!operation.current()) return;
+      // A new draft may already exist, even in a reopened conversation.
+      const current = channel.read();
+      const { dropped, kept } = restore(files, current.attachments);
+      channel.update({
+        text: current.text || message,
+        attachments: kept,
+        reply: current.reply ?? (current.text ? null : original.reply),
       });
       const why = reason instanceof Error ? reason.message : String(reason);
       const names = dropped.map((attachment) => attachment.name).join(", ");
@@ -338,7 +369,8 @@ export function Composer({
           : why,
       );
     } finally {
-      setSending(false);
+      if (operation.current()) channel.update({ sending: false });
+      operation.finish();
     }
   };
 
@@ -352,8 +384,14 @@ export function Composer({
         <View />
       </LiquidView>
 
-      {topRow === TOP_ROW ? (
-        <Animated.View style={[styles.contextRow, expandedOnly]}>
+      {hasTopRow ? (
+        <Animated.View
+          style={[styles.contextRow, expandedOnly]}
+          onLayout={(event) => {
+            const next = Math.max(TOP_ROW, Math.ceil(event.nativeEvent.layout.height) + 16);
+            setMeasuredTopRow((prev) => (prev === next ? prev : next));
+          }}
+        >
           <View style={styles.picker}>
             {workspace ?? (
               <Text style={styles.context} numberOfLines={1}>
@@ -365,7 +403,14 @@ export function Composer({
       ) : null}
 
       {reply ? (
-        <Animated.View style={[styles.reply, { top: topRow - 2 }, expandedOnly]}>
+        <Animated.View
+          pointerEvents={dictating ? "none" : "auto"}
+          style={[styles.reply, { top: topRow - 2 }, stripVisibility]}
+          onLayout={(event) => {
+            const next = Math.max(REPLY_ROW, Math.ceil(event.nativeEvent.layout.height) + 8);
+            setMeasuredReplyRow((prev) => (prev === next ? prev : next));
+          }}
+        >
           <Text style={styles.replyText} numberOfLines={1}>
             {reply.replace(/\s+/g, " ").trim()}
           </Text>
@@ -381,9 +426,14 @@ export function Composer({
       ) : null}
 
       {attachments.length > 0 ? (
-        <Animated.View style={[styles.strip, { top: topRow + replyRow }, expandedOnly]}>
+        <Animated.View
+          pointerEvents={dictating ? "none" : "auto"}
+          collapsable={false}
+          style={[styles.strip, { top: topRow + replyRow }, stripVisibility]}
+        >
           <ScrollView
             horizontal
+            onContentSizeChange={(_, height) => setStripHeight(Math.max(STRIP, Math.ceil(height)))}
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.stripContent}
@@ -393,7 +443,7 @@ export function Composer({
                 key={attachment.id}
                 attachment={attachment}
                 onRemove={() =>
-                  hold((current) => current.filter((item) => item.id !== attachment.id))
+                  channel.update({ attachments: channel.read().attachments.filter((item) => item.id !== attachment.id) })
                 }
               />
             ))}
@@ -452,6 +502,7 @@ export function Composer({
               accessibilityRole="button"
               accessibilityLabel={t("sessions.composer.errorLabel", { text: notice.text })}
               accessibilityHint={t("sessions.composer.errorHint")}
+              accessibilityLiveRegion="assertive"
               onPress={notice.dismiss}
               style={({ pressed }) => [styles.status, pressed && styles.pressed]}
             >
@@ -476,21 +527,23 @@ export function Composer({
         />
       </Animated.View>
 
-      {compact ? (
-        // Lays the draft out at the pill field's width, unseen, to tell when it wraps.
-        <Text
-          aria-hidden
-          pointerEvents="none"
-          style={[styles.input, styles.measure]}
-          onTextLayout={(event) => setWraps(event.nativeEvent.lines.length > 1)}
-        >
-          {text || " "}
-        </Text>
-      ) : null}
+      {/* Measure one scaled line at rest. Compact drafts also need to detect wrapping. */}
+      <Text
+        aria-hidden
+        pointerEvents="none"
+        style={[styles.input, styles.measure]}
+        onTextLayout={({ nativeEvent: { lines } }) => {
+          setLineHeight(Math.ceil(lines[0]?.height ?? INPUT_LINE));
+          if (compact) setWraps(lines.length > 1);
+        }}
+      >
+        {(compact && text) || " "}
+      </Text>
 
       {compact ? null : (
       <Animated.View
         style={[styles.modelChip, expandedOnly]}
+        onLayout={({ nativeEvent }) => setModelHeight(Math.ceil(nativeEvent.layout.height))}
       >
         <Pressable
           accessibilityRole="button"
@@ -518,17 +571,17 @@ export function Composer({
         style={[styles.button, styles.trailing, undictated, blocked && styles.disabled]}
       >
         {/* A draft mid-turn sends; without one the button stops the turn. */}
-        {canSend ? (
+        {showSend ? (
           <RoundButton
             icon="send"
             label={t("sessions.composer.send")}
-            hint={offline ? t("sessions.composer.sendOfflineHint") : undefined}
+            hint={offline && canSend ? t("sessions.composer.sendOfflineHint") : undefined}
             onPress={() => void send()}
             primary
-            disabled={offline}
+            disabled={!canSend || offline}
           />
         ) : busy && onStop ? (
-          <RoundButton label={t("sessions.composer.stop")} onPress={() => { void onStop().catch(reason => Alert.alert(tNow("sessions.composer.couldNotStop"), String(reason))); }} primary disabled={offline}>
+          <RoundButton label={t("sessions.composer.stop")} onPress={() => { void onStop().catch(reason => Alert.alert(tNow("sessions.composer.couldNotStop"), String(reason))); }} primary disabled={offline || guardStop}>
             <View style={styles.stop} />
           </RoundButton>
         ) : (
@@ -546,6 +599,7 @@ export function Composer({
           entering={FadeIn.duration(DICTATION_FADE.duration)}
           exiting={FadeOut.duration(DICTATION_FADE.duration)}
           style={styles.dictation}
+          onLayout={({ nativeEvent }) => setDictationHeight(Math.ceil(nativeEvent.layout.height))}
         >
           <DictationBar onClose={endDictation} />
         </Animated.View>
@@ -624,9 +678,16 @@ function AttachmentChip({
   const t = useT();
   const image = isImage(attachment);
   return (
-    <View style={image ? styles.thumb : styles.fileChip}>
+    <View collapsable={false} style={image ? styles.thumb : styles.fileChip}>
       {image ? (
-        <Image source={{ uri: attachment.uri }} style={styles.thumbImage} resizeMode="cover" />
+        <Image
+          source={{ uri: attachment.uri }}
+          style={styles.thumbImage}
+          resizeMode="cover"
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={t("sessions.composer.imageAttachment", { name: attachment.name })}
+        />
       ) : (
         <>
           <FileTypeIcon name={attachment.name} isDir={false} size={20} />
@@ -710,7 +771,7 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    height: 30,
+    minHeight: 30,
     paddingHorizontal: 6,
   },
   context: {
@@ -730,7 +791,7 @@ const useStyles = themedStyles((colors) => ({
     position: "absolute",
     left: 12,
     right: 12,
-    height: REPLY_ROW - 8,
+    minHeight: REPLY_ROW - 8,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -748,9 +809,12 @@ const useStyles = themedStyles((colors) => ({
   },
   strip: {
     position: "absolute",
+    // The animated input is a later sibling. Keep it from intercepting
+    // presses on the overlaid remove buttons on Android.
+    zIndex: Platform.OS === "android" ? 1 : undefined,
     left: 0,
     right: 0,
-    height: STRIP,
+    minHeight: STRIP,
   },
   stripContent: {
     alignItems: "center",
@@ -759,6 +823,7 @@ const useStyles = themedStyles((colors) => ({
   },
   thumb: {
     width: THUMB,
+    // allow-fixed-height: only image attachments use this square thumbnail.
     height: THUMB,
   },
   thumbImage: {
@@ -771,10 +836,10 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    height: THUMB,
+    minHeight: THUMB,
     maxWidth: 180,
     paddingLeft: 10,
-    paddingRight: 14,
+    paddingRight: Platform.OS === "android" ? 28 : 14,
     borderRadius: 10,
     backgroundColor: colors.fill,
   },
@@ -791,6 +856,10 @@ const useStyles = themedStyles((colors) => ({
     width: 18,
     height: 18,
     borderRadius: 9,
+    // On Android only the area inside the parent can be tapped.
+    ...(Platform.OS === "android"
+      ? { top: 0, right: 0, width: 24, height: 24, borderRadius: 12 }
+      : {}),
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surfaceRaised,
@@ -801,7 +870,7 @@ const useStyles = themedStyles((colors) => ({
     paddingBottom: 8,
     color: colors.content,
     fontSize: 17,
-    lineHeight: 22,
+    lineHeight: INPUT_LINE,
     textAlignVertical: "top",
   },
   measure: {
@@ -828,7 +897,7 @@ const useStyles = themedStyles((colors) => ({
     left: EDGE,
     right: EDGE,
     bottom: EDGE,
-    height: BUTTON,
+    minHeight: BUTTON,
   },
   modelChip: {
     position: "absolute",
@@ -843,7 +912,7 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    height: BUTTON,
+    minHeight: BUTTON,
     paddingHorizontal: 12,
     borderRadius: BUTTON / 2,
     backgroundColor: colors.fill,

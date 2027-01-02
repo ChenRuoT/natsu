@@ -1748,3 +1748,659 @@ fn workspace_move_preserves_pending_reviews_and_isolates_undo() {
     assert!(reopened.status("chat", cwd).is_err());
     reopened.forget("chat").unwrap();
 }
+
+fn seed_completed_historical_sessions(store: &Store, repo: &Path, count: usize) {
+    let root = std::fs::canonicalize(repo).unwrap();
+    let cwd = path_to_js(&root);
+    let head = String::from_utf8(run_git(&root, &["rev-parse", "--verify", "HEAD"]).unwrap())
+        .unwrap()
+        .trim()
+        .to_string();
+    let review = TurnReview {
+        checkout: crate::git::inventory::checkout_identity(&root),
+        cwd: cwd.clone(),
+        repo: cwd,
+        active: None,
+        latest: Some(RecordedTurn {
+            id: "done".into(),
+            before: Some(head.clone()),
+            start: Some(head.clone()),
+            after: Some(head.clone()),
+            head: Some(head),
+            shared: false,
+            owner: None,
+            error: None,
+            dismissed: BTreeSet::new(),
+            edited: BTreeSet::new(),
+        }),
+    };
+    let bytes = serde_json::to_vec(&review).unwrap();
+    for i in 0..count {
+        let dir = store.session_dir(&format!("history-{i:04}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("turn-review.json"), &bytes).unwrap();
+    }
+}
+
+fn active_marker_files(store: &Store) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(store.active_dir()) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| is_active_marker_file(path))
+        .collect()
+}
+
+#[test]
+fn active_index_avoids_scanning_inactive_historical_sessions() {
+    let f = Fixture::new();
+    let other_repo = f.dir.join("other-repo");
+    std::fs::create_dir_all(&other_repo).unwrap();
+    run_git(&other_repo, &["init"]).unwrap();
+    run_git(&other_repo, &["config", "user.name", "Test"]).unwrap();
+    run_git(
+        &other_repo,
+        &["config", "user.email", "test@example.invalid"],
+    )
+    .unwrap();
+    std::fs::write(other_repo.join("x.txt"), "other\n").unwrap();
+    run_git(&other_repo, &["add", "."]).unwrap();
+    run_git(&other_repo, &["commit", "-m", "init"]).unwrap();
+
+    // Seed an active turn in a different repository and one completed turn in this repo.
+    f.store
+        .begin_turn("other-active", other_repo.to_str().unwrap(), "other-1")
+        .unwrap();
+    f.store.begin_turn("session", f.cwd(), "t1").unwrap();
+    f.write("a.txt", "turn 1\n");
+    f.store.finish_turn("session", f.cwd(), "t1").unwrap();
+
+    // Seed 600 completed historical sessions after the index is initialized.
+    seed_completed_historical_sessions(&f.store, &f.repo, 600);
+    assert!(f.store.active_initialized_path().exists());
+
+    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
+    let session_dir = f.store.session_dir("session");
+    let other_dir = f.store.session_dir("other-active");
+    let is_history = |dir: &Path| {
+        dir.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("history-"))
+    };
+
+    // 1. active_turns reads 0 turn-review.json files when no overlapping turns are active.
+    let (active, reads) =
+        capture_review_reads(|| f.store.active_turns(&canonical_repo, "session").unwrap());
+    assert!(active.is_empty());
+    assert!(reads.is_empty(), "expected 0 review reads, got {reads:?}");
+
+    // 2. status only reads its own turn-review.json.
+    let (status, reads) = capture_review_reads(|| f.store.status("session", f.cwd()).unwrap());
+    assert_eq!(status.files.len(), 1);
+    assert!(status.files[0].undoable);
+    assert!(reads.iter().all(|dir| dir == &session_dir), "{reads:?}");
+    assert!(!reads.iter().any(|dir| is_history(dir) || dir == &other_dir));
+
+    // 3. begin_turn only reads its own turn-review.json (never historical or non-overlapping active).
+    let ((), reads) =
+        capture_review_reads(|| f.store.begin_turn("session", f.cwd(), "t2").unwrap());
+    assert!(reads.iter().all(|dir| dir == &session_dir), "{reads:?}");
+    f.write("a.txt", "turn 2\n");
+    f.store.finish_turn("session", f.cwd(), "t2").unwrap();
+
+    // 4. restore_before_turns only reads its own turn-review.json.
+    let ((), reads) = capture_review_reads(|| {
+        f.store
+            .restore_before_turns("session", f.cwd(), &ids(&["t2"]))
+            .unwrap();
+    });
+    assert!(reads.iter().all(|dir| dir == &session_dir), "{reads:?}");
+
+    // 5. With one overlapping active peer, active_turns reads only that peer's turn-review.json.
+    f.store.begin_turn("peer", f.cwd(), "p1").unwrap();
+    let peer_dir = f.store.session_dir("peer");
+    let (active, reads) =
+        capture_review_reads(|| f.store.active_turns(&canonical_repo, "session").unwrap());
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].0, peer_dir);
+    assert_eq!(reads, vec![peer_dir]);
+}
+
+#[test]
+fn begin_turn_queries_active_turns_once_with_pending_previous_turn() {
+    let f = Fixture::new();
+    f.store.begin_turn("session", f.cwd(), "t1").unwrap();
+    f.write("a.txt", "first turn\n");
+    f.store.finish_turn("session", f.cwd(), "t1").unwrap();
+
+    let ((), calls) =
+        count_active_turns_calls(|| f.store.begin_turn("session", f.cwd(), "t2").unwrap());
+    assert_eq!(calls, 1, "begin_turn should query active_turns only once");
+
+    f.write("a.txt", "second turn\n");
+    f.store.finish_turn("session", f.cwd(), "t2").unwrap();
+
+    let diff = f.store.file_diff("session", f.cwd(), "a.txt").unwrap();
+    assert_eq!(diff.original, "original\n");
+    assert_eq!(diff.current, "second turn\n");
+}
+
+#[test]
+fn legacy_store_bootstraps_active_index_on_first_query() {
+    let f = Fixture::new();
+    let secondary = f.dir.join("secondary");
+    let secondary_cwd = secondary.to_str().unwrap();
+    run_git(&f.repo, &["worktree", "add", "--detach", secondary_cwd]).unwrap();
+
+    seed_completed_historical_sessions(&f.store, &f.repo, 50);
+
+    // Active turn in primary checkout.
+    f.store.begin_turn("active-root", f.cwd(), "r1").unwrap();
+    // Multi-checkout session: completed in primary, active in secondary checkout.
+    f.store
+        .begin_turn("active-secondary", f.cwd(), "s1")
+        .unwrap();
+    f.store
+        .finish_turn("active-secondary", f.cwd(), "s1")
+        .unwrap();
+    f.store
+        .begin_turn("active-secondary", secondary_cwd, "s2")
+        .unwrap();
+    // Abandoned turn from an exited process.
+    f.store.begin_turn("abandoned", f.cwd(), "a1").unwrap();
+    let abandoned_dir = f.store.session_dir("abandoned");
+    let mut abandoned = read_review(&abandoned_dir).unwrap().unwrap();
+    abandoned
+        .active
+        .as_mut()
+        .unwrap()
+        .owner
+        .as_mut()
+        .unwrap()
+        .launch = "exited".into();
+    write_review(&abandoned_dir, &abandoned).unwrap();
+
+    // Remove .active/ completely to simulate an existing legacy store layout.
+    std::fs::remove_dir_all(f.store.active_dir()).unwrap();
+    assert!(!f.store.active_dir().exists());
+
+    let reopened = Store::new(f.dir.join("checkpoints"));
+    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
+    let canonical_secondary = std::fs::canonicalize(&secondary).unwrap();
+
+    // First query bootstraps .active/ and publishes a generation.
+    let active_primary = reopened.active_turns(&canonical_repo, "probe").unwrap();
+    assert!(reopened.active_initialized_path().exists());
+    assert_eq!(active_primary.len(), 1);
+    assert_eq!(active_primary[0].0, reopened.session_dir("active-root"));
+    assert_eq!(active_marker_files(&reopened).len(), 2);
+
+    // An older app may publish a review without touching the generation.
+    // Every cold open must reconcile it, then use O(A) for subsequent queries.
+    let legacy = reopened.session_dir("added-by-legacy");
+    write_review(&legacy, &active_primary[0].1).unwrap();
+    let reopened_again = Store::new(f.dir.join("checkpoints"));
+    assert_eq!(
+        reopened_again
+            .active_turns(&canonical_repo, "probe")
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(reopened_again
+        .active_marker_path("added-by-legacy", &legacy)
+        .exists());
+    let (active_sec, reads) = capture_review_reads(|| {
+        reopened_again
+            .active_turns(&canonical_secondary, "probe")
+            .unwrap()
+    });
+    assert_eq!(active_sec.len(), 1);
+    let expected_sec_dir = reopened_again
+        .review_dir("active-secondary", secondary_cwd)
+        .unwrap();
+    assert_eq!(active_sec[0].0, expected_sec_dir);
+    assert_eq!(reads, vec![expected_sec_dir]);
+}
+
+#[test]
+fn forget_removes_active_markers_for_session() {
+    let f = Fixture::new();
+    let secondary = f.dir.join("secondary");
+    let secondary_cwd = secondary.to_str().unwrap();
+    run_git(&f.repo, &["worktree", "add", "--detach", secondary_cwd]).unwrap();
+
+    f.store.begin_turn("doomed", f.cwd(), "d1").unwrap();
+    f.store.begin_turn("doomed", secondary_cwd, "d2").unwrap();
+    f.store.begin_turn("survivor", f.cwd(), "s1").unwrap();
+    assert_eq!(active_marker_files(&f.store).len(), 3);
+
+    f.store.forget("doomed").unwrap();
+    assert_eq!(active_marker_files(&f.store).len(), 1);
+
+    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
+    let active = f.store.active_turns(&canonical_repo, "probe").unwrap();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].0, f.store.session_dir("survivor"));
+}
+
+#[test]
+fn marker_damage_cannot_hide_a_live_writer_or_enable_restore() {
+    let f = pending_with_writer();
+    let dir = f.store.session_dir("live");
+    let path = f.store.active_marker_path("live", &dir);
+    let original = std::fs::read(&path).unwrap();
+    for damage in 0..6 {
+        let mut marker: ActiveTurnMarker = serde_json::from_slice(&original).unwrap();
+        match damage {
+            0 => std::fs::remove_file(&path).unwrap(),
+            1 => std::fs::write(&path, "{").unwrap(),
+            _ => {
+                match damage {
+                    2 => marker.owner.launch = "exited".into(),
+                    3 => marker.cwd = "unrelated".into(),
+                    4 => marker.session_id = "done".into(),
+                    _ => marker.review_dir = f.store.session_dir("done"),
+                }
+                write_json(&path, &marker).unwrap();
+            }
+        }
+        assert!(f.store.undo("done", f.cwd(), None).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        std::fs::remove_file(&path).unwrap();
+        assert!(f
+            .store
+            .restore_before_turns("done", f.cwd(), &ids(&["d"]))
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
+            "pending"
+        );
+    }
+    std::fs::remove_file(&path).unwrap();
+    f.store.begin_turn("peer", f.cwd(), "p").unwrap();
+    for id in ["peer", "live"] {
+        assert!(
+            read_review(&f.store.session_dir(id))
+                .unwrap()
+                .unwrap()
+                .active
+                .unwrap()
+                .shared
+        );
+    }
+}
+
+fn pending_with_writer() -> Fixture {
+    let f = Fixture::new();
+    f.store.begin_turn("done", f.cwd(), "d").unwrap();
+    f.write("a.txt", "pending");
+    f.store.finish_turn("done", f.cwd(), "d").unwrap();
+    f.store.begin_turn("live", f.cwd(), "c").unwrap();
+    f
+}
+
+#[test]
+fn interrupted_publication_and_unwritable_index_fall_back_to_reviews() {
+    let f = pending_with_writer();
+    // Crash after review rename but before the new generation was published.
+    std::fs::remove_file(f.store.active_initialized_path()).unwrap();
+    std::fs::remove_dir_all(f.store.active_dir()).unwrap();
+    std::fs::write(f.store.active_dir(), "blocked").unwrap();
+    assert!(!f.store.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert!(f.store.undo("done", f.cwd(), None).is_err());
+    assert!(!f.store.active_initialized_path().exists());
+    f.store.begin_turn("another", f.cwd(), "a").unwrap();
+    assert!(
+        read_review(&f.store.session_dir("live"))
+            .unwrap()
+            .unwrap()
+            .active
+            .unwrap()
+            .shared
+    );
+    std::fs::remove_file(f.store.active_dir()).unwrap();
+    let peer = Store::new(f.store.root.clone());
+    assert!(!peer.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert_eq!(active_marker_files(&peer).len(), 2);
+    std::fs::write(peer.session_dir("live").join("turn-review.json"), "{").unwrap();
+    std::fs::write(peer.active_initialized_path(), "broken").unwrap();
+    assert!(!f.store.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert!(f.store.undo("done", f.cwd(), None).is_err());
+    assert!(f
+        .store
+        .restore_before_turns("done", f.cwd(), &ids(&["d"]))
+        .is_err());
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
+        "pending"
+    );
+}
+
+#[test]
+fn failed_marker_write_invalidates_other_stores_and_retries() {
+    let f = Fixture::new();
+    f.store.begin_turn("done", f.cwd(), "d").unwrap();
+    f.write("a.txt", "pending");
+    f.store.finish_turn("done", f.cwd(), "d").unwrap();
+    let peer = Store::new(f.store.root.clone());
+    assert!(peer.status("done", f.cwd()).unwrap().files[0].undoable);
+    let marker = peer.active_marker_path("live", &peer.session_dir("live"));
+    // Block the temporary file used by the atomic marker write.
+    std::fs::create_dir(marker.with_extension("json.tmp")).unwrap();
+    peer.begin_turn("live", f.cwd(), "c").unwrap();
+    assert!(!peer.active_initialized_path().exists());
+    assert!(f.store.undo("done", f.cwd(), None).is_err());
+    std::fs::remove_dir(marker.with_extension("json.tmp")).unwrap();
+    assert!(!f.store.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert!(marker.is_file());
+    peer.finish_turn("live", f.cwd(), "c").unwrap();
+    assert!(f.store.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert!(!marker.exists());
+}
+
+#[test]
+fn failed_review_write_keeps_previous_writer_protected() {
+    let f = pending_with_writer();
+    let peer = f.store.session_dir("peer");
+    std::fs::create_dir_all(peer.join("turn-review.json.tmp")).unwrap();
+    assert!(f.store.begin_turn("peer", f.cwd(), "p").is_err());
+    assert!(!f.store.active_initialized_path().exists());
+    assert!(f.store.undo("done", f.cwd(), None).is_err());
+    assert!(
+        read_review(&f.store.session_dir("live"))
+            .unwrap()
+            .unwrap()
+            .active
+            .unwrap()
+            .shared
+    );
+}
+
+#[test]
+fn simultaneous_stores_mark_both_writers_shared() {
+    let f = Fixture::new();
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for id in ["first", "second"] {
+            let store = Store::new(f.store.root.clone());
+            let barrier = &barrier;
+            let cwd = f.cwd();
+            scope.spawn(move || {
+                barrier.wait();
+                store.begin_turn(id, cwd, id).unwrap();
+            });
+        }
+    });
+    for id in ["first", "second"] {
+        assert!(
+            read_review(&f.store.session_dir(id))
+                .unwrap()
+                .unwrap()
+                .active
+                .unwrap()
+                .shared
+        );
+    }
+}
+
+#[test]
+#[ignore = "manual timing comparison of active_turns with 1000 historical sessions"]
+fn benchmark_active_turns_with_1000_historical_sessions() {
+    let f = Fixture::new();
+    f.store.begin_turn("session", f.cwd(), "t0").unwrap();
+    f.write("a.txt", "pending edit\n");
+    f.store.finish_turn("session", f.cwd(), "t0").unwrap();
+    seed_completed_historical_sessions(&f.store, &f.repo, 1000);
+
+    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
+
+    // Baseline: full-directory scan of all 1000 historical sessions (legacy behavior).
+    let full_scan_start = std::time::Instant::now();
+    let mut full_scan_reads = 0usize;
+    for entry in std::fs::read_dir(&f.store.root).unwrap() {
+        let entry = entry.unwrap();
+        if !entry.file_type().unwrap().is_dir()
+            || entry.file_name() == ACTIVE_DIR_NAME
+            || entry.file_name() == "session"
+        {
+            continue;
+        }
+        for dir in review_dirs(entry.path()).unwrap() {
+            if read_review(&dir).unwrap().is_some() {
+                full_scan_reads += 1;
+            }
+        }
+    }
+    let full_scan_ms = full_scan_start.elapsed().as_secs_f64() * 1000.0;
+
+    // Optimized: .active/ index lookup.
+    let active_start = std::time::Instant::now();
+    let (active, active_reads) =
+        capture_review_reads(|| f.store.active_turns(&canonical_repo, "session").unwrap());
+    let active_ms = active_start.elapsed().as_secs_f64() * 1000.0;
+    assert!(active.is_empty());
+
+    let status_start = std::time::Instant::now();
+    let (status, status_reads) =
+        capture_review_reads(|| f.store.status("session", f.cwd()).unwrap());
+    let status_ms = status_start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(status.files.len(), 1);
+
+    let begin_start = std::time::Instant::now();
+    let (((), begin_active_calls), begin_reads) = capture_review_reads(|| {
+        count_active_turns_calls(|| f.store.begin_turn("session", f.cwd(), "t1").unwrap())
+    });
+    let begin_ms = begin_start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(begin_active_calls, 1);
+
+    eprintln!(
+        "1000-history-sessions benchmark: legacy_full_scan={full_scan_ms:.2}ms ({full_scan_reads} reviews), active_turns={active_ms:.2}ms ({} reviews), status={status_ms:.2}ms ({} reviews), begin_turn={begin_ms:.2}ms ({} reviews, {begin_active_calls} active_turns call)",
+        active_reads.len(),
+        status_reads.len(),
+        begin_reads.len()
+    );
+}
+
+#[test]
+fn forget_batch_deletes_loose_refs_in_constant_git_spawns_and_skips_turns_scan() {
+    let f = Fixture::new();
+    for i in 0..8 {
+        let turn = format!("t{i}");
+        f.store.begin_turn("target", f.cwd(), &turn).unwrap();
+        f.write("a.txt", &format!("turn {i}\n"));
+        f.store.finish_turn("target", f.cwd(), &turn).unwrap();
+    }
+    // Another session (including one whose id shares a prefix) must stay untouched.
+    f.store.begin_turn("target_other", f.cwd(), "t0").unwrap();
+    f.write("a.txt", "other session\n");
+    f.store.finish_turn("target_other", f.cwd(), "t0").unwrap();
+
+    // Corrupt a file in turns/ to prove the normal path uses turn-review.json
+    // and never scans turns/*.json when review.repo is non-empty.
+    std::fs::write(
+        f.store
+            .session_dir("target")
+            .join("turns")
+            .join("corrupt.json"),
+        b"not valid json",
+    )
+    .unwrap();
+
+    let (result, spawns) = count_git_spawns(|| f.store.forget("target"));
+    result.unwrap();
+    // Exactly 1 `for-each-ref` + 1 batched `update-ref -z --stdin` regardless of turn count.
+    assert_eq!(spawns, 2, "expected constant 2 git spawns, got {spawns}");
+    assert!(!f.store.session_dir("target").exists());
+    assert!(
+        run_git(&f.repo, &["for-each-ref", "refs/natsu/checkpoints/target/"])
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!run_git(
+        &f.repo,
+        &["for-each-ref", "refs/natsu/checkpoints/target_other/"]
+    )
+    .unwrap()
+    .is_empty());
+}
+
+#[test]
+fn forget_batch_deletes_packed_refs_and_preserves_other_sessions() {
+    let f = Fixture::new();
+    for i in 0..6 {
+        let turn = format!("t{i}");
+        f.store.begin_turn("packed", f.cwd(), &turn).unwrap();
+        f.write("a.txt", &format!("packed {i}\n"));
+        f.store.finish_turn("packed", f.cwd(), &turn).unwrap();
+    }
+    f.store.begin_turn("survivor", f.cwd(), "t0").unwrap();
+    f.write("a.txt", "survivor\n");
+    f.store.finish_turn("survivor", f.cwd(), "t0").unwrap();
+
+    run_git(&f.repo, &["pack-refs", "--all"]).unwrap();
+    let survivor_before = run_git(
+        &f.repo,
+        &["for-each-ref", "refs/natsu/checkpoints/survivor/"],
+    )
+    .unwrap();
+    assert!(!survivor_before.is_empty());
+
+    let (result, spawns) = count_git_spawns(|| f.store.forget("packed"));
+    result.unwrap();
+    assert_eq!(spawns, 2, "expected constant 2 git spawns, got {spawns}");
+    assert!(
+        run_git(&f.repo, &["for-each-ref", "refs/natsu/checkpoints/packed/"])
+            .unwrap()
+            .is_empty()
+    );
+    let survivor_after = run_git(
+        &f.repo,
+        &["for-each-ref", "refs/natsu/checkpoints/survivor/"],
+    )
+    .unwrap();
+    assert_eq!(survivor_after, survivor_before);
+}
+
+#[test]
+fn forget_skips_update_ref_when_no_matching_refs_exist() {
+    let f = Fixture::new();
+    f.store.begin_turn("empty", f.cwd(), "t0").unwrap();
+    f.store.finish_turn("empty", f.cwd(), "t0").unwrap();
+    // Delete refs beforehand so forget finds zero matching refs.
+    let refs = run_git(
+        &f.repo,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/natsu/checkpoints/empty/",
+        ],
+    )
+    .unwrap();
+    for reference in String::from_utf8_lossy(&refs).lines() {
+        run_git(&f.repo, &["update-ref", "-d", reference]).unwrap();
+    }
+
+    let (result, spawns) = count_git_spawns(|| f.store.forget("empty"));
+    result.unwrap();
+    // Only `for-each-ref` runs; `update-ref` is skipped when there are no refs to delete.
+    assert_eq!(spawns, 1, "expected 1 git spawn, got {spawns}");
+    assert!(!f.store.session_dir("empty").exists());
+}
+
+#[test]
+fn forget_cleans_up_multiple_checkout_directories_and_repos() {
+    let f = Fixture::new();
+    let repo2 = f.dir.join("repo2");
+    std::fs::create_dir_all(&repo2).unwrap();
+    run_git(&repo2, &["init"]).unwrap();
+    run_git(&repo2, &["config", "user.name", "Test"]).unwrap();
+    run_git(&repo2, &["config", "user.email", "test@example.invalid"]).unwrap();
+    std::fs::write(repo2.join("b.txt"), "initial\n").unwrap();
+    run_git(&repo2, &["add", "."]).unwrap();
+    run_git(&repo2, &["commit", "-m", "initial"]).unwrap();
+    let cwd2 = repo2.to_str().unwrap();
+
+    // Record turns in two distinct repos under the same session (primary dir + checkouts/<hash>).
+    f.store.begin_turn("multi", f.cwd(), "t1").unwrap();
+    f.write("a.txt", "repo1 edit\n");
+    f.store.finish_turn("multi", f.cwd(), "t1").unwrap();
+
+    f.store.begin_turn("multi", cwd2, "t2").unwrap();
+    std::fs::write(repo2.join("b.txt"), "repo2 edit\n").unwrap();
+    f.store.finish_turn("multi", cwd2, "t2").unwrap();
+
+    // Concurrent session in both repos must remain intact.
+    f.store.begin_turn("other", f.cwd(), "o1").unwrap();
+    f.store.finish_turn("other", f.cwd(), "o1").unwrap();
+    f.store.begin_turn("other", cwd2, "o2").unwrap();
+    f.store.finish_turn("other", cwd2, "o2").unwrap();
+
+    let (result, spawns) = count_git_spawns(|| f.store.forget("multi"));
+    result.unwrap();
+    // 2 repos * (1 for-each-ref + 1 batched update-ref) = 4 spawns.
+    assert_eq!(
+        spawns, 4,
+        "expected 4 git spawns across 2 repos, got {spawns}"
+    );
+    assert!(!f.store.session_dir("multi").exists());
+    for repo in [&f.repo, &repo2] {
+        assert!(
+            run_git(repo, &["for-each-ref", "refs/natsu/checkpoints/multi/"])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !run_git(repo, &["for-each-ref", "refs/natsu/checkpoints/other/"])
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn forget_falls_back_to_turns_scan_when_turn_review_is_missing_or_repo_empty() {
+    for mode in ["missing", "empty_repo"] {
+        let f = Fixture::new();
+        f.store.begin_turn("legacy", f.cwd(), "t1").unwrap();
+        f.write("a.txt", "turn1\n");
+        f.store.finish_turn("legacy", f.cwd(), "t1").unwrap();
+        f.store.begin_turn("legacy", f.cwd(), "t2").unwrap();
+        f.write("a.txt", "turn2\n");
+        f.store.finish_turn("legacy", f.cwd(), "t2").unwrap();
+
+        f.store.begin_turn("keep", f.cwd(), "k1").unwrap();
+        f.store.finish_turn("keep", f.cwd(), "k1").unwrap();
+
+        let review_path = f.store.session_dir("legacy").join("turn-review.json");
+        if mode == "missing" {
+            std::fs::remove_file(&review_path).unwrap();
+        } else {
+            let mut review = read_review(&f.store.session_dir("legacy"))
+                .unwrap()
+                .unwrap();
+            review.repo.clear();
+            write_review(&f.store.session_dir("legacy"), &review).unwrap();
+        }
+
+        let (result, spawns) = count_git_spawns(|| f.store.forget("legacy"));
+        result.unwrap();
+        assert_eq!(
+            spawns, 2,
+            "mode={mode}: expected 2 git spawns, got {spawns}"
+        );
+        assert!(!f.store.session_dir("legacy").exists());
+        assert!(
+            run_git(&f.repo, &["for-each-ref", "refs/natsu/checkpoints/legacy/"])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !run_git(&f.repo, &["for-each-ref", "refs/natsu/checkpoints/keep/"])
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

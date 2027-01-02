@@ -3,6 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments";
 import {
+  invalidateHostWorktreeCache,
   renameHostWorktreeBranch,
   resolveHostWorktreeAsync,
 } from "./git-worktrees";
@@ -35,6 +36,19 @@ import type {
   HarnessSessionInput,
 } from "./shared/integrations/harness/core/types";
 import type { HostStore, SaveOptions } from "./store";
+import { invalidateHostFilePaths } from "./workspace";
+
+/** Only new visible prose in this turn counts. A later draft or a tool-only
+ * command must not bring a previously read reply back. */
+function finishedReply(session: Session): string | undefined {
+  for (let i = session.blocks.length - 1; i >= 0; i--) {
+    const block = session.blocks[i];
+    if (block.draft || block.internal) continue;
+    if (block.role === "user") break;
+    if (block.role === "assistant" && block.text.trim()) return block.id;
+  }
+  return undefined;
+}
 
 /** Why a decision came too late, naming who made the first one when known. */
 export function settledApproval(session: Session, requestId: number): string {
@@ -160,12 +174,28 @@ export function parseCommand(input: unknown): HostCommand {
       (v.type !== "send" || v.intent !== "build")
     )
       throw new Error("Invalid plan build");
-    return {
-      type: v.type,
+    const prompt = {
       commandId,
       sessionId,
       text: v.text,
       ...(attachments.length ? { attachments } : {}),
+    };
+    if (v.type === "draft") {
+      if (
+        v.intent !== undefined &&
+        v.intent !== "plan" &&
+        v.intent !== "default"
+      )
+        throw new Error("Invalid draft intent");
+      return {
+        ...prompt,
+        type: "draft",
+        ...(v.intent === "plan" ? { intent: "plan" } : {}),
+      };
+    }
+    return {
+      ...prompt,
+      type: "send",
       ...(v.type === "send" && v.intent
         ? { intent: v.intent as "default" | "plan" | "build" }
         : {}),
@@ -358,10 +388,12 @@ export class HostEngine {
       throw new Error(
         "Wait for running host sessions to finish before changing this repository",
       );
+    const { cwd } = this.store.project(projectId);
     this.switchingProjects.add(projectId);
     try {
       return await action();
     } finally {
+      invalidateHostWorktreeCache(cwd);
       this.switchingProjects.delete(projectId);
     }
   }
@@ -392,6 +424,24 @@ export class HostEngine {
     const live = this.live.get(id);
     if (live) live.value = this.store.session(id);
     return summary;
+  }
+
+  /** Idempotent across clients and retries. Do not reorder chats, advance
+   * block revisions or replace a newer reply on a late acknowledgement. */
+  markReplyRead(id: string, replyId: string): boolean {
+    if (!replyId || this.store.session(id).unreadReplyId !== replyId)
+      return false;
+    this.flush(id);
+    const value = this.store.session(id);
+    if (value.unreadReplyId !== replyId) return false;
+    const saved = this.store.save(
+      { ...value, revision: value.revision + 1, unreadReplyId: null },
+      { type: "replyRead" },
+      { incremental: true },
+    );
+    const live = this.live.get(id);
+    if (live) live.value = saved;
+    return true;
   }
 
   private flush(id: string): void {
@@ -499,11 +549,6 @@ export class HostEngine {
     } else if (command.type === "draft" && command.attachments?.length) {
       const current = this.store.session(command.sessionId);
       this.provider(current.session.harness);
-      if (
-        current.status === "running" ||
-        current.session.blocks.some((block) => block.draft)
-      )
-        throw new Error("This session cannot save another draft right now");
       resolvedAttachments = await resolveAttachments(
         this.store,
         command.attachments,
@@ -536,6 +581,17 @@ export class HostEngine {
         this.store,
         command.attachments,
       );
+    }
+
+    // A saved session can outlive its checkout. Check before provider and naming effects.
+    if (command.type === "send" || command.type === "compact") {
+      const { projectId, session } = this.store.session(command.sessionId);
+      const project = this.store.project(projectId);
+      if (
+        (await resolveHostWorktreeAsync(project.cwd, session.cwd)) !==
+        session.cwd
+      )
+        throw new Error("Choose an available worktree of this project");
     }
 
     // Commands apply to the latest state, including batched stream output.
@@ -598,23 +654,13 @@ export class HostEngine {
             },
           };
         } else if (command.type === "draft") {
-          if (
-            value.status === "running" ||
-            value.session.blocks.some((block) => block.draft)
-          )
-            throw new Error("This session cannot save another draft right now");
           const attachments = resolvedAttachments ?? [];
           value = {
             ...value,
             session: {
               ...value.session,
-              title: value.session.blocks.length
-                ? value.session.title
-                : titleFromPrompt(
-                    command.text,
-                    value.session.harness,
-                    attachments,
-                  ),
+              // A draft may stay beside later turns. Only sent text can
+              // become a title shared with the phone.
               blocks: [
                 ...value.session.blocks,
                 {
@@ -623,6 +669,7 @@ export class HostEngine {
                   text: command.text,
                   ...(attachments.length ? { attachments } : {}),
                   draft: true,
+                  ...(command.intent ? { intent: command.intent } : {}),
                 },
               ],
             },
@@ -710,7 +757,7 @@ export class HostEngine {
                   : value.session.title,
               blocks: [
                 ...value.session.blocks
-                  .filter((block) => !block.draft)
+                  .filter((block) => block !== draft)
                   .map((block) =>
                     block === plan
                       ? {
@@ -985,6 +1032,8 @@ export class HostEngine {
         // Keep the session running until the old process has stopped. Otherwise
         // a follow-up can race cleanup and have its newly spawned child killed.
         await provider.stop(session.id);
+        // Commands and some providers report no structured paths.
+        invalidateHostFilePaths(session.cwd);
         this.flush(session.id);
         this.live.delete(session.id);
         const latest = this.store.session(session.id);
@@ -996,14 +1045,20 @@ export class HostEngine {
               : active.cancelled
                 ? "Stopped by you."
                 : error;
-          this.save(
-            this.settled(
-              latest,
-              this.closing || active.persistenceFailed ? "interrupted" : "idle",
-              message,
-            ),
-            { type: "settled", error, cancelled: active.cancelled },
+          const settled = this.settled(
+            latest,
+            this.closing || active.persistenceFailed ? "interrupted" : "idle",
+            message,
           );
+          if (!message && prompt !== null) {
+            const reply = finishedReply(settled.session);
+            if (reply) settled.unreadReplyId = reply;
+          }
+          this.save(settled, {
+            type: "settled",
+            error,
+            cancelled: active.cancelled,
+          });
           if (!this.closing)
             for (const listener of this.settledTurns)
               listener(session.id, {
@@ -1036,6 +1091,14 @@ export class HostEngine {
     const live = this.live.get(id);
     if (!live || live.value.runId !== runId || live.value.status !== "running")
       return;
+    if (
+      (event.type === "tool.started" || event.type === "tool.updated") &&
+      (event.paths?.length ||
+        event.kind === "edit" ||
+        event.kind === "delete" ||
+        event.preview?.kind === "write")
+    )
+      invalidateHostFilePaths(live.value.session.cwd);
     const session = applyHarnessEvent(live.value.session, event);
     if (session === live.value.session) return;
     live.value = { ...live.value, session };

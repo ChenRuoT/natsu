@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -46,13 +47,16 @@ const GITHUB_LIGHT: Record<string, string> = {
   "#d1d5da": "#586069",
 };
 
+/** Syntax colour runs for a single line: [text, index into the palette]. */
+export type HighlightRuns = [string, number][];
+
 /** One row of code: a line of a file, or of a diff. */
 export type CodeRow = {
   /** The line number in the gutter, if it has one. */
   number: number | null;
   text: string;
   /** Its syntax colours as runs of [text, index into the palette]. */
-  runs?: [string, number][];
+  runs?: HighlightRuns;
   /** A diff's +, − or space, beside the number. */
   sign?: string;
   tone?: Tone | null;
@@ -71,9 +75,13 @@ const CHAR_WIDTH = 7.23;
 /** Lines are cut off past this many characters rather than scroll further. */
 const MAX_COLUMNS = 1_000;
 
+const keyExtractor = (_: CodeRow, index: number) => String(index);
+
 type ListProps = {
   rows: CodeRow[];
   palette?: string[];
+  highlightLines?: readonly HighlightRuns[];
+  highlightVersion?: number;
   signs: boolean;
   footer?: ReactElement | null;
 };
@@ -90,18 +98,27 @@ type ListProps = {
 export function CodeView({
   rows,
   palette,
+  highlightLines,
+  highlightVersion,
   wrap,
   resetKey,
   footer,
 }: {
   rows: CodeRow[];
   palette?: string[];
+  /** Optional per-line syntax runs decoupled from `rows` for incremental highlighting. */
+  highlightLines?: readonly HighlightRuns[];
+  /** Monotonic version bumped when `highlightLines` receives new chunks in place. */
+  highlightVersion?: number;
   wrap: boolean;
   /** The sideways scroll goes back to the start when this changes, e.g. another file. */
   resetKey: string;
   footer?: ReactElement | null;
 }) {
-  const signs = rows.some((row) => row.sign !== undefined);
+  const signs = useMemo(
+    () => rows.some((row) => row.sign !== undefined),
+    [rows],
+  );
   const light = useScheme() === "light";
   const shown = useMemo(
     () =>
@@ -111,11 +128,20 @@ export function CodeView({
     [palette, light],
   );
   return wrap ? (
-    <WrappedList rows={rows} palette={shown} signs={signs} footer={footer} />
+    <WrappedList
+      rows={rows}
+      palette={shown}
+      highlightLines={highlightLines}
+      highlightVersion={highlightVersion}
+      signs={signs}
+      footer={footer}
+    />
   ) : (
     <PannedList
       rows={rows}
       palette={shown}
+      highlightLines={highlightLines}
+      highlightVersion={highlightVersion}
       signs={signs}
       footer={footer}
       resetKey={resetKey}
@@ -123,8 +149,34 @@ export function CodeView({
   );
 }
 
-function WrappedList({ rows, palette, signs, footer }: ListProps) {
+function WrappedList({
+  rows,
+  palette,
+  highlightLines,
+  highlightVersion,
+  signs,
+  footer,
+}: ListProps) {
   const styles = useStyles();
+  const extraData = useMemo(
+    () => ({ palette, highlightLines, highlightVersion, signs }),
+    [palette, highlightLines, highlightVersion, signs],
+  );
+  const renderItem = useCallback(
+    ({ item, index }: { item: CodeRow; index: number }) => {
+      const runs = item.runs ?? highlightLines?.[index];
+      const hasRuns = Boolean(runs && runs.length > 0);
+      return (
+        <WrappedLine
+          row={item}
+          runs={hasRuns ? runs : undefined}
+          palette={hasRuns ? palette : undefined}
+          signs={signs}
+        />
+      );
+    },
+    [highlightLines, palette, signs],
+  );
   return (
     <FlatList
       style={styles.list}
@@ -135,10 +187,9 @@ function WrappedList({ rows, palette, signs, footer }: ListProps) {
       // As the unwrapped view, which can't bounce.
       bounces={false}
       data={rows}
-      keyExtractor={(_, index) => String(index)}
-      renderItem={({ item }) => (
-        <WrappedLine row={item} palette={palette} signs={signs} />
-      )}
+      extraData={extraData}
+      keyExtractor={keyExtractor}
+      renderItem={renderItem}
       initialNumToRender={60}
       maxToRenderPerBatch={60}
       windowSize={12}
@@ -151,6 +202,8 @@ function WrappedList({ rows, palette, signs, footer }: ListProps) {
 function PannedList({
   rows,
   palette,
+  highlightLines,
+  highlightVersion,
   signs,
   footer,
   resetKey,
@@ -183,11 +236,36 @@ function PannedList({
       out.push(out[out.length - 1] + (row.hunk ? HUNK_HEIGHT : ROW_HEIGHT));
     return out;
   }, [rows]);
-  const layout = (_: unknown, index: number) => ({
-    length: offsets[index + 1] - offsets[index],
-    offset: offsets[index],
-    index,
-  });
+  const layout = useCallback(
+    (_: unknown, index: number) => ({
+      length: offsets[index + 1] - offsets[index],
+      offset: offsets[index],
+      index,
+    }),
+    [offsets],
+  );
+  const codeExtraData = useMemo(
+    () => ({ palette, highlightLines, highlightVersion }),
+    [palette, highlightLines, highlightVersion],
+  );
+  const renderGutterItem = useCallback(
+    ({ item }: { item: CodeRow }) => <GutterCell row={item} signs={signs} />,
+    [signs],
+  );
+  const renderCodeItem = useCallback(
+    ({ item, index }: { item: CodeRow; index: number }) => {
+      const runs = item.runs ?? highlightLines?.[index];
+      const hasRuns = Boolean(runs && runs.length > 0);
+      return (
+        <CodeCell
+          row={item}
+          runs={hasRuns ? runs : undefined}
+          palette={hasRuns ? palette : undefined}
+        />
+      );
+    },
+    [highlightLines, palette],
+  );
 
   // Either column scrolls down, and the other follows on the UI thread, frame
   // for frame. The one last touched leads, so the two never chase each other.
@@ -229,7 +307,7 @@ function PannedList({
     bounces: false,
     scrollIndicatorInsets: { top: headerHeight, bottom },
     data: rows,
-    keyExtractor: (_: CodeRow, index: number) => String(index),
+    keyExtractor,
     getItemLayout: layout,
     initialNumToRender: 60,
     maxToRenderPerBatch: 60,
@@ -255,7 +333,7 @@ function PannedList({
         showsVerticalScrollIndicator={false}
         onScroll={onGutterScroll}
         scrollEventThrottle={16}
-        renderItem={({ item }) => <GutterCell row={item} signs={signs} />}
+        renderItem={renderGutterItem}
         // The same height as the code's footer, so both lists end together.
         ListFooterComponent={
           footer ? <View style={styles.hidden}>{footer}</View> : null
@@ -278,9 +356,10 @@ function PannedList({
           {...shared}
           ref={code}
           style={{ width: codeWidth, height }}
+          extraData={codeExtraData}
           onScroll={onCodeScroll}
           scrollEventThrottle={16}
-          renderItem={({ item }) => <CodeCell row={item} palette={palette} />}
+          renderItem={renderCodeItem}
           ListFooterComponent={footer}
         />
       </ScrollView>
@@ -320,9 +399,11 @@ const GutterCell = memo(function GutterCell({
 
 const CodeCell = memo(function CodeCell({
   row,
+  runs,
   palette,
 }: {
   row: CodeRow;
+  runs?: HighlightRuns;
   palette?: string[];
 }) {
   const styles = useStyles();
@@ -338,7 +419,7 @@ const CodeCell = memo(function CodeCell({
   return (
     <View style={[styles.line, row.tone && { backgroundColor: row.tone.row }]}>
       <Text style={[styles.code, row.dim && styles.dim]} numberOfLines={1}>
-        <Runs row={row} palette={palette} />
+        <Runs row={row} runs={runs} palette={palette} />
       </Text>
     </View>
   );
@@ -346,10 +427,12 @@ const CodeCell = memo(function CodeCell({
 
 const WrappedLine = memo(function WrappedLine({
   row,
+  runs,
   palette,
   signs,
 }: {
   row: CodeRow;
+  runs?: HighlightRuns;
   palette?: string[];
   signs: boolean;
 }) {
@@ -377,19 +460,28 @@ const WrappedLine = memo(function WrappedLine({
         ) : null}
       </View>
       <Text style={[styles.code, styles.wrappedCode, row.dim && styles.dim]}>
-        <Runs row={row} palette={palette} />
+        <Runs row={row} runs={runs} palette={palette} />
       </Text>
     </View>
   );
 });
 
 /** A line's text in its syntax colours, or plain without them. */
-function Runs({ row, palette }: { row: CodeRow; palette?: string[] }) {
-  if (!row.runs || !palette || row.runs.length === 0)
+function Runs({
+  row,
+  runs,
+  palette,
+}: {
+  row: CodeRow;
+  runs?: HighlightRuns;
+  palette?: string[];
+}) {
+  const resolved = runs ?? row.runs;
+  if (!resolved || !palette || resolved.length === 0)
     return <>{row.text || " "}</>;
   return (
     <>
-      {row.runs.map(([text, color], index) => (
+      {resolved.map(([text, color], index) => (
         <Text
           key={index}
           style={palette[color] ? { color: palette[color] } : undefined}
@@ -428,6 +520,7 @@ const useStyles = themedStyles((colors) => ({
   },
   line: {
     flexDirection: "row",
+    // allow-fixed-height: fixed row height required for horizontal-scroll code FlatList layout
     height: ROW_HEIGHT,
   },
   wrappedLine: {
@@ -470,6 +563,7 @@ const useStyles = themedStyles((colors) => ({
     opacity: 0.7,
   },
   hunk: {
+    // allow-fixed-height: fixed hunk height required for code FlatList layout
     height: HUNK_HEIGHT,
     justifyContent: "center",
     paddingHorizontal: 12,

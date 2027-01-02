@@ -280,6 +280,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "audio cue chime mute volume",
     ),
     (
+        "reminder-sound",
+        Section::General,
+        "Reminder sound",
+        "reminder alert audio cue chime mute",
+    ),
+    (
         "notifications",
         Section::General,
         "Notifications",
@@ -368,6 +374,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         Section::Appearance,
         "Accent color",
         "highlight bubble send button tint",
+    ),
+    (
+        "window-title",
+        Section::Appearance,
+        "System window title",
+        "privacy switcher project session mono 窗口标题 隐私 项目 会话",
     ),
     (
         "language",

@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -42,21 +43,30 @@ vi.mock("node:child_process", async (importOriginal) => {
       },
     },
   );
-  return { ...actual, execFile };
+  const spawn = (...args: Parameters<typeof actual.spawn>) => {
+    record(args[0], args[1]);
+    return actual.spawn(...args);
+  };
+  return { ...actual, execFile, spawn };
 });
 
 import {
   chunkGitPaths,
   createHostPath,
   hostFileDiff,
+  hostFileDiffsBatch,
   hostGitAction,
   hostGitAheadCount,
   hostGitBranch,
   hostGitDiffStats,
   hostGitIndex,
   hostGitRemoteDefaultBranch,
+  hostGitSyncStatus,
   hostGitWorkingTreeFiles,
+  indexHostFiles,
+  invalidateHostFilePaths,
   listHostFiles,
+  MAX_DIFF_BATCH_FILES,
   readHostFile,
   searchHostContent,
   searchHostFiles,
@@ -78,6 +88,7 @@ async function countGitCalls<T>(
 
 const roots: string[] = [];
 afterEach(() => {
+  invalidateHostFilePaths();
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
@@ -594,6 +605,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
 
   const plainTree = await countGitCalls(() => hostGitWorkingTreeFiles(plain));
   expect(plainTree.result).toEqual({
+    repository: false,
     branch: null,
     files: [],
     additions: 0,
@@ -628,6 +640,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
 
   const unbornTree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
   expect(unbornTree.result).toEqual({
+    repository: true,
     branch: unbornIndex.branch,
     files: unbornIndex.files,
     additions: unbornIndex.additions,
@@ -658,6 +671,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
 
   const tree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
   expect(tree.result).toEqual({
+    repository: true,
     branch: fullIndex.branch,
     files: fullIndex.files,
     additions: fullIndex.additions,
@@ -678,6 +692,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
   expect(detachedBranch.calls).toHaveLength(1);
   const detachedTree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
   expect(detachedTree.result.branch).toBeNull();
+  expect(detachedTree.result.repository).toBe(true);
   expect(detachedTree.calls).toHaveLength(4);
 });
 
@@ -746,4 +761,463 @@ it("resolves remote and defaultBranch for origin/HEAD, origin/main, origin/maste
     defaultBranch: "main",
   });
   expect(mainFallback.calls).toHaveLength(3);
+});
+
+it("batches working-tree diffs with constant git subprocesses, parity, error isolation, and byte-budget slicing", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-batch-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
+  git("config", "core.quotePath", "true");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+
+  // Seed 32 tracked files plus special-case files.
+  for (let i = 0; i < 32; i++) {
+    writeFileSync(
+      join(root, `f_${String(i).padStart(2, "0")}.txt`),
+      `base ${i}\n`,
+    );
+  }
+  writeFileSync(join(root, "my file.txt"), "space v0\n");
+  writeFileSync(join(root, "file missing"), "literal missing v0\n");
+  writeFileSync(join(root, "unchanged.txt"), "same\n");
+  writeFileSync(join(root, "deleted_wt.txt"), "gone wt\n");
+  writeFileSync(join(root, "deleted_staged.txt"), "gone staged\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+
+  // 16 staged modifications, 16 unstaged modifications.
+  for (let i = 0; i < 16; i++) {
+    const name = `f_${String(i).padStart(2, "0")}.txt`;
+    writeFileSync(join(root, name), `staged ${i}\n`);
+    git("add", name);
+  }
+  for (let i = 16; i < 32; i++) {
+    const name = `f_${String(i).padStart(2, "0")}.txt`;
+    writeFileSync(join(root, name), `unstaged ${i}\n`);
+  }
+  writeFileSync(join(root, "my file.txt"), "space v1\n");
+  writeFileSync(join(root, "file missing"), "literal missing v1\n");
+  rmSync(join(root, "deleted_wt.txt"));
+  git("rm", "-q", "deleted_staged.txt");
+  writeFileSync(join(root, "untracked.txt"), "fresh\n");
+  writeFileSync(join(root, "bin.dat"), Buffer.from([0x61, 0x00, 0x62]));
+  const oversized = Buffer.alloc(1024 * 1024 + 64, 0x78);
+  writeFileSync(join(root, "huge_wt.txt"), oversized);
+  writeFileSync(join(root, "huge_staged.txt"), oversized);
+  git("add", "huge_staged.txt");
+
+  // 1. 32-file batch uses constant 2 git subprocesses (status + cat-file --batch).
+  const batch32 = Array.from({ length: 32 }, (_, i) => ({
+    relative: `f_${String(i).padStart(2, "0")}.txt`,
+    staged: i < 16,
+    untracked: false,
+  }));
+  const run32 = await countGitCalls(() => hostFileDiffsBatch(root, batch32));
+  expect(run32.result.nextOffset).toBeNull();
+  expect(run32.result.items).toHaveLength(32);
+  expect(run32.calls).toHaveLength(2);
+  expect(run32.calls.some((args) => args.includes("status"))).toBe(true);
+  expect(
+    run32.calls.some(
+      (args) => args.includes("cat-file") && args.includes("--batch"),
+    ),
+  ).toBe(true);
+  for (let i = 0; i < 32; i++) {
+    const item = run32.result.items[i];
+    expect(item.ok).toBe(true);
+    if (item.ok) {
+      const single = await hostFileDiff(
+        root,
+        batch32[i].relative,
+        batch32[i].staged,
+      );
+      expect(item.diff).toEqual(single);
+    }
+  }
+
+  // 2. All-untracked batch skips cat-file completely (only 1 git subprocess).
+  const untrackedRun = await countGitCalls(() =>
+    hostFileDiffsBatch(root, [
+      { relative: "untracked.txt", staged: false, untracked: true },
+    ]),
+  );
+  expect(untrackedRun.calls).toHaveLength(1);
+  expect(untrackedRun.result.items).toEqual([
+    {
+      ok: true,
+      diff: {
+        path: "untracked.txt",
+        relative: "untracked.txt",
+        status: "untracked",
+        original: "",
+        current: "fresh\n",
+        binary: false,
+        tooLarge: false,
+      },
+    },
+  ]);
+
+  // 3. Mixed edge cases: special paths, deleted, binary, tooLarge, invalid path, unchanged file.
+  const mixedReqs = [
+    { relative: "my file.txt", staged: false, untracked: false },
+    { relative: "file missing", staged: false, untracked: false },
+    { relative: "deleted_wt.txt", staged: false, untracked: false },
+    { relative: "deleted_staged.txt", staged: true, untracked: false },
+    { relative: "bin.dat", staged: false, untracked: true },
+    { relative: "huge_wt.txt", staged: false, untracked: true },
+    { relative: "huge_staged.txt", staged: true, untracked: false },
+    { relative: "../escape.txt", staged: false, untracked: false },
+    { relative: ".git/config", staged: false, untracked: false },
+    { relative: "unchanged.txt", staged: false, untracked: false },
+  ];
+  const mixed = await hostFileDiffsBatch(root, mixedReqs);
+  expect(mixed.nextOffset).toBeNull();
+  expect(mixed.items).toHaveLength(mixedReqs.length);
+  expect(mixed.items[0]).toEqual({
+    ok: true,
+    diff: await hostFileDiff(root, "my file.txt", false),
+  });
+  expect(mixed.items[1]).toEqual({
+    ok: true,
+    diff: await hostFileDiff(root, "file missing", false),
+  });
+  expect(mixed.items[2]).toEqual({
+    ok: true,
+    diff: await hostFileDiff(root, "deleted_wt.txt", false),
+  });
+  expect(mixed.items[3]).toEqual({
+    ok: true,
+    diff: await hostFileDiff(root, "deleted_staged.txt", true),
+  });
+  expect(mixed.items[4]).toMatchObject({
+    ok: true,
+    diff: { relative: "bin.dat", binary: true, original: "", current: "" },
+  });
+  expect(mixed.items[5]).toMatchObject({
+    ok: true,
+    diff: {
+      relative: "huge_wt.txt",
+      tooLarge: true,
+      original: "",
+      current: "",
+    },
+  });
+  expect(mixed.items[6]).toMatchObject({
+    ok: true,
+    diff: {
+      relative: "huge_staged.txt",
+      tooLarge: true,
+      original: "",
+      current: "",
+    },
+  });
+  expect(mixed.items[7]).toEqual({
+    ok: false,
+    error: "Path is outside the workspace",
+  });
+  expect(mixed.items[8]).toEqual({
+    ok: false,
+    error: "Path is outside the workspace",
+  });
+  expect(mixed.items[9]).toEqual({
+    ok: false,
+    error: "File has no uncommitted changes",
+  });
+
+  // 4. Byte-budget slicing & continuation reassembles all 32 items in exact order.
+  const reassembled = [];
+  let cursor = 0;
+  let slices = 0;
+  while (cursor < batch32.length) {
+    const part = await hostFileDiffsBatch(root, batch32.slice(cursor), {
+      maxResponseBytes: 1200,
+    });
+    expect(part.items.length).toBeGreaterThan(0);
+    reassembled.push(...part.items);
+    slices++;
+    if (part.nextOffset === null) {
+      cursor = batch32.length;
+    } else {
+      expect(part.nextOffset).toBe(part.items.length);
+      cursor += part.nextOffset;
+    }
+  }
+  expect(slices).toBeGreaterThan(1);
+  expect(reassembled).toEqual(run32.result.items);
+
+  // 5. Server hard cap rejects batches above MAX_DIFF_BATCH_FILES.
+  const tooMany = Array.from({ length: MAX_DIFF_BATCH_FILES + 1 }, () => ({
+    relative: "f_00.txt",
+    staged: true,
+  }));
+  await expect(hostFileDiffsBatch(root, tooMany)).rejects.toThrow(
+    `Too many files in one request (at most ${MAX_DIFF_BATCH_FILES})`,
+  );
+});
+
+it("caches hostFilePaths across repeated and concurrent queries and invalidates on mutations and .git/index updates", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-file-paths-cache-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  git("init", "-q");
+  git("config", "user.name", "Cache Test");
+  git("config", "user.email", "cache@example.test");
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "alpha.ts"), "export const a = 1;\n");
+  writeFileSync(join(root, "src", "beta.ts"), "export const b = 2;\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+
+  // 10 consecutive searches / index calls only spawn 1 pair of git subprocesses (rev-parse + ls-files).
+  const sequential = await countGitCalls(async () => {
+    const results: string[][] = [];
+    for (let i = 0; i < 10; i++) {
+      results.push(await indexHostFiles(root));
+    }
+    return results;
+  });
+  expect(sequential.calls).toHaveLength(2);
+  expect(sequential.result[0]).toEqual(["src/alpha.ts", "src/beta.ts"]);
+  expect(sequential.result[9]).toEqual(["src/alpha.ts", "src/beta.ts"]);
+
+  // Mutating the array returned by indexHostFiles does not pollute the cache.
+  sequential.result[0].push("mutated.ts");
+  expect(await indexHostFiles(root)).toEqual(["src/alpha.ts", "src/beta.ts"]);
+
+  // Concurrent requests after invalidation share a single git enumeration pair.
+  invalidateHostFilePaths(root);
+  const concurrent = await countGitCalls(() =>
+    Promise.all([
+      indexHostFiles(root),
+      searchHostFiles(root, "alpha"),
+      searchHostFiles(root, "beta"),
+      indexHostFiles(root),
+    ]),
+  );
+  expect(concurrent.calls).toHaveLength(2);
+  expect(concurrent.result[0]).toEqual(["src/alpha.ts", "src/beta.ts"]);
+  expect(concurrent.result[1].map((entry) => entry.path)).toEqual([
+    "src/alpha.ts",
+  ]);
+  expect(concurrent.result[2].map((entry) => entry.path)).toEqual([
+    "src/beta.ts",
+  ]);
+
+  // createHostPath invalidates the cache so the newly created file is immediately searchable.
+  await createHostPath(root, "src", "gamma.ts", false);
+  expect(
+    (await searchHostFiles(root, "gamma")).map((entry) => entry.path),
+  ).toEqual(["src/gamma.ts"]);
+
+  // hostGitAction("discard") removes the untracked file and invalidates the cache immediately.
+  await hostGitAction(root, "discard", "src/gamma.ts");
+  expect(await searchHostFiles(root, "gamma")).toEqual([]);
+
+  // External .git/index change (git add) is detected automatically without manual invalidation.
+  writeFileSync(join(root, "src", "delta.ts"), "export const d = 4;\n");
+  git("add", "src/delta.ts");
+  expect(
+    (await searchHostFiles(root, "delta")).map((entry) => entry.path),
+  ).toEqual(["src/delta.ts"]);
+
+  // Worktree `.git` file pointer also detects external .git/index changes automatically.
+  const wtParent = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-file-paths-wt-")),
+  );
+  roots.push(wtParent);
+  const wtDir = join(wtParent, "wt");
+  git("worktree", "add", "-q", "-b", "wt-cache-test", wtDir);
+  expect(await indexHostFiles(wtDir)).toEqual(["src/alpha.ts", "src/beta.ts"]);
+  writeFileSync(join(wtDir, "src", "epsilon.ts"), "export const e = 5;\n");
+  execFileSync("git", ["add", "src/epsilon.ts"], { cwd: wtDir });
+  expect(
+    (await searchHostFiles(wtDir, "epsilon")).map((entry) => entry.path),
+  ).toEqual(["src/epsilon.ts"]);
+});
+
+it("runs hostGitSyncStatus in <= 4 git subprocesses with 0 untracked file reads and matches hostGitIndex", async () => {
+  // Non-Git directory: 1 git call.
+  const plain = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-sync-plain-")),
+  );
+  roots.push(plain);
+  writeFileSync(join(plain, "note.txt"), "hello\n");
+  const plainSync = await countGitCalls(() => hostGitSyncStatus(plain));
+  expect(plainSync.result).toEqual({
+    branch: null,
+    files: 0,
+    remote: null,
+    upstream: null,
+    defaultBranch: null,
+    ahead: 0,
+    behind: 0,
+    aheadOfDefault: 0,
+  });
+  expect(plainSync.calls).toHaveLength(1);
+
+  // Git repo with bare origin remote.
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-sync-repo-")),
+  );
+  const remote = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-sync-remote-")),
+  );
+  roots.push(root, remote);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
+  git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+
+  // Unborn HEAD with untracked file.
+  writeFileSync(join(root, "unborn.ts"), "line1\nline2\n");
+  const unbornIndex = await hostGitIndex(root);
+  const unbornSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(unbornSync.result).toEqual({
+    branch: unbornIndex.branch,
+    files: unbornIndex.files.length,
+    remote: unbornIndex.remote,
+    upstream: unbornIndex.upstream,
+    defaultBranch: unbornIndex.defaultBranch,
+    ahead: unbornIndex.ahead,
+    behind: unbornIndex.behind,
+    aheadOfDefault: unbornIndex.aheadOfDefault,
+  });
+  expect(unbornSync.calls.length).toBeLessThanOrEqual(4);
+
+  // Initial commit + push main + origin/HEAD.
+  writeFileSync(join(root, "a.ts"), "one\ntwo\n");
+  writeFileSync(join(root, "b.ts"), "keep\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+  git("remote", "add", "origin", remote);
+  git("push", "-qu", "origin", "main");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+
+  // On default branch with upstream == origin/main: 3 git calls.
+  writeFileSync(join(root, "a.ts"), "one\nchanged\n");
+  writeFileSync(join(root, "untracked.ts"), "u1\nu2\n");
+  git("mv", "b.ts", "b-renamed.ts");
+  const mainIndex = await countGitCalls(() => hostGitIndex(root));
+  const mainSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(mainSync.result).toEqual({
+    branch: mainIndex.result.branch,
+    files: mainIndex.result.files.length,
+    remote: mainIndex.result.remote,
+    upstream: mainIndex.result.upstream,
+    defaultBranch: mainIndex.result.defaultBranch,
+    ahead: mainIndex.result.ahead,
+    behind: mainIndex.result.behind,
+    aheadOfDefault: mainIndex.result.aheadOfDefault,
+  });
+  expect(mainSync.result.files).toBe(3);
+  expect(mainIndex.calls.length).toBeGreaterThanOrEqual(10);
+  expect(mainSync.calls.length).toBeLessThanOrEqual(3);
+
+  // Feature branch without upstream, 2 commits ahead of origin/main: 4 git calls.
+  git("checkout", "-qb", "feat/light");
+  git("add", "-A");
+  git("commit", "-qm", "feat 1");
+  writeFileSync(join(root, "feat2.ts"), "f2\n");
+  git("add", "feat2.ts");
+  git("commit", "-qm", "feat 2");
+  writeFileSync(join(root, "dirty-untracked.ts"), "secret-untracked\n");
+
+  const featNoUpstreamIndex = await countGitCalls(() => hostGitIndex(root));
+  const featNoUpstreamSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(featNoUpstreamSync.result).toEqual({
+    branch: featNoUpstreamIndex.result.branch,
+    files: featNoUpstreamIndex.result.files.length,
+    remote: featNoUpstreamIndex.result.remote,
+    upstream: featNoUpstreamIndex.result.upstream,
+    defaultBranch: featNoUpstreamIndex.result.defaultBranch,
+    ahead: featNoUpstreamIndex.result.ahead,
+    behind: featNoUpstreamIndex.result.behind,
+    aheadOfDefault: featNoUpstreamIndex.result.aheadOfDefault,
+  });
+  expect(featNoUpstreamSync.result).toMatchObject({
+    branch: "feat/light",
+    files: 1,
+    remote: "origin",
+    upstream: null,
+    defaultBranch: "main",
+    ahead: 2,
+    behind: 0,
+    aheadOfDefault: 2,
+  });
+  expect(featNoUpstreamIndex.calls.length).toBeGreaterThanOrEqual(11);
+  expect(featNoUpstreamSync.calls.length).toBeLessThanOrEqual(4);
+
+  // Push feature branch so upstream is origin/feat/light (ahead=0, aheadOfDefault=2): 4 git calls.
+  git("push", "-qu", "origin", "feat/light");
+  const featUpstreamIndex = await countGitCalls(() => hostGitIndex(root));
+  const featUpstreamSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(featUpstreamSync.result).toEqual({
+    branch: featUpstreamIndex.result.branch,
+    files: featUpstreamIndex.result.files.length,
+    remote: featUpstreamIndex.result.remote,
+    upstream: featUpstreamIndex.result.upstream,
+    defaultBranch: featUpstreamIndex.result.defaultBranch,
+    ahead: featUpstreamIndex.result.ahead,
+    behind: featUpstreamIndex.result.behind,
+    aheadOfDefault: featUpstreamIndex.result.aheadOfDefault,
+  });
+  expect(featUpstreamSync.result).toMatchObject({
+    branch: "feat/light",
+    upstream: "origin/feat/light",
+    ahead: 0,
+    behind: 0,
+    aheadOfDefault: 2,
+  });
+  expect(featUpstreamSync.calls.length).toBeLessThanOrEqual(4);
+
+  // Detached HEAD: <= 4 git calls.
+  git("checkout", "-q", "--detach", "HEAD");
+  const detachedIndex = await hostGitIndex(root);
+  const detachedSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(detachedSync.result).toEqual({
+    branch: detachedIndex.branch,
+    files: detachedIndex.files.length,
+    remote: detachedIndex.remote,
+    upstream: detachedIndex.upstream,
+    defaultBranch: detachedIndex.defaultBranch,
+    ahead: detachedIndex.ahead,
+    behind: detachedIndex.behind,
+    aheadOfDefault: detachedIndex.aheadOfDefault,
+  });
+  expect(detachedSync.calls.length).toBeLessThanOrEqual(4);
+});
+
+it("sees external untracked changes after two seconds or immediately on a tree refresh", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-external-")),
+  );
+  roots.push(root);
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    expect(await indexHostFiles(root)).toEqual([]);
+    writeFileSync(join(root, "external.ts"), "");
+    clock.mockReturnValue(2999);
+    expect(await indexHostFiles(root)).toEqual([]);
+    clock.mockReturnValue(3000);
+    expect(await indexHostFiles(root)).toEqual(["external.ts"]);
+    renameSync(join(root, "external.ts"), join(root, "renamed.ts"));
+    expect(
+      (await searchHostFiles(root, "renamed", true)).map((f) => f.path),
+    ).toEqual(["renamed.ts"]);
+    rmSync(join(root, "renamed.ts"));
+    await listHostFiles(root, "");
+    expect(await indexHostFiles(root)).toEqual([]);
+  } finally {
+    clock.mockRestore();
+  }
 });

@@ -663,6 +663,17 @@ test("native-release.yml wires release_mode, isolates dry_run concurrency, and u
     "node scripts/native-release.mjs native-dist",
   );
   assert.notEqual(resolveIdx, -1, "publish must resolve release notes");
+  // gh rejects --slurp with --jq. Let jq collect the pages and propagate
+  // gh failures even if a partial response is valid JSON.
+  const lookup = publishJob.slice(
+    publishJob.indexOf("- name: Resolve and validate release notes"),
+    resolveIdx,
+  );
+  assert.match(lookup, /set -euo pipefail/);
+  assert.match(
+    lookup.replace(/\\\n\s*/g, ""),
+    /gh api --paginate "repos\/\$GITHUB_REPOSITORY\/releases\?per_page=100" \| jq -s /,
+  );
   assert.notEqual(signIdx, -1, "publish must sign native manifest");
   assert.ok(
     resolveIdx < signIdx,

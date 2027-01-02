@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type RefObject, type ReactNode } from "react";
 import {
   Modal,
   Pressable,
@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useT } from "@/i18n/i18n";
+import { useLocale, useT } from "@/i18n/i18n";
 
 import { Icon, type IconName } from "./Icon";
 import { themedStyles, useColors } from "./theme";
@@ -32,6 +32,7 @@ export type MenuAction = {
  */
 export function ChoiceMenu({
   label,
+  triggerRef,
   title = label,
   children,
   actions,
@@ -39,6 +40,7 @@ export function ChoiceMenu({
   disabled,
   style,
 }: {
+  triggerRef?: RefObject<View | null>;
   /** The button's accessibility label, and the sheet's title unless given one. */
   label: string;
   title?: string;
@@ -51,11 +53,13 @@ export function ChoiceMenu({
   const [open, setOpen] = useState(false);
   const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const locale = useLocale();
   const t = useT();
   const groups = sections.filter((group) => group.length > 0);
   return (
     <>
       <Pressable
+        ref={triggerRef}
         accessibilityRole="button"
         accessibilityLabel={label}
         disabled={disabled}
@@ -71,7 +75,7 @@ export function ChoiceMenu({
         statusBarTranslucent
         onRequestClose={() => setOpen(false)}
       >
-        <View style={styles.overlay}>
+        <View style={styles.overlay} accessibilityLanguage={locale}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("app.choiceMenu.closeMenu")}
@@ -163,7 +167,7 @@ const useStyles = themedStyles((colors) => ({
     marginTop: 8,
   },
   header: {
-    height: 56,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
