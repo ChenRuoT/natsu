@@ -264,6 +264,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Next run —", "下次运行 —"),
     ("Scheduled · {trigger}", "定时 · {trigger}"),
     ("Next run {date} {zone}", "下次运行 {date} {zone}"),
+    ("Next: {date}", "下次：{date}"),
     ("Schedule: {prefix}", "时间安排：{prefix}"),
     ("Open {name}", "打开 {name}"),
     ("Popular", "热门"),

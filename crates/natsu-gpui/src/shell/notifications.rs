@@ -61,6 +61,15 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn is_responding(&self, id: i64) -> bool {
+        self.responding.contains(&id)
+    }
+
+    #[cfg(test)]
+    pub(super) fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
     pub(super) fn new(workspace: &Workspace, store: Database, cx: &mut Context<Shell>) -> Self {
         Self {
             region: AnchorSlot::default(),
@@ -112,6 +121,17 @@ fn input_category(kind: approvals::InputKind) -> &'static str {
         approvals::InputKind::Approval => "agentApproval",
         approvals::InputKind::Question => "agentQuestion",
     }
+}
+
+fn should_deliver_mono_finished(event: &crate::monos::NotificationFinished) -> Option<Outcome> {
+    let outcome = event.outcome?;
+    if event.summary.archived {
+        return None;
+    }
+    if event.habit && outcome != Outcome::Failed {
+        return None;
+    }
+    Some(outcome)
 }
 
 /// The title, body and in-app sound of the notice for an ended turn.
@@ -373,10 +393,7 @@ impl Shell {
             self.observations.push(cx.subscribe(
                 &monos,
                 |this, _, event: &crate::monos::NotificationFinished, cx| {
-                    if let Some(outcome) = event.outcome
-                        && !event.habit
-                        && !event.summary.archived
-                    {
+                    if let Some(outcome) = should_deliver_mono_finished(event) {
                         this.deliver_turn_notice(&event.summary, outcome, &event.body, cx);
                     }
                 },
@@ -743,6 +760,41 @@ impl Shell {
             cue,
             cx,
         );
+    }
+
+    pub(super) fn deliver_automation_failure_notice(
+        &mut self,
+        automation_id: &str,
+        automation_name: &str,
+        cwd: &str,
+        error: &str,
+    ) {
+        let now = natsu_core::time::now_ms();
+        let prefs = &self.workspace.preferences;
+        if !prefs.allows_project_notification(cwd, "agentFinished", Some(now), now) {
+            return;
+        }
+        if !delivery::should_notify(
+            prefs.notifications,
+            self.notification_state.permission,
+            self.window_active,
+            true,
+        ) {
+            return;
+        }
+        self.notification_state.sequence = self.notification_state.sequence.wrapping_add(1);
+        let title = if automation_name.trim().is_empty() {
+            tr("Automation run failed").into()
+        } else {
+            tr_fmt("Failed: {title}", &[("title", &automation_name)])
+        };
+        let notice = platform::Notification {
+            tag: format!("natsu-automation-failure:{automation_id}"),
+            subtitle: title,
+            body: delivery::clip_body(error),
+            sound: self.notice_sound_allowed("agentFinished", now),
+        };
+        let _ = platform::show(notice);
     }
 
     fn deliver_session_notice(
@@ -2442,6 +2494,53 @@ mod whats_new_tests {
                     crate::sound::take_played(),
                     vec![crate::sound::Cue::Finished]
                 );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn mono_habit_failure_notifies_while_success_and_archived_stay_silent(cx: &mut TestAppContext) {
+        let (window, id, _) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, _| {
+                let mut summary = shell.session_summaries[&id].clone();
+                summary.archived = false;
+
+                let failed_habit = crate::monos::NotificationFinished {
+                    summary: summary.clone(),
+                    body: "CLI signed out".into(),
+                    habit: true,
+                    outcome: Some(Outcome::Failed),
+                };
+                assert_eq!(
+                    should_deliver_mono_finished(&failed_habit),
+                    Some(Outcome::Failed)
+                );
+
+                let quiet_habit = crate::monos::NotificationFinished {
+                    summary: summary.clone(),
+                    body: String::new(),
+                    habit: true,
+                    outcome: Some(Outcome::Done),
+                };
+                assert_eq!(should_deliver_mono_finished(&quiet_habit), None);
+
+                let stopped_habit = crate::monos::NotificationFinished {
+                    summary: summary.clone(),
+                    body: String::new(),
+                    habit: true,
+                    outcome: None,
+                };
+                assert_eq!(should_deliver_mono_finished(&stopped_habit), None);
+
+                summary.archived = true;
+                let archived_failed_habit = crate::monos::NotificationFinished {
+                    summary,
+                    body: "CLI signed out".into(),
+                    habit: true,
+                    outcome: Some(Outcome::Failed),
+                };
+                assert_eq!(should_deliver_mono_finished(&archived_failed_habit), None);
             })
             .unwrap();
     }

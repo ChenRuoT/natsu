@@ -1733,21 +1733,29 @@ impl Monos {
         }
         let run = self.running.remove(&session).unwrap();
         self.active_run = None;
-        let completion = {
-            let view = run.view.read(cx);
-            NotificationFinished {
-                summary: view.summary.clone(),
-                body: view.notification_reply_body(cx),
-                habit: true,
-                outcome: view.turn_outcome(cx),
-            }
-        };
-        cx.emit(completion);
         let (mut ok, mut text) = run.view.read(cx).external_outcome(cx);
-        if let Some(error) = run.failure {
+        let scheduler_failure = run.failure;
+        if let Some(error) = scheduler_failure.clone() {
             ok = false;
             text = error;
         }
+        let completion = {
+            let view = run.view.read(cx);
+            let (outcome, body) = habit_completion_outcome(
+                ok,
+                &text,
+                scheduler_failure.as_deref(),
+                view.turn_outcome(cx),
+                view.notification_reply_body(cx),
+            );
+            NotificationFinished {
+                summary: view.summary.clone(),
+                body,
+                habit: true,
+                outcome,
+            }
+        };
+        cx.emit(completion);
         let report = ok
             .then(|| {
                 habits::report(&natsu_core::response::final_prose(
@@ -1842,6 +1850,30 @@ impl Monos {
         }
         self.changed(cx);
     }
+}
+
+fn habit_completion_outcome(
+    ok: bool,
+    text: &str,
+    scheduler_failure: Option<&str>,
+    turn_outcome: Option<crate::session_mark::Outcome>,
+    reply_body: String,
+) -> (Option<crate::session_mark::Outcome>, String) {
+    if let Some(error) = scheduler_failure {
+        return (
+            Some(crate::session_mark::Outcome::Failed),
+            error.to_string(),
+        );
+    }
+    if !ok && turn_outcome.is_some() {
+        let body = if reply_body.trim().is_empty() {
+            text.to_string()
+        } else {
+            reply_body
+        };
+        return (Some(crate::session_mark::Outcome::Failed), body);
+    }
+    (turn_outcome, reply_body)
 }
 
 #[cfg(test)]
@@ -2002,5 +2034,53 @@ mod tests {
         );
         assert_eq!(duration(72_000), "1m 12s");
         assert_eq!(duration(60_000), "1m");
+    }
+
+    #[test]
+    fn habit_completion_outcome_merges_scheduler_failure_and_preserves_cancel() {
+        use crate::session_mark::Outcome;
+
+        // Scheduler-level failure overrides turn outcome and carries its error text.
+        assert_eq!(
+            habit_completion_outcome(
+                false,
+                "timed out",
+                Some("Habit timed out"),
+                Some(Outcome::Done),
+                "stale reply".into(),
+            ),
+            (Some(Outcome::Failed), "Habit timed out".into())
+        );
+        assert_eq!(
+            habit_completion_outcome(
+                false,
+                "not signed in",
+                Some("not signed in"),
+                None,
+                String::new(),
+            ),
+            (Some(Outcome::Failed), "not signed in".into())
+        );
+        // Provider-level failure falls back to external outcome text when reply body is empty.
+        assert_eq!(
+            habit_completion_outcome(
+                false,
+                "Quota exceeded",
+                None,
+                Some(Outcome::Failed),
+                String::new(),
+            ),
+            (Some(Outcome::Failed), "Quota exceeded".into())
+        );
+        // Manually cancelled/stopped turn stays None when there is no scheduler failure.
+        assert_eq!(
+            habit_completion_outcome(false, "Stopped", None, None, String::new()),
+            (None, String::new())
+        );
+        // Successful habit keeps Done outcome.
+        assert_eq!(
+            habit_completion_outcome(true, "Ready", None, Some(Outcome::Done), "Quiet".into()),
+            (Some(Outcome::Done), "Quiet".into())
+        );
     }
 }

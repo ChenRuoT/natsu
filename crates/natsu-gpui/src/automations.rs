@@ -7,6 +7,7 @@ use crate::{
     runtime::{Database, locked},
     theme::*,
 };
+use chrono::{Local, TimeZone};
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Role, SharedString,
     Subscription, Window, div, prelude::*, px, rgb,
@@ -831,6 +832,74 @@ impl Automations {
     }
 }
 
+fn row_status_badge(automation: &Automation) -> Option<(&'static str, gpui::Hsla, gpui::Hsla)> {
+    match automation.last_run_status.as_deref()? {
+        "failed" => Some((
+            tr("Failed"),
+            rgb(0xfb7185).into(),
+            rgb(0xf43f5e).alpha(0.14).into(),
+        )),
+        "running" => Some((
+            tr("Running"),
+            rgb(0x60a5fa).into(),
+            rgb(0x3b82f6).alpha(0.14).into(),
+        )),
+        "pending" => Some((
+            tr("Pending"),
+            rgb(0x60a5fa).into(),
+            rgb(0x3b82f6).alpha(0.14).into(),
+        )),
+        "succeeded" => Some((
+            tr("Succeeded"),
+            rgb(0x34d399).into(),
+            rgb(0x10b981).alpha(0.14).into(),
+        )),
+        "skipped" => Some((
+            tr("Skipped"),
+            rgb(0xfbbf24).into(),
+            rgb(0xf59e0b).alpha(0.14).into(),
+        )),
+        "cancelled" => Some((tr("Cancelled"), content(0.5), content(0.08))),
+        _ => None,
+    }
+}
+
+fn row_error_summary(automation: &Automation) -> Option<String> {
+    if automation.last_run_status.as_deref() != Some("failed") {
+        return None;
+    }
+    let collapsed = automation
+        .last_run_error
+        .as_deref()?
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+    const MAX_CHARS: usize = 120;
+    let mut chars = collapsed.chars();
+    let prefix: String = chars.by_ref().take(MAX_CHARS).collect();
+    if chars.next().is_some() {
+        Some(format!("{prefix}…"))
+    } else {
+        Some(prefix)
+    }
+}
+
+fn row_next_run_label(automation: &Automation) -> Option<String> {
+    if !automation.enabled || automation.next_run_at <= 0 {
+        return None;
+    }
+    let date = Local
+        .timestamp_millis_opt(automation.next_run_at)
+        .single()?;
+    Some(tr_fmt(
+        "Next: {date}",
+        &[("date", &date.format("%a %-d %b, %H:%M"))],
+    ))
+}
+
 fn project_name(path: &str) -> String {
     std::path::Path::new(path)
         .file_name()
@@ -906,6 +975,10 @@ impl Render for Automations {
             let active = !self.gallery && self.selected.as_deref() == Some(&id);
             let kind = Kind::from_id(&automation.harness);
             let model = natsu_core::store::native_model(&automation.model, &automation.harness);
+            let status_badge = row_status_badge(&automation);
+            let error_summary = row_error_summary(&automation);
+            let next_run = row_next_run_label(&automation);
+            let has_meta = status_badge.is_some() || next_run.is_some();
             list = list.child(
                 div()
                     .id(SharedString::from(format!("automation-{id}")))
@@ -960,6 +1033,47 @@ impl Render for Automations {
                                             .child(cached_model_name(kind, model.as_deref())),
                                     ),
                             )
+                            .when(has_meta, |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .text_size(px(10.))
+                                        .when_some(status_badge, |row, (label, color, fill)| {
+                                            row.child(
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .px(px(6.))
+                                                    .py(px(1.))
+                                                    .rounded_full()
+                                                    .bg(fill)
+                                                    .text_color(color)
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .child(label),
+                                            )
+                                        })
+                                        .when_some(next_run, |row, next| {
+                                            row.child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_color(content(0.45))
+                                                    .child(next),
+                                            )
+                                        }),
+                                )
+                            })
+                            .when_some(error_summary, |d, summary| {
+                                d.child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(11.))
+                                        .text_color(rgb(0xfb7185))
+                                        .child(summary),
+                                )
+                            })
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.select(id.clone(), cx)),
                             ),
@@ -1152,5 +1266,82 @@ impl Render for Automations {
             );
         }
         root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_automation() -> Automation {
+        Automation {
+            id: "auto-1".into(),
+            name: "Nightly check".into(),
+            prompt: "Run tests".into(),
+            harness: "codex".into(),
+            model: "gpt-5.4".into(),
+            model_settings: HashMap::new(),
+            cwd: "/tmp/project".into(),
+            workspace_mode: "current".into(),
+            worktree_cwd: String::new(),
+            session_folder_id: String::new(),
+            reuse_session: false,
+            runtime_mode: "workspace-write".into(),
+            trigger_kind: "time".into(),
+            trigger_event: String::new(),
+            schedule_kind: "daily".into(),
+            minute: 0,
+            time: "09:00".into(),
+            day_of_week: 1,
+            triggers: None,
+            missed_run_grace_minutes: 60,
+            enabled: true,
+            next_run_at: 1_767_344_400_000,
+            last_run_at: Some(1_767_258_000_000),
+            last_run_status: Some("failed".into()),
+            last_run_error: Some("Folder\n  not   found".into()),
+            last_session_id: None,
+            created_at: 1_767_000_000_000,
+            updated_at: 1_767_258_000_000,
+        }
+    }
+
+    #[test]
+    fn row_status_and_error_summary_handle_failed_and_truncated_errors() {
+        let mut auto = sample_automation();
+        assert_eq!(
+            row_status_badge(&auto).map(|(label, _, _)| label),
+            Some("Failed")
+        );
+        assert_eq!(
+            row_error_summary(&auto).as_deref(),
+            Some("Folder not found")
+        );
+
+        auto.last_run_error = Some("x".repeat(150));
+        let summary = row_error_summary(&auto).unwrap();
+        assert!(summary.ends_with('…'));
+        assert_eq!(summary.chars().count(), 121);
+
+        auto.last_run_status = Some("succeeded".into());
+        assert_eq!(
+            row_status_badge(&auto).map(|(label, _, _)| label),
+            Some("Succeeded")
+        );
+        assert_eq!(row_error_summary(&auto), None);
+    }
+
+    #[test]
+    fn row_next_run_label_requires_enabled_and_positive_timestamp() {
+        let mut auto = sample_automation();
+        let label = row_next_run_label(&auto).expect("enabled with valid next_run_at");
+        assert!(label.starts_with("Next: "));
+
+        auto.enabled = false;
+        assert_eq!(row_next_run_label(&auto), None);
+
+        auto.enabled = true;
+        auto.next_run_at = 0;
+        assert_eq!(row_next_run_label(&auto), None);
     }
 }

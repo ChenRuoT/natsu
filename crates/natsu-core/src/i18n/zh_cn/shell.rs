@@ -451,6 +451,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Archived", "已归档"),
     ("Assignment scope escapes the checkout: {file}", "分配范围超出检出范围：{file}"),
     ("Automations are unavailable", "自动化不可用"),
+    ("Automation \"{name}\" failed: {error}", "自动化“{name}”失败：{error}"),
+    ("Automation run failed", "自动化运行失败"),
     ("Browse", "浏览"),
     ("Browse {name}", "浏览 {name}"),
     ("Browse path", "浏览路径"),
