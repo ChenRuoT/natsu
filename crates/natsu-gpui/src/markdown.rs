@@ -1963,4 +1963,164 @@ mod rich_wrap_tests {
             "long prose did not wrap: {prose:?}"
         );
     }
+
+    #[gpui::test]
+    fn uax14_wrapping_and_truncation_avoid_prohibited_cjk_punctuation_breaks(
+        cx: &mut TestAppContext,
+    ) {
+        let text = "用过这个功能的用户升级以后登录仍然可能失败，因为目录里的 auth.json 还是硬链接，所以需要先删除旧文件再重新登录一次，然后运行 codex login status 确认账号已经恢复正常，最后重启应用即可。";
+        let closing = [
+            '，', '。', '）', '！', '？', '、', '：', '；', '”', '」', '》',
+        ];
+        let opening = ['（', '“', '「', '《'];
+
+        cx.update(|cx| {
+            let text_system = cx.text_system();
+            let font_id = text_system.resolve_font(&gpui::font(".SystemUIFont"));
+            let font_size = px(14.);
+
+            // 1. LineWrapper::wrap_line across a range of column widths.
+            let mut wrapper = text_system.line_wrapper(gpui::font(".SystemUIFont"), font_size);
+            for width_px in (96..=420).step_by(12) {
+                let boundaries: Vec<usize> = wrapper
+                    .wrap_line(
+                        &[gpui::LineFragment::text(text)],
+                        px(width_px as f32),
+                        gpui::IndentAdjustment::NoIndent,
+                    )
+                    .map(|b| b.ix)
+                    .collect();
+                assert!(!boundaries.is_empty(), "expected wrapping at {width_px}px");
+                let mut start = 0;
+                for &end in boundaries.iter().chain(std::iter::once(&text.len())) {
+                    let line = &text[start..end];
+                    if let Some(first) = line.chars().next() {
+                        assert!(
+                            !closing.contains(&first),
+                            "wrap_line width={width_px}: line starts with {first:?}: {line:?}"
+                        );
+                    }
+                    if end < text.len()
+                        && let Some(last) = line.chars().next_back()
+                    {
+                        assert!(
+                            !opening.contains(&last),
+                            "wrap_line width={width_px}: line ends with {last:?}: {line:?}"
+                        );
+                    }
+                    start = end;
+                }
+            }
+
+            // 2. LineLayout::compute_wrap_boundaries via WindowTextSystem::shape_text.
+            let window_text = gpui::WindowTextSystem::new(text_system.clone());
+            let run = gpui::TextRun {
+                len: text.len(),
+                font: gpui::font(".SystemUIFont"),
+                color: gpui::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            for width_px in (96..=420).step_by(12) {
+                let shaped = window_text
+                    .shape_text(
+                        text.into(),
+                        font_size,
+                        std::slice::from_ref(&run),
+                        Some(px(width_px as f32)),
+                        None,
+                    )
+                    .unwrap();
+                assert_eq!(shaped.len(), 1);
+                let wrapped = &shaped[0];
+                let mut start = 0usize;
+                let mut cut_indices: Vec<usize> = wrapped
+                    .wrap_boundaries
+                    .iter()
+                    .map(|b| wrapped.unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix].index)
+                    .collect();
+                cut_indices.push(text.len());
+                for end in cut_indices {
+                    let line = &text[start..end];
+                    if let Some(first) = line.chars().next() {
+                        assert!(
+                            !closing.contains(&first),
+                            "layout width={width_px}: line starts with {first:?}: {line:?}"
+                        );
+                    }
+                    if end < text.len()
+                        && let Some(last) = line.chars().next_back()
+                    {
+                        assert!(
+                            !opening.contains(&last),
+                            "layout width={width_px}: line ends with {last:?}: {line:?}"
+                        );
+                    }
+                    start = end;
+                }
+            }
+
+            // 3. Opening brackets and quotes stay attached to the following word.
+            let quoted = "测试（括号内容）与“引用内容”以及长路径 https://example.com/a/b/c/d/e";
+            let quoted_run = gpui::TextRun {
+                len: quoted.len(),
+                font: gpui::font(".SystemUIFont"),
+                color: gpui::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            for width_px in (84..=240).step_by(8) {
+                let shaped = window_text
+                    .shape_text(
+                        quoted.into(),
+                        font_size,
+                        std::slice::from_ref(&quoted_run),
+                        Some(px(width_px as f32)),
+                        None,
+                    )
+                    .unwrap();
+                let wrapped = &shaped[0];
+                let mut start = 0usize;
+                let mut cut_indices: Vec<usize> = wrapped
+                    .wrap_boundaries
+                    .iter()
+                    .map(|b| wrapped.unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix].index)
+                    .collect();
+                cut_indices.push(quoted.len());
+                for end in cut_indices {
+                    let line = &quoted[start..end];
+                    if let Some(first) = line.chars().next() {
+                        assert!(
+                            !closing.contains(&first),
+                            "quoted width={width_px}: line starts with {first:?}: {line:?}"
+                        );
+                    }
+                    if end < quoted.len()
+                        && let Some(last) = line.chars().next_back()
+                    {
+                        assert!(
+                            !opening.contains(&last),
+                            "quoted width={width_px}: line ends with {last:?}: {line:?}"
+                        );
+                    }
+                    start = end;
+                }
+            }
+
+            // 4. Multiline truncation with ellipsis preserves UAX 14 wrapping.
+            let (truncated, _) = wrapper.truncate_wrapped_line(
+                text.into(),
+                px(160.),
+                3,
+                "…",
+                std::slice::from_ref(&run),
+                gpui::TruncateFrom::End,
+            );
+            assert!(truncated.ends_with('…'), "expected ellipsis: {truncated:?}");
+            assert!(truncated.len() < text.len());
+            let _ = font_id;
+        });
+    }
 }

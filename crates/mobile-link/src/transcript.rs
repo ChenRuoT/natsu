@@ -87,8 +87,10 @@ impl Markdown {
 }
 
 fn parse_blocks(id: &str, text: &str, offset: usize) -> Vec<Block> {
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_CJK_FRIENDLY_EMPHASIS;
     let mut blocks = Vec::new();
     let mut block: Option<Block> = None;
     let mut depth = 0usize;
@@ -1626,5 +1628,107 @@ mod tests {
             .update(json!({"type":"selection","id":"1/h/p:0"}))
             .unwrap();
         assert_eq!(detail["text"], "hidden **detail**");
+    }
+
+    #[test]
+    fn cjk_bold_with_fullwidth_punctuation_closes_and_streams_cleanly() {
+        fn row_runs(text: &str) -> Vec<(String, bool)> {
+            let blocks = parse_blocks("m", text, 0);
+            blocks[0].rows[0]
+                .runs
+                .iter()
+                .filter(|r| !r.text.is_empty())
+                .map(|r| (r.text.clone(), r.bold))
+                .collect()
+        }
+
+        assert_eq!(
+            row_runs("**重点：**先看这里。"),
+            vec![("重点：".into(), true), ("先看这里。".into(), false)]
+        );
+        assert_eq!(
+            row_runs("他提出**“意向性”**这个词。"),
+            vec![
+                ("他提出".into(), false),
+                ("“意向性”".into(), true),
+                ("这个词。".into(), false),
+            ]
+        );
+        assert_eq!(
+            row_runs("使用**热力图（heatmap）**来显示。"),
+            vec![
+                ("使用".into(), false),
+                ("热力图（heatmap）".into(), true),
+                ("来显示。".into(), false),
+            ]
+        );
+        assert_eq!(
+            row_runs("**甲：**乙**丙**丁"),
+            vec![
+                ("甲：".into(), true),
+                ("乙".into(), false),
+                ("丙".into(), true),
+                ("丁".into(), false),
+            ]
+        );
+        assert_eq!(
+            row_runs("**重点**：正常"),
+            vec![("重点".into(), true), ("：正常".into(), false)]
+        );
+        assert_eq!(
+            row_runs("Use **heatmap (grid)** here."),
+            vec![
+                ("Use ".into(), false),
+                ("heatmap (grid)".into(), true),
+                (" here.".into(), false),
+            ]
+        );
+        assert_eq!(
+            row_runs(r"转义 \*\*不加粗\*\*。"),
+            vec![("转义 **不加粗**。".into(), false)]
+        );
+
+        // List item and table cell.
+        let list_blocks = parse_blocks("m", "- **重点：**先看这里。", 0);
+        assert_eq!(
+            list_blocks[0].rows[0]
+                .runs
+                .iter()
+                .filter(|r| !r.text.is_empty())
+                .map(|r| (r.text.as_str(), r.bold))
+                .collect::<Vec<_>>(),
+            vec![("重点：", true), ("先看这里。", false)]
+        );
+        let table_blocks = parse_blocks("m", "| 列 |\n| --- |\n| **重点：**先看这里。 |", 0);
+        assert_eq!(
+            table_blocks[0].rows[1].cells[0]
+                .iter()
+                .filter(|r| !r.text.is_empty())
+                .map(|r| (r.text.as_str(), r.bold))
+                .collect::<Vec<_>>(),
+            vec![("重点：", true), ("先看这里。", false)]
+        );
+
+        // Streaming prefix updates keep bold closed once the closing `**` arrives.
+        let full = "**重点：**先看这里。";
+        let mut md = Markdown::default();
+        for (ix, ch) in full.char_indices() {
+            let end = ix + ch.len_utf8();
+            md.update("m", &full[..end]);
+            if end >= "**重点：**".len() {
+                let runs: Vec<_> = md.blocks[0].rows[0]
+                    .runs
+                    .iter()
+                    .filter(|r| !r.text.is_empty())
+                    .map(|r| (r.text.as_str(), r.bold))
+                    .collect();
+                assert_eq!(runs[0], ("重点：", true), "prefix={:?}", &full[..end]);
+                assert!(
+                    runs.iter().all(|(text, _)| !text.contains("**")),
+                    "raw asterisks leaked for prefix={:?}: {runs:?}",
+                    &full[..end]
+                );
+            }
+        }
     }
 }

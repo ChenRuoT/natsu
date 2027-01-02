@@ -927,8 +927,10 @@ fn push_text_with_citations(
 fn parse_at(text: &str, base: usize, hard_breaks: bool) -> BlockTree {
     let (masked, citations) = mask_codex_citations(text);
     let source = masked.as_ref();
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_CJK_FRIENDLY_EMPHASIS;
     let (markdown, math) = math_spans(source, options);
     let mut math = math.into_iter().peekable();
     let parser = Parser::new_ext(&markdown, options);
@@ -1544,6 +1546,127 @@ mod note_break_tests {
             .filter_map(|r| r.style.link.as_deref())
             .collect();
         assert_eq!(links, vec!["natsu-literal-file:C:/demo/my_report.docx"]);
+    }
+
+    #[test]
+    fn cjk_bold_with_fullwidth_punctuation_closes_without_raw_asterisks() {
+        fn para_runs(text: &str) -> Vec<(String, bool)> {
+            let tree = parse_full(text);
+            let Block::Paragraph { runs } = &tree.blocks[0].block else {
+                panic!("expected paragraph for {text:?}");
+            };
+            let mut merged: Vec<(String, bool)> = Vec::new();
+            for run in runs {
+                if let Some((last_text, last_bold)) = merged.last_mut()
+                    && *last_bold == run.style.bold
+                {
+                    last_text.push_str(&run.text);
+                } else {
+                    merged.push((run.text.clone(), run.style.bold));
+                }
+            }
+            merged
+        }
+
+        assert_eq!(
+            para_runs("**重点：**先看这里。"),
+            vec![("重点：".into(), true), ("先看这里。".into(), false)]
+        );
+        assert_eq!(
+            para_runs("他提出**“意向性”**这个词。"),
+            vec![
+                ("他提出".into(), false),
+                ("“意向性”".into(), true),
+                ("这个词。".into(), false),
+            ]
+        );
+        assert_eq!(
+            para_runs("使用**热力图（heatmap）**来显示。"),
+            vec![
+                ("使用".into(), false),
+                ("热力图（heatmap）".into(), true),
+                ("来显示。".into(), false),
+            ]
+        );
+        assert_eq!(
+            para_runs("**甲：**乙**丙**丁"),
+            vec![
+                ("甲：".into(), true),
+                ("乙".into(), false),
+                ("丙".into(), true),
+                ("丁".into(), false),
+            ]
+        );
+        assert_eq!(
+            para_runs("**重点**：正常"),
+            vec![("重点".into(), true), ("：正常".into(), false)]
+        );
+        assert_eq!(
+            para_runs("Use **heatmap (grid)** here."),
+            vec![
+                ("Use ".into(), false),
+                ("heatmap (grid)".into(), true),
+                (" here.".into(), false),
+            ]
+        );
+        assert_eq!(
+            para_runs(r"转义 \*\*不加粗\*\*。"),
+            vec![("转义 **不加粗**。".into(), false)]
+        );
+
+        // List item and table cell.
+        let list_tree = parse_full("- **重点：**先看这里。");
+        let Block::List { items, .. } = &list_tree.blocks[0].block else {
+            panic!("expected list");
+        };
+        let Block::Paragraph { runs } = &items[0][0] else {
+            panic!("expected list paragraph");
+        };
+        assert_eq!(
+            runs.iter()
+                .map(|r| (r.text.as_str(), r.style.bold))
+                .collect::<Vec<_>>(),
+            vec![("重点：", true), ("先看这里。", false)]
+        );
+
+        let table_tree = parse_full("| 列 |\n| --- |\n| **重点：**先看这里。 |");
+        let Block::Table { rows, .. } = &table_tree.blocks[0].block else {
+            panic!("expected table");
+        };
+        assert_eq!(
+            rows[0][0]
+                .iter()
+                .map(|r| (r.text.as_str(), r.style.bold))
+                .collect::<Vec<_>>(),
+            vec![("重点：", true), ("先看这里。", false)]
+        );
+    }
+
+    #[test]
+    fn cjk_bold_streams_without_reverting_to_raw_asterisks() {
+        let full = "**重点：**先看这里。**甲：**乙**丙**丁";
+        let mut parser = MarkdownParser::new();
+        for (ix, ch) in full.char_indices() {
+            let end = ix + ch.len_utf8();
+            parser.set_text(&full[..end]);
+            let tree = parser.display_tree();
+            if end >= "**重点：**".len() {
+                let Block::Paragraph { runs } = &tree.blocks[0].block else {
+                    panic!("expected paragraph");
+                };
+                assert_eq!(
+                    (runs[0].text.as_str(), runs[0].style.bold),
+                    ("重点：", true),
+                    "prefix={:?}",
+                    &full[..end]
+                );
+                assert!(
+                    runs.iter().all(|r| !r.text.contains("**")),
+                    "raw asterisks leaked for prefix={:?}: {runs:?}",
+                    &full[..end]
+                );
+            }
+        }
     }
 }
 

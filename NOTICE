@@ -38,7 +38,10 @@ licensed under Apache-2.0 (LICENSE-APACHE included in each directory).
 The GPUI SVG renderer also exposes an image-free parsing mode for untrusted
 generated Mermaid diagrams, preserving normal image resolution for other SVGs.
 Natsu adjusts the gpui-pre line wrap comparison to tolerate floating-point
-rounding during device-pixel conversion at fractional zoom.
+rounding during device-pixel conversion at fractional zoom, and replaces
+`is_word_char` in `line_wrapper.rs` and `line_layout.rs` with Unicode UAX #14
+line breaking (`unicode-linebreak` and `unicode-segmentation`) to avoid
+prohibited CJK line-start/line-end punctuation breaks.
 Natsu also gives alert, status and log elements in gpui-pre default AccessKit
 live regions, adds an aria_live override and re-exports AccessKit's Live type.
 The fork removes the unused zed-scap dependency and its feature links from their
@@ -87,6 +90,11 @@ keyring 3.6.3 (https://github.com/hwchen/keyring-rs)
 Copyright (c) 2016 keyring Developers
 MIT OR Apache-2.0. See vendor/keyring/LICENSE-MIT, LICENSE-APACHE
 and NATSU.md for local packaging changes.
+
+pulldown-cmark 0.13.6 (https://github.com/pulldown-cmark/pulldown-cmark)
+Copyright 2015 Google Inc. All rights reserved.
+MIT License. See vendor/pulldown-cmark/LICENSE and vendor/pulldown-cmark/NATSU.md
+for the backported ENABLE_CJK_FRIENDLY_EMPHASIS patch (upstream PR #1059).
 
 RaTeX (https://github.com/erweixin/RaTeX)
 MIT License
