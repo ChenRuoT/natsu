@@ -5,7 +5,7 @@ import { mascotPath } from "@/features/mascots/projectMascots";
 import { copyLinkText } from "@/features/sessions/MessageLink";
 import { useT } from "@/i18n/i18n";
 import { StatusMessage } from "@/ui/StatusAnnouncement";
-import { themedStyles, useColors, withAlpha } from "@/ui/theme";
+import { themedStyles, useColors } from "@/ui/theme";
 
 const GRID_W = 16;
 
@@ -54,7 +54,7 @@ export function FileMissing({ message, path }: { message: string; path?: string 
   const t = useT();
   const styles = useStyles();
   const colors = useColors();
-  const fill = withAlpha(colors.content, 0.25);
+  const fill = colors.faint;
   return (
     // Centred in the whole modal, under the transparent header too, so it
     // sits in the middle of the sheet rather than of the space below it.

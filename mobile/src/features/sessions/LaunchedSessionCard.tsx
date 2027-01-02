@@ -45,11 +45,11 @@ const STATUS: Record<
   LaunchedSessionState,
   { labelKey: MessageKey; icon: IconName; color: (colors: Palette) => string }
 > = {
-  working: { labelKey: "sessions.launchedSessionCard.statusWorking", icon: "terminal", color: (c) => withAlpha(c.content, 0.55) },
+  working: { labelKey: "sessions.launchedSessionCard.statusWorking", icon: "terminal", color: (c) => c.muted },
   input: { labelKey: "sessions.launchedSessionCard.statusInput", icon: "chat", color: () => "#fbbf24" },
-  draft: { labelKey: "sessions.launchedSessionCard.statusDraft", icon: "edit", color: (c) => withAlpha(c.content, 0.45) },
+  draft: { labelKey: "sessions.launchedSessionCard.statusDraft", icon: "edit", color: (c) => c.faint },
   failed: { labelKey: "sessions.launchedSessionCard.statusFailed", icon: "minus", color: (c) => c.deletions },
-  stopped: { labelKey: "sessions.launchedSessionCard.statusStopped", icon: "minus", color: (c) => withAlpha(c.content, 0.45) },
+  stopped: { labelKey: "sessions.launchedSessionCard.statusStopped", icon: "minus", color: (c) => c.faint },
   done: { labelKey: "sessions.launchedSessionCard.statusDone", icon: "check", color: () => "rgba(52,211,153,0.9)" },
 };
 
@@ -151,7 +151,7 @@ const useStyles = themedStyles((colors) => ({
   },
   projectName: {
     flexShrink: 1,
-    color: withAlpha(colors.content, 0.65),
+    color: colors.muted,
     fontSize: 12,
     lineHeight: 16,
   },
