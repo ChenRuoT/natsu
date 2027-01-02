@@ -439,6 +439,10 @@ impl Shell {
             .iter()
             .all(|id| self.session_metadata(*id, cx).summary.archived);
         let mut items = Vec::new();
+        if !multiple && self.is_compare_member(id) {
+            items.push(MenuAction::new("compare-keep", tr("Keep this & clean up others")).into());
+            items.push(MenuItem::Separator);
+        }
         if self.reminders.iter().any(|r| ids.contains(&r.session_id)) {
             items.push(MenuAction::new("reminder:cancel", tr("Cancel reminder")).into());
             items.push(MenuItem::Separator);
@@ -555,6 +559,7 @@ impl Shell {
         let summary = self.session_metadata(id, cx).summary.clone();
         let ids = self.session_menu_ids(id, cx);
         match action {
+            "compare-keep" => self.keep_compare_winner(id, window, cx),
             "open-side" => self.open_to_side(id, window, cx),
             "detach-window" => self.detach_chat(id, window, cx),
             "return-window" => self.dock_chat(id, window, cx),
@@ -909,6 +914,7 @@ impl Shell {
         crate::diff_view::forget(&crate::diff_view::DraftOwner::Session(id), cx);
         self.sessions.remove(&id);
         self.owners.remove(&id);
+        self.compare.groups.remove(&id);
         self.session_summaries.remove(&id);
         self.draft_sessions.remove(&id);
         self.history_recency.remove(&id);
@@ -1255,7 +1261,11 @@ impl Shell {
                 (
                     format!("folder:{id}"),
                     folder.name.clone(),
-                    "folder",
+                    if folder.compare_group_id.is_some() {
+                        "git-branch"
+                    } else {
+                        "folder"
+                    },
                     folder
                         .custom_color
                         .as_deref()

@@ -246,6 +246,7 @@ fn seed_startup_database(db_path: &Path) -> Result<(Vec<String>, String), String
                     collapsed: false,
                     color_index: Some(project_ix % 6),
                     custom_color: None,
+                    compare_group_id: None,
                 },
                 Folder {
                     id: format!("folder-backlog-{project_ix:02}"),
@@ -254,6 +255,7 @@ fn seed_startup_database(db_path: &Path) -> Result<(Vec<String>, String), String
                     collapsed: project_ix % 2 == 1,
                     color_index: Some((project_ix + 2) % 6),
                     custom_color: None,
+                    compare_group_id: None,
                 },
             ],
             pinned_collapsed: false,

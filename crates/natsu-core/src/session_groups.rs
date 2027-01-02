@@ -19,6 +19,9 @@ pub struct Folder {
     /// Desktop folder pickers allow a custom hex color in addition to a palette.
     #[serde(default)]
     pub custom_color: Option<String>,
+    /// Multi-model comparison group identifier when this folder represents a compare group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare_group_id: Option<String>,
 }
 
 /// A project's folders, and whether its Pinned and Reminders groups are folded.
@@ -79,9 +82,49 @@ impl Groups {
                 collapsed: false,
                 color_index: None,
                 custom_color: None,
+                compare_group_id: None,
             },
         );
         Some(id)
+    }
+    /// Creates or updates a collapsible compare folder for siblings sharing
+    /// `group_id`. Existing collapsed state is preserved when updating.
+    pub fn ensure_compare_folder(&mut self, group_id: &str, name: String, sessions: &[i64]) {
+        let mut ids = Vec::new();
+        for &session in sessions {
+            if !ids.contains(&session) {
+                ids.push(session);
+            }
+        }
+        if ids.is_empty() {
+            return;
+        }
+        if let Some(folder) = self
+            .folders
+            .iter_mut()
+            .find(|f| f.compare_group_id.as_deref() == Some(group_id) || f.id == group_id)
+        {
+            folder.compare_group_id = Some(group_id.to_owned());
+            for id in ids {
+                if !folder.session_ids.contains(&id) {
+                    folder.session_ids.push(id);
+                }
+            }
+            return;
+        }
+        self.remove_sessions(&ids);
+        self.folders.insert(
+            0,
+            Folder {
+                id: group_id.to_owned(),
+                name,
+                session_ids: ids,
+                collapsed: false,
+                color_index: None,
+                custom_color: None,
+                compare_group_id: Some(group_id.to_owned()),
+            },
+        );
     }
     /// Moves the session into the folder and opens it.
     pub fn add_to_folder(&mut self, folder: &str, session: i64) {
@@ -599,5 +642,28 @@ mod tests {
         assert!(references_current_pr("review the current PR"));
         assert!(references_current_pr("land this pull request"));
         assert!(!references_current_pr("open a PR for this"));
+    }
+
+    #[test]
+    fn ensure_compare_folder_creates_updates_and_preserves_collapsed_state() {
+        let mut groups = Groups::default();
+        groups.ensure_compare_folder("cmp-1", "Compare · 2 models".into(), &[10, 20]);
+        assert_eq!(groups.folders.len(), 1);
+        let folder = groups.folder("cmp-1").unwrap();
+        assert_eq!(folder.compare_group_id.as_deref(), Some("cmp-1"));
+        assert_eq!(folder.session_ids, vec![10, 20]);
+        assert!(!folder.collapsed);
+
+        groups.toggle_folder("cmp-1");
+        assert!(groups.folder("cmp-1").unwrap().collapsed);
+
+        // Adding a third sibling preserves collapsed state and avoids duplicates.
+        groups.ensure_compare_folder("cmp-1", "Compare · 3 models".into(), &[20, 30]);
+        let folder = groups.folder("cmp-1").unwrap();
+        assert_eq!(folder.session_ids, vec![10, 20, 30]);
+        assert!(folder.collapsed);
+
+        groups.dissolve("cmp-1");
+        assert!(groups.folders.is_empty());
     }
 }

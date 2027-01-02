@@ -155,6 +155,9 @@ impl Conversation {
             }
             "swarm" => {
                 self.swarm_selected = !self.swarm_selected;
+                if self.swarm_selected {
+                    self.compare_models.clear();
+                }
                 self.settings.plan = false;
                 self.settings.operator = false;
                 self.settings.orchestrator = false;
@@ -203,6 +206,7 @@ impl Conversation {
             }
             let rest = rest.to_owned();
             self.swarm_selected = true;
+            self.compare_models.clear();
             self.settings.plan = false;
             self.settings.operator = false;
             self.settings.orchestrator = false;

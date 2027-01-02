@@ -1,6 +1,10 @@
 //! Chinese text for the conversation screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("{count}/{max} models selected · Shift+click to toggle", "已选择 {count}/{max} 个模型 · 按住 Shift 点击可切换"),
+    ("Shift+click to compare up to {max} models", "按住 Shift 点击可对比最多 {max} 个模型"),
+    ("Compare {count} models: {models}", "对比 {count} 个模型：{models}"),
+    ("{count} models", "{count} 个模型"),
     ("Open to the side", "在侧边打开"),
     ("Move to new window", "移至新窗口"),
     ("Move back to main window", "移回主窗口"),
