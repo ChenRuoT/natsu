@@ -9145,7 +9145,14 @@ impl Shell {
         let (dock, dock_width) = self
             .pinned_dock(&closing, window, cx)
             .map_or((None, 0.), |(dock, w)| (Some(dock), w));
-        let work_item_slot = if !self.app_view_open() && self.workspace.active.is_some() {
+        let active_work_item_session = (!self.app_view_open())
+            .then_some(self.workspace.active)
+            .flatten()
+            .filter(|id| {
+                (self.sessions.contains_key(id) || self.session_summaries.contains_key(id))
+                    && !self.deleting.contains(id)
+            });
+        let work_item_slot = if active_work_item_session.is_some() {
             104.0f32
         } else {
             0.
@@ -9624,19 +9631,17 @@ impl Shell {
                     )
                     .child(titlebar_drag_area().flex_1().min_w_0()),
             )
-            .when(!self.app_view_open(), |d| {
-                d.when_some(self.workspace.active, |d, active_id| {
-                    d.child(
-                        div()
-                            .w(px(104.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .pr(px(4.))
-                            .child(self.active_session_work_item_trigger(active_id, cx)),
-                    )
-                })
+            .when_some(active_work_item_session, |d, active_id| {
+                d.child(
+                    div()
+                        .w(px(104.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .pr(px(4.))
+                        .child(self.active_session_work_item_trigger(active_id, cx)),
+                )
             })
             .into_any()
     }
