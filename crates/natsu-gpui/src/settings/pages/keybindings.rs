@@ -20,6 +20,12 @@ pub(crate) const BINDINGS: &[Binding] = &[
         fixed: false,
     },
     Binding {
+        command: "App: Quit",
+        keys: "⌘Q",
+        when: "Always",
+        fixed: false,
+    },
+    Binding {
         command: "App: Search",
         keys: "⌘K",
         when: "Always",

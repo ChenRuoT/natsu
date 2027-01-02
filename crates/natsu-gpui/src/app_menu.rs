@@ -2,7 +2,7 @@
 //! actions, so their shortcuts follow the live keymap and items the focused
 //! view cannot handle are disabled.
 use crate::{
-    Quit,
+    MenuQuit,
     file_editor::{Find, Format, ReloadFile, Replace, Save, ToggleAutosave, ToggleWordWrap},
     input,
     shell::*,
@@ -65,7 +65,7 @@ pub(crate) fn install(prefs: &crate::settings::Preferences, cx: &mut App) {
             MenuItem::action(tr("Hide Others"), HideOthers),
             MenuItem::action(tr("Show All"), ShowAll),
             MenuItem::separator(),
-            MenuItem::action(tr("Quit Natsu"), Quit),
+            MenuItem::action(tr("Quit Natsu"), MenuQuit),
         ]),
         Menu::new(tr("File")).items([
             MenuItem::action(tr("Open Project…"), OpenProject),

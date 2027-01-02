@@ -23,7 +23,7 @@ mod worktree_test_access;
 pub(crate) use keymap::apply as apply_keybindings;
 pub(crate) use model::Section;
 pub(crate) use pages::{ACCENTS, command_shortcut, shortcut_label, swatch};
-pub(crate) use preferences::{ModelChoice, Preferences, UI_SCALE_PERCENTS};
+pub(crate) use preferences::{ModelChoice, Preferences, QuitShortcutMode, UI_SCALE_PERCENTS};
 
 use crate::{
     input::{self, Input},

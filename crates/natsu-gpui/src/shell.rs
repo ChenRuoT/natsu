@@ -753,6 +753,10 @@ pub(crate) struct Shell {
     /// The project whose colors were last painted; leaving it blends colors.
     theme_project: Option<String>,
     quit_prompted: bool,
+    quit_guard: Option<window_lifecycle::QuitShortcutGuard>,
+    quit_guard_generation: u64,
+    #[cfg(test)]
+    quit_requests: usize,
     /// Set while Natsu waits for its chats before it quits.
     finish_exit: Option<finish_exit::FinishExit>,
     pub(crate) menu: Option<ShellMenu>,
@@ -1238,6 +1242,10 @@ impl Shell {
             window_glass: None,
             theme_project: None,
             quit_prompted: false,
+            quit_guard: None,
+            quit_guard_generation: 0,
+            #[cfg(test)]
+            quit_requests: 0,
             finish_exit: None,
             menu: None,
             background_dialog: None,
@@ -9999,6 +10007,7 @@ impl Render for Shell {
                 .push(cx.observe_window_activation(window, |this, window, cx| {
                     if !window.is_window_active() {
                         this.close_preview(cx);
+                        this.cancel_quit_shortcut_guard(cx);
                     } else {
                         this.resume_git(cx);
                         this.check_github_star(true, cx);
@@ -10113,6 +10122,14 @@ impl Render for Shell {
                 }),
             )
             .map(|root| Self::workspace_actions(root, cx))
+            .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
+                this.handle_quit_key_up(event, cx);
+            }))
+            .on_modifiers_changed(cx.listener(
+                |this, event: &gpui::ModifiersChangedEvent, _, cx| {
+                    this.handle_quit_modifiers_changed(event, cx);
+                },
+            ))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 if let Some(monos) = &this.monos {
                     monos.update(cx, |m, cx| m.move_rail_drag(event, cx));

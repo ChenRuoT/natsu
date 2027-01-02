@@ -16,6 +16,7 @@ mod macos;
 #[derive(Default)]
 struct Forwarding {
     native: Cell<bool>,
+    is_repeat: Cell<bool>,
     handled: Cell<bool>,
     chord_deadline: Cell<Option<Instant>>,
 }
@@ -104,6 +105,14 @@ pub(super) fn install(owner: WeakEntity<Shell>, window: &Window, cx: &mut App) -
             .chord_deadline
             .set(partial.then(|| now + Duration::from_secs(1)));
         if let Some(action) = action {
+            if native && action.name() == "application::Quit" {
+                if !forwarding.is_repeat.get() {
+                    owner.update(cx, |shell, cx| shell.handle_quit_shortcut(true, window, cx));
+                }
+                forwarding.handled.set(true);
+                cx.stop_propagation();
+                return;
+            }
             if !native && !root.contains_focused(window, cx) {
                 // Repair lost GPUI focus without disturbing an embedded native
                 // view's selection or its first-responder ownership.
@@ -225,8 +234,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         root.on_action(
-            cx.listener(|this, _: &crate::Quit, window, cx| this.request_quit(window, cx)),
+            cx.listener(|this, _: &crate::MenuQuit, window, cx| this.request_quit(window, cx)),
         )
+        .on_action(cx.listener(|this, _: &crate::Quit, window, cx| {
+            this.handle_quit_shortcut(false, window, cx)
+        }))
         .on_action(
             cx.listener(|this, _: &GoToFile, window, cx| this.open_quick_open(false, window, cx)),
         )

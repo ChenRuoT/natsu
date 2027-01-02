@@ -149,12 +149,38 @@ impl Shell {
             .text_color(content(1.))
             .font_family(crate::fonts::UI)
             .on_action(
-                cx.listener(|this, _: &crate::Quit, window, cx| this.request_quit(window, cx)),
+                cx.listener(|this, _: &crate::MenuQuit, window, cx| this.request_quit(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &crate::Quit, window, cx| {
+                this.handle_quit_shortcut(false, window, cx)
+            }))
+            .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
+                this.handle_quit_key_up(event, cx);
+            }))
+            .on_modifiers_changed(cx.listener(
+                |this, event: &gpui::ModifiersChangedEvent, _, cx| {
+                    this.handle_quit_modifiers_changed(event, cx);
+                },
+            ))
             .child(view)
             // Sign in… opens the accounts dialog above the setup.
             .children(crate::accounts::get(cx))
-            .children(crate::command_run::get(cx));
+            .children(crate::command_run::get(cx))
+            .children(self.quit_shortcut_notice(cx).map(|notice| {
+                gpui::deferred(
+                    div()
+                        .absolute()
+                        .top(px(12.))
+                        .right(px(12.))
+                        .w(px(360.))
+                        .max_w(px((self.viewport_width - 24.).max(0.)))
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .child(notice),
+                )
+                .with_priority(110)
+            }));
         #[cfg(target_os = "linux")]
         let caption = self.client_decorations;
         #[cfg(target_os = "windows")]
@@ -240,7 +266,7 @@ mod tests {
         let run = cx.debug_bounds("command-run-start").unwrap().center();
         cx.simulate_click(run, gpui::Modifiers::default());
         cx.run_until_parked();
-        cx.dispatch_action(crate::Quit);
+        cx.dispatch_action(crate::MenuQuit);
         cx.run_until_parked();
         let (_, detail) = cx.pending_prompt().expect("quitting asks first");
         assert!(detail.contains("Install Example"), "{detail}");
