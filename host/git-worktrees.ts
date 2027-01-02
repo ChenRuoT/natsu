@@ -33,6 +33,17 @@ function worktreePathKey(path: string): string {
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
+function sameWorktreePath(a: string | null, b: string | null): boolean {
+  return a !== null && b !== null && worktreePathKey(a) === worktreePathKey(b);
+}
+
+function isDotGitName(path: string): boolean {
+  const name = basename(path);
+  return process.platform === "win32"
+    ? name.toLowerCase() === ".git"
+    : name === ".git";
+}
+
 function currentGeneration(key: string): number {
   return Math.max(globalGeneration, keyGenerations.get(key) ?? 0);
 }
@@ -182,7 +193,7 @@ export async function resolveHostWorktreeAsync(
   requested: unknown,
 ): Promise<string> {
   const project = await resolveDirectory(projectCwd);
-  if (!project || worktreePathKey(project) !== worktreePathKey(projectCwd))
+  if (!sameWorktreePath(project, projectCwd) || !project)
     throw new Error("Choose an available worktree of this project");
   if (requested == null || requested === "" || requested === projectCwd)
     return project;
@@ -193,19 +204,61 @@ export async function resolveHostWorktreeAsync(
   )
     throw new Error("Invalid working copy");
   const actual = await resolveDirectory(requested);
-  if (actual === project) return project;
+  if (sameWorktreePath(actual, project)) return project;
   if (actual) {
+    const projectInfo = await resolveProjectCommonDir(project);
+    if (projectInfo) {
+      const projectOwned = await ownsCheckout(
+        projectInfo.common,
+        project,
+        projectInfo.isMain,
+      );
+      const actualOwned =
+        projectOwned &&
+        ((await ownsCheckout(projectInfo.common, actual, false)) ||
+          (!projectInfo.isMain &&
+            (await ownsCheckout(projectInfo.common, actual, true))));
+      if (
+        actualOwned &&
+        sameWorktreePath(await resolveDirectory(project), project) &&
+        sameWorktreePath(await resolveDirectory(requested), actual)
+      )
+        return actual;
+      throw new Error("Choose an available worktree of this project");
+    }
     const listed = await discoverHostWorktrees(project);
-    const tree = listed.worktrees.find((tree) => tree.path === actual);
+    const tree = listed.worktrees.find((tree) =>
+      sameWorktreePath(tree.path, actual),
+    );
     if (
       tree &&
       (await verifyHostCheckout(project, listed, tree)) &&
-      (await resolveDirectory(requested)) === actual &&
+      sameWorktreePath(await resolveDirectory(requested), actual) &&
       listed.current()
     )
       return actual;
   }
   throw new Error("Choose an available worktree of this project");
+}
+
+async function readGitFilePointer(dir: string): Promise<{
+  marker: string;
+  admin: string;
+} | null> {
+  try {
+    const marker = join(dir, ".git");
+    if (!sameWorktreePath(await realpath(marker), marker)) return null;
+    const info = await stat(marker);
+    if (!info.isFile() || info.size > 16_384) return null;
+    const pointer = (await readFile(marker, "utf8")).replace(/[\r\n]+$/, "");
+    if (!pointer.startsWith("gitdir: ")) return null;
+    const target = pointer.slice(8);
+    if (!target) return null;
+    const admin = await realpath(resolve(dir, target));
+    return { marker, admin };
+  } catch {
+    return null;
+  }
 }
 
 // Git can retain a worktree registration after its directory has been replaced.
@@ -217,31 +270,173 @@ async function ownsCheckout(
 ): Promise<boolean> {
   try {
     const marker = join(path, ".git");
-    if ((await realpath(marker)) !== marker) return false;
-    if (marker === common) return main;
+    if (!sameWorktreePath(await realpath(marker), marker)) return false;
+    if (sameWorktreePath(marker, common)) return main;
     const info = await stat(marker);
     if (!info.isFile() || info.size > 16_384) return false;
     const pointer = (await readFile(marker, "utf8")).replace(/[\r\n]+$/, "");
     if (!pointer.startsWith("gitdir: ")) return false;
-    const admin = await realpath(resolve(path, pointer.slice(8)));
-    if (main) return admin === common;
-    if (dirname(admin) !== join(common, "worktrees")) return false;
+    const target = pointer.slice(8);
+    if (!target) return false;
+    const admin = await realpath(resolve(path, target));
+    if (main) return sameWorktreePath(admin, common);
+    if (!sameWorktreePath(dirname(admin), join(common, "worktrees")))
+      return false;
     const backlink = (await readFile(join(admin, "gitdir"), "utf8")).replace(
       /[\r\n]+$/,
       "",
     );
     return (
-      worktreePathKey(resolve(admin, backlink)) === worktreePathKey(marker) &&
-      (await realpath(
-        resolve(
-          admin,
-          (await readFile(join(admin, "commondir"), "utf8")).trimEnd(),
+      sameWorktreePath(resolve(admin, backlink), marker) &&
+      sameWorktreePath(
+        await realpath(
+          resolve(
+            admin,
+            (await readFile(join(admin, "commondir"), "utf8")).trimEnd(),
+          ),
         ),
-      )) === common
+        common,
+      )
     );
   } catch {
     return false;
   }
+}
+
+async function readLinkedWorktreeCommon(dir: string): Promise<string | null> {
+  const gitFile = await readGitFilePointer(dir);
+  if (!gitFile) return null;
+  try {
+    const rawCommon = (
+      await readFile(join(gitFile.admin, "commondir"), "utf8")
+    ).trimEnd();
+    if (!rawCommon) return null;
+    const common = await realpath(resolve(gitFile.admin, rawCommon));
+    if (!sameWorktreePath(dirname(gitFile.admin), join(common, "worktrees")))
+      return null;
+    if (!(await ownsCheckout(common, dir, false))) return null;
+    return common;
+  } catch {
+    return null;
+  }
+}
+
+export type ProjectCommonDir = {
+  common: string;
+  isMain: boolean;
+};
+
+/** Pure-filesystem lookup of a project's Git common dir. Returns null when no direct `.git` marker exists. */
+export async function resolveProjectCommonDir(
+  projectPath: string,
+): Promise<ProjectCommonDir | null> {
+  try {
+    const marker = join(projectPath, ".git");
+    if (!sameWorktreePath(await realpath(marker), marker)) return null;
+    const info = await stat(marker);
+    if (info.isDirectory()) return { common: marker, isMain: true };
+    if (!info.isFile() || info.size > 16_384) return null;
+    const pointer = (await readFile(marker, "utf8")).replace(/[\r\n]+$/, "");
+    if (!pointer.startsWith("gitdir: ")) return null;
+    const target = pointer.slice(8);
+    if (!target) return null;
+    const admin = await realpath(resolve(projectPath, target));
+    try {
+      const rawCommon = (
+        await readFile(join(admin, "commondir"), "utf8")
+      ).trimEnd();
+      if (rawCommon) {
+        const common = await realpath(resolve(admin, rawCommon));
+        if (sameWorktreePath(dirname(admin), join(common, "worktrees"))) {
+          return (await ownsCheckout(common, projectPath, false))
+            ? { common, isMain: false }
+            : null;
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+    }
+    return (await ownsCheckout(admin, projectPath, true))
+      ? { common: admin, isMain: true }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export type LinkedWorktreeMatch<T extends { cwd: string }> =
+  | { kind: "matched"; root: string; project: T }
+  | { kind: "unmatched" }
+  | { kind: "none" };
+
+/** Walks up from `startDir` to find a bidirectionally verified linked worktree owned by one of `projects`. */
+export async function resolveLinkedWorktreeOwner<T extends { cwd: string }>(
+  startDir: string,
+  projects: readonly T[],
+): Promise<LinkedWorktreeMatch<T>> {
+  const byCwd = new Map<string, T>();
+  for (const project of projects) {
+    byCwd.set(worktreePathKey(project.cwd), project);
+  }
+  // Memoized only within this single call (never across requests).
+  const projectCommons = new Map<string, ProjectCommonDir | null>();
+  const getProjectCommon = async (
+    project: T,
+  ): Promise<ProjectCommonDir | null> => {
+    const key = worktreePathKey(project.cwd);
+    if (projectCommons.has(key)) return projectCommons.get(key) ?? null;
+    const resolved = await resolveProjectCommonDir(project.cwd);
+    projectCommons.set(key, resolved);
+    return resolved;
+  };
+
+  let sawLinkedWorktree = false;
+  let hasUnresolvedProject = false;
+  let dir = startDir;
+
+  for (;;) {
+    const common = await readLinkedWorktreeCommon(dir);
+    if (common) {
+      sawLinkedWorktree = true;
+      let directKey: string | null = null;
+      if (isDotGitName(common)) {
+        const mainRoot = dirname(common);
+        directKey = worktreePathKey(mainRoot);
+        const direct = byCwd.get(directKey);
+        if (
+          direct &&
+          sameWorktreePath(await resolveDirectory(direct.cwd), direct.cwd) &&
+          (await ownsCheckout(common, direct.cwd, true)) &&
+          sameWorktreePath(await resolveDirectory(dir), dir)
+        ) {
+          return { kind: "matched", root: dir, project: direct };
+        }
+      }
+      for (const project of projects) {
+        if (directKey && worktreePathKey(project.cwd) === directKey) continue;
+        const info = await getProjectCommon(project);
+        if (!info) {
+          hasUnresolvedProject = true;
+          continue;
+        }
+        if (
+          sameWorktreePath(info.common, common) &&
+          sameWorktreePath(await resolveDirectory(project.cwd), project.cwd) &&
+          (await ownsCheckout(common, project.cwd, info.isMain)) &&
+          sameWorktreePath(await resolveDirectory(dir), dir)
+        ) {
+          return { kind: "matched", root: dir, project };
+        }
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+
+  return sawLinkedWorktree && hasUnresolvedProject
+    ? { kind: "unmatched" }
+    : { kind: "none" };
 }
 
 async function probeHostWorktrees(cwd: string): Promise<Probe> {

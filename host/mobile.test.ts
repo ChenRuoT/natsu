@@ -1657,7 +1657,7 @@ describe("a project's pages from a directly paired phone", () => {
     });
     expect(execProbes.ghCalls).toHaveLength(1);
 
-    // A warm PR lookup still checks ownership. Count status queries separately.
+    // A warm PR lookup still checks ownership via pure filesystem checks (0 git worktree probes).
     execProbes.gitCalls = [];
     execProbes.ghCalls = [];
     execProbes.readFiles = [];
@@ -1672,10 +1672,10 @@ describe("a project's pages from a directly paired phone", () => {
       execProbes.gitCalls.filter(
         (args) => args[0] === "worktree" && args[1] === "list",
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(
       execProbes.gitCalls.filter((args) => args.includes("--git-common-dir")),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(
       execProbes.gitCalls.filter(
         (args) => args[0] !== "worktree" && !args.includes("--git-common-dir"),
